@@ -344,6 +344,7 @@ async function init() {
     bmw: [1, 1, 1], sedan: [.94, 1.05, 1.02], wagon: [.98, .96, 1.04], van: [.80, .92, 1.07]
   };
   function applyTuning() {
+    race.setCarModel(profile.car);
     const t = progression.getTune(), base = baseTune[profile.car] ?? [1, 1, 1];
     race.setTuning({ power: t.engine * base[0], grip: t.handling * base[1], brakes: t.brakes * base[2] });
   }
