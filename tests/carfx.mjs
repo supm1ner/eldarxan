@@ -182,6 +182,10 @@ test('BMW driver view uses actual model cockpit and clear reversible glazing',as
  const ray=new T.Raycaster(camera.position,direction,0,1.10);
  const block=ray.intersectObjects([nativeInterior,trim,findM(bmw,'bmwcar_body1')],false);
  assert.equal(block.length,0,'BMW driver gaze must clear dashboard, headrest and roof');
+ // Ensure an upward central ray at 18° also clears the aperture; prevents the
+ // roof filling much of the first-person view as in the original test frame.
+ const upward=new T.Raycaster(camera.position,new T.Vector3(0,Math.sin(Math.PI*.1),-Math.cos(Math.PI*.1)),.04,3);
+ assert.equal(upward.intersectObjects([nativeInterior,trim,findM(bmw,'bmwcar_body1')],false).length,0);
  fx.update(1/60,{...state,cockpit:false}); assert.equal(glass.material.opacity,.85);assert.equal(bmw.visible,true);
  fx.select('wagon');fx.update(1/60,{...state,cockpit:true}); assert.equal(bmw.visible,false);
 });

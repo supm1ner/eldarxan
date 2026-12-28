@@ -165,9 +165,11 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     // A stable head, rather than a camera bolted to suspension pitch/roll.
     // Driver is offset left in local coordinates; positive look yaw looks right.
     const native=active==='bmw';
-    const y=native?1.245:1.255+rig.root.position.y,
+    // Native geometry tests verify that this modestly forward/lower eye clears
+    // roughly twice the original window aperture without intersecting the dash.
+    const y=native?1.18:1.255+rig.root.position.y,
       yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(native?.04:.065);
-    const eyeX=.385, eyeZ=native?-.267:-.225;
+    const eyeX=.385, eyeZ=native?.025:-.225;
     const bodyYaw=car.rotation.y, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
     carPoint.set(car.position.x+eyeX*c+eyeZ*s, car.position.y+y, car.position.z-eyeX*s+eyeZ*c);
     const direction= Math.PI-bodyYaw+yaw;
