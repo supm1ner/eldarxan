@@ -5,10 +5,13 @@ import { parking } from "./parking";
 import "./style.css";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { world, ground, glow, environment } from "./world";
+import { prepareWorld, ground, glow, environment } from "./world";
+import { nearestCafe } from "./route";
+import { CAR_CATALOG, createCarFX, trafficFinish } from "./carfx";
+import { mountProgression } from "./progression";
+import { interactions } from "./interaction";
 import { Race } from "./race";
 import { Engine } from "./audio";
-
 const $ = (id: string) => document.getElementById(id)!;
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const names = [
@@ -34,40 +37,63 @@ const colors = [
   "#1d9873",
   "#258cae",
 ];
-const profile = JSON.parse(localStorage.getItem("eldarhanka-01") || "null") ?? {
-  name: pick(names),
-  shirt: pick(colors),
-  best: 0,
-  mute: false,
+type CarId = (typeof CAR_CATALOG)[number]["id"];
+type Profile = {
+  name: string;
+  shirt: string;
+  best: number;
+  mute: boolean;
+  car: CarId;
+  paints: Record<string, string>;
 };
-const save = () =>
+const profile: Profile = { name: pick(names), shirt: pick(colors), best: 0, mute: false, car: "bmw", paints: {} };
+try {
+  const old = JSON.parse(localStorage.getItem("eldarhanka-01") || "null");
+  if (old && typeof old === "object") {
+    if (typeof old.name === "string")
+      profile.name = old.name;
+    if (colors.includes(old.shirt))
+      profile.shirt = old.shirt;
+    if (Number.isFinite(old.best))
+      profile.best = Math.max(0, old.best);
+    profile.mute = old.mute === true;
+    if (CAR_CATALOG.some(c => c.id === old.car))
+      profile.car = old.car;
+    if (old.paints && typeof old.paints === "object")
+      for (const c of CAR_CATALOG)
+        if (/^#[a-f0-9]{6}$/i.test(old.paints[c.id]))
+          profile.paints[c.id] = old.paints[c.id];
+  }
+}
+catch { /* Private browsing or an old incomplete save. */ }
+const save = () => { try {
   localStorage.setItem("eldarhanka-01", JSON.stringify(profile));
-const engine = new Engine();
-const keys = new Set<string>();
-let state: "menu" | "walk" | "drive" | "paused" = "menu";
-let race = new Race(),
-  view = 0,
-  dirty = true;
+}
+catch { } };
+const engine = new Engine(), keys = new Set<string>();
+type Mode = "menu" | "walk" | "drive" | "paused" | "foot" | "photo";
+let state: Mode = "menu", race = new Race(), view = 0, dirty = true;
 const renderer = new T.WebGLRenderer({
   canvas: $("view"),
   antialias: true,
   alpha: false,
 });
-const scene = new T.Scene(),
-  camera = new T.PerspectiveCamera(36, 1, 0.04, 380);
-
+const scene = new T.Scene(), camera = new T.PerspectiveCamera(36, 1, 0.04, 380);
 const loader = new GLTFLoader();
-const embedded = (window as Window & { models?: Record<string, string> })
+const embedded = (window as Window & {
+  models?: Record<string, string>;
+})
   .models;
 async function load(name: string) {
   const url = "./models/" + name + ".glb";
   const data = embedded?.[url];
-  if (!data) return (await loader.loadAsync(url)).scene;
+  if (!data)
+    return (await loader.loadAsync(url)).scene;
   // Decode the embedded GLB directly, avoiding a second copy through fetch.
   const base64 = data.slice(data.indexOf(",") + 1);
-  const convert = (
-    Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }
-  ).fromBase64;
+  const convert = (Uint8Array as unknown as {
+    fromBase64?: (s: string) => Uint8Array;
+  }).fromBase64;
   const bytes = convert
     ? convert(base64)
     : Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -75,27 +101,22 @@ async function load(name: string) {
   return (await loader.parseAsync(bytes.buffer as ArrayBuffer, "")).scene;
 }
 async function init() {
-  const [bmw, plates, driver, sedan, kit, wagon, van] = await Promise.all(
-    [
-      "2025_bmw_330i_xdrive",
-      "plates",
-      "player",
-      "traffic",
-      "winter",
-      "wagon",
-      "van",
-    ].map(load),
-  );
+  const [bmw, plates, driver, sedan, kit, wagon, van] = await Promise.all([
+    "2025_bmw_330i_xdrive",
+    "plates",
+    "player",
+    "traffic",
+    "winter",
+    "wagon",
+    "van",
+  ].map(load));
   const gl = renderer.getContext();
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
-  const software =
-    !!debug &&
-    /swiftshader|llvmpipe|software rasterizer/i.test(
-      gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
-    );
+  const software = !!debug &&
+    /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
   const look = new Look($("view"), () => (dirty = true));
   const outside = new T.Scene();
-  let city: ReturnType<typeof world> | undefined;
+  let city: Awaited<ReturnType<typeof prepareWorld>> | undefined;
   scene.environment = software ? null : environment();
   const studio = new T.Group();
   scene.add(studio, outside);
@@ -108,7 +129,8 @@ async function init() {
   bmw.updateMatrixWorld(true);
   const moving: T.Mesh[] = [];
   bmw.traverse((m) => {
-    if (!(m instanceof T.Mesh)) return;
+    if (!(m instanceof T.Mesh))
+      return;
     const mat = m.material as T.MeshStandardMaterial;
     if (/body1|hood1|bodykit1/.test(mat.name)) {
       mat.roughness = 0.21;
@@ -124,11 +146,10 @@ async function init() {
       mat.opacity = 0.85;
       mat.roughness = 0.14;
     }
-    if (/Tyre|Rim|Caliper_012/.test(mat.name)) moving.push(m);
+    if (/Tyre|Rim|Caliper_012/.test(mat.name))
+      moving.push(m);
   });
-  for (const tire of moving.filter(
-    (m) => (m.material as T.Material).name === "MI_Tyre",
-  )) {
+  for (const tire of moving.filter((m) => (m.material as T.Material).name === "MI_Tyre")) {
     const pivot = new T.Group();
     new T.Box3().setFromObject(tire).getCenter(pivot.position);
     wheels.push(pivot);
@@ -155,7 +176,8 @@ async function init() {
   shirt.map = pattern;
   let prev = "";
   function dye(color: string) {
-    if (color === prev) return;
+    if (color === prev)
+      return;
     prev = color;
     const angle = [0, 37, 129, 169, 276, 330][colors.indexOf(color)] ?? 0;
     ctx.filter = "hue-rotate(" + angle + "deg)";
@@ -167,30 +189,17 @@ async function init() {
   const traffic = race.traffic.map((_, i) => {
     const v = (i % 7 === 0 ? van : i % 3 === 0 ? wagon : sedan).clone();
     v.rotation.y = Math.PI;
-
-    signals.push(
-      [-1, 1].map((side) => {
-        const indicator = glow(
-          v,
-          side * 0.82,
-          0.79,
-          2.35,
-          0.86,
-          0.54,
-          0xff9200,
-          1,
-        );
-        indicator.rotation.y = Math.PI;
-        return indicator;
-      }),
-    );
+    signals.push([-1, 1].map((side) => {
+      const indicator = glow(v, side * 0.82, 0.79, 2.35, 0.86, 0.54, 0xff9200, 1);
+      indicator.rotation.y = Math.PI;
+      return indicator;
+    }));
     v.traverse((m) => {
-      if (!(m instanceof T.Mesh)) return;
+      if (!(m instanceof T.Mesh))
+        return;
       if (m.material.name === "Paint") {
         m.material = m.material.clone();
-        m.material.color.set(
-          pick([0x394252, 0x535363, 0x9ca1b3, 0x262730, 0x8c2833, 0x1d4372]),
-        );
+        m.material.color.set(pick([0x394252, 0x535363, 0x9ca1b3, 0x262730, 0x8c2833, 0x1d4372]));
       }
       if (m.material.name === "Tail") {
         m.material = m.material.clone();
@@ -207,10 +216,16 @@ async function init() {
     scene.add(v);
     return v;
   });
+  const npcfx = traffic.map((v, i) => trafficFinish(v, i, software));
+  const lastTrafficZ: number[] = traffic.map(() => NaN);
+  function clearTrafficFX() { lastTrafficZ.fill(NaN); npcfx.forEach(f => f.reset()); }
   const display = new T.Group();
   scene.add(display, car, driver);
   const tracks = skids(scene);
+  const carfx = createCarFX({ car, bmw, plates, wheels, sedan, wagon, van, software });
   const walk = parking(scene, driver, car, bmw, look);
+  const hinge = car.getObjectByName("bmw-door-hinge");
+  const progression = mountProgression(() => applyTuning());
   const headlights = new T.Group();
   car.add(headlights);
   for (const s of [-1, 1]) {
@@ -222,23 +237,24 @@ async function init() {
   ground(car, 0, 0, 3.9, 7.8, 0, 0.98);
   ground(car, 0, 0, 3, 6, 0, 1);
   ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
+  const beams = new T.Group();
+  car.add(beams);
   for (const s of [-1, 1]) {
     ground(car, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
-    ground(car, 0.72 * s, 5.75, 4.7, 11, 0xc0ddff, 0.53);
+    ground(beams, 0.72 * s, 5.75, 4.7, 11, 0xc0ddff, 0.53);
     glow(car, 0.64 * s, 0.81, -2.28, 1.55, 0.65, 0xff0011, 0.48).rotation.y =
       Math.PI;
   }
   // Avoid PBR texture lookups on CPU-only WebGL implementations.
   function lighten(group: T.Object3D) {
-    if (!software) return;
+    if (!software)
+      return;
     group.traverse((m) => {
-      if (
-        !(m instanceof T.Mesh) ||
-        !m.material.isMeshStandardMaterial ||
+      if (!(m instanceof T.Mesh) ||
+        !m.material.isMeshStandardMaterial || m.userData.carFx ||
         m.material === shirt ||
         tails.has(m.material) ||
-        stops.includes(m.material)
-      )
+        stops.includes(m.material))
         return;
       const old = m.material;
       m.material = new T.MeshPhongMaterial({
@@ -256,13 +272,120 @@ async function init() {
     });
   }
   lighten(scene);
-  function prepare() {
-    if (city) return;
-    city = world(outside, kit, software);
-    lighten(outside);
-    $("start").removeAttribute("disabled");
-    $("start").textContent = "На парковку";
+  // The road by itself has different lights than the full scene with the car.
+  // Prime the player/traffic draw lists too: no GL uploads on the highway gate.
+  function warmActors(ready: Awaited<ReturnType<typeof prepareWorld>>) {
+    const target = new T.WebGLRenderTarget(32, 24, { stencilBuffer: false });
+    const dest = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), lod = renderer.getActiveMipmapLevel();
+    const cam = new T.PerspectiveCamera(62, 1.3, .08, 120);
+    cam.position.set(2, 2, 8);
+    cam.lookAt(1, 1, -12);
+    const fog = scene.fog, env = scene.environmentIntensity;
+    const exterior = outside.visible, show = studio.visible, lights = headlights.visible, beam = beams.visible;
+    try {
+      studio.visible = false;
+      outside.visible = true;
+      headlights.visible = beams.visible = true;
+      for (let i = 0; i < traffic.length; i++) {
+        traffic[i].visible = i < 7;
+        traffic[i].position.set((i % 3 - 1) * 3, 0, -5 - i * 4);
+      }
+      ready.update(true, 0, 0, 0, 2, 0, true);
+      scene.fog = outside.fog;
+      scene.environmentIntensity = outside.environmentIntensity;
+      // Canvas and offscreen targets can use different output shader variants.
+      renderer.setRenderTarget(null);
+      renderer.compile(car,cam,scene);
+      renderer.compile(traffic[0],cam,scene);
+      renderer.compile(driver,cam,scene);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, cam);
+    }
+    finally {
+      renderer.setRenderTarget(dest, face, lod);
+      target.dispose();
+      ready.update(false, 0, 0, 0, 2, 0, false);
+      traffic.forEach(v => v.visible = false);
+      scene.fog = fog;
+      scene.environmentIntensity = env;
+      studio.visible = show;
+      outside.visible = exterior;
+      headlights.visible = lights;
+      beams.visible = beam;
+    }
   }
+  let preparation: Promise<void> | undefined;
+  function prepare() {
+    if (!preparation)
+      preparation = (async () => {
+        const ready = await prepareWorld(outside, kit, software);
+        lighten(outside);
+        await ready.prewarm(renderer, camera);
+        await new Promise<void>(r => requestAnimationFrame(() => r()));
+        warmActors(ready);
+        city = ready;
+        dirty = true;
+        $("start").removeAttribute("disabled");
+        $("start").textContent = "На парковку";
+      })().catch(e => {
+        console.error("Track preparation", e);
+        $("start").textContent = "Повторить загрузку";
+        $("start").removeAttribute("disabled");
+        $("start").onclick = () => location.reload();
+      });
+    return preparation;
+  }
+  const baseTune: Record<string, readonly [
+    number,
+    number,
+    number
+  ]> = {
+    bmw: [1, 1, 1], sedan: [.94, 1.05, 1.02], wagon: [.98, .96, 1.04], van: [.80, .92, 1.07]
+  };
+  function applyTuning() {
+    const t = progression.getTune(), base = baseTune[profile.car] ?? [1, 1, 1];
+    race.setTuning({ power: t.engine * base[0], grip: t.handling * base[1], brakes: t.brakes * base[2] });
+  }
+  const defaults: Record<string, string> = { bmw: "#2858ad", sedan: "#8e1e38", wagon: "#c3cbd4", van: "#344238" };
+  const paintInput = $("paint-picker") as HTMLInputElement;
+  function paint(color: string, persist = true) {
+    if (!/^#[0-9a-f]{6}$/i.test(color))
+      return;
+    color = color.toLowerCase();
+    carfx.paint(color);
+    paintInput.value = color;
+    document.querySelectorAll<HTMLElement>("[data-paint]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.paint === color)));
+    if (persist) {
+      profile.paints[profile.car] = color;
+      save();
+    }
+    dirty = true;
+  }
+  function selectCar(id: CarId) {
+    const idx = CAR_CATALOG.findIndex(c => c.id === id), spec = CAR_CATALOG[Math.max(0, idx)];
+    profile.car = spec.id;
+    carfx.select(spec.id);
+    if (hinge)
+      hinge.visible = spec.id === "bmw";
+    paint(profile.paints[spec.id] || defaults[spec.id] || "#2858ad", false);
+    progression.selectCar(spec.id, spec.name);
+    applyTuning();
+    $("garage-name").textContent = spec.name;
+    $("garage-spec").textContent = spec.subtitle;
+    $("garage-index").textContent = String(idx + 1).padStart(2, "0") + " / " + String(CAR_CATALOG.length).padStart(2, "0");
+    dirty = true;
+    save();
+  }
+  function cycle(d: number) {
+    const idx = CAR_CATALOG.findIndex(c => c.id === profile.car);
+    selectCar(CAR_CATALOG[(idx + d + CAR_CATALOG.length) % CAR_CATALOG.length].id);
+  }
+  $("car-prev").onclick = () => cycle(-1);
+  $("car-next").onclick = () => cycle(1);
+  document.querySelectorAll<HTMLButtonElement>("[data-paint]").forEach(b => b.onclick = () => paint(b.dataset.paint!));
+  paintInput.oninput = () => paint(paintInput.value);
+  $("workshop").onclick = $("paused-workshop").onclick = () => { keys.clear(); progression.open(); };
+  selectCar(profile.car);
   function ui() {
     dirty = true;
     $("name").textContent = profile.name;
@@ -284,21 +407,18 @@ async function init() {
   };
   $("sound").onclick = () => {
     profile.mute = !profile.mute;
-    if (!profile.mute) engine.start();
+    if (!profile.mute)
+      engine.start();
     ui();
   };
   ui();
-  let renderScale = software ? 0.74 : 1,
-    slowFrames = 0;
+  let renderScale = software ? 0.74 : 1, slowFrames = 0;
   function resize() {
     dirty = true;
     camera.aspect = innerWidth / innerHeight;
-    renderer.setPixelRatio(
-      Math.min(1.5, devicePixelRatio, (software ? 1024 : 1800) / innerWidth) *
-        renderScale,
-    );
+    renderer.setPixelRatio(Math.min(1.5, devicePixelRatio, (software ? 1024 : 1800) / innerWidth) *
+      renderScale);
     renderer.setSize(innerWidth, innerHeight, false);
-
     if (state === "menu") {
       car.position.set(-0.56, 0, 0);
       car.rotation.set(0, Math.PI + 0.95, 0);
@@ -307,279 +427,346 @@ async function init() {
     }
     camera.updateProjectionMatrix();
   }
-  // Integrate up to each event before changing the controls. Both edges of
-  // a tap may arrive between the same two animation frames.
-  let simulatedAt = performance.now();
+  // Integrate to the input edge; short taps must not vanish between paint frames.
+  let simulatedAt = performance.now(), simSeconds = 0, followYaw = 0, lastSave = 0;
   function advance(time: number) {
-    if (state !== "drive" || time <= simulatedAt) return;
-    for (
-      let left = Math.min(0.14, (time - simulatedAt) / 1000);
-      left > 1e-8;
-      left -= 1 / 120
-    )
-      race.step(Math.min(left, 1 / 120), keys);
+    if (state !== "drive" || time <= simulatedAt)
+      return;
+    let left = Math.min(.14, (time - simulatedAt) / 1000);
     simulatedAt = time;
+    while (left > 1e-8) {
+      const step = Math.min(left, 1 / 120);
+      race.step(step, keys);
+      simSeconds += step;
+      left -= step;
+    }
+    for (const e of race.drainEvents()) {
+      if (e.type === "pass")
+        progression.event("pass", e.close ? 1 : .25, simSeconds);
+      else if (e.type === "drift")
+        progression.event("drift", Math.min(1, Math.abs(e.angle) / .75), simSeconds);
+      else {
+        progression.event("crash", e.severity, simSeconds);
+        carfx.impact(e.side, e.severity, e.zone);
+        if (e.trafficIndex !== undefined) {
+          npcfx[e.trafficIndex]?.impact(e.trafficSide ?? 0, e.severity, e.trafficZone ?? "front");
+        }
+      }
+    }
   }
-  function change(next: typeof state) {
-    simulatedAt = performance.now();
-    keys.clear();
-    if (next !== state && next !== "paused" && state !== "paused") look.reset();
-    state = next;
+  let pausedFrom: "drive" | "foot" = "drive", photoFrom: "drive" | "walk" | "foot" = "drive", freezeTime = 0;
+  function syncMode() {
+    document.body.dataset.state = state;
     studio.visible = state === "menu";
     outside.visible = !studio.visible;
+    display.visible = studio.visible;
     scene.fog = studio.visible ? null : outside.fog;
-    camera.clearViewOffset();
-    if (next !== "drive") engine.update(0, false, false);
-    document.body.dataset.state = state;
-    display.visible = driver.visible = state === "menu";
-    if (state === "walk") walk.reset();
-    else {
-      walk.hide();
-      driver.visible = state === "menu";
+    simulatedAt = performance.now();
+    keys.clear();
+    dirty = true;
+    if (state !== "drive")
+      engine.update(0, false, false);
+    controls.modeChanged();
+  }
+  function change(next: Mode, at = performance.now()) {
+    const prev = state;
+    if (prev === "drive")
+      advance(at);
+    if (next === "paused" || next === "photo")
+      freezeTime = at;
+    state = next;
+    syncMode();
+    if (prev === "photo" || state === "photo")
+      return; // photograph the exact scene, including pedestrian and door pose
+    const restoring = prev === "paused";
+    if (state === "paused") {
+      $("result").textContent = race.points + " очков  ·  " + (race.distance / 1000).toFixed(2) + " км";
+      save();
+      return;
     }
-    headlights.visible = state === "drive" || state === "paused";
-    traffic.forEach((v) => (v.visible = false));
-    if (state === "drive" && !profile.mute) engine.start();
-    if (state === "paused")
-      $("result").textContent =
-        race.points + " очков  ·  " + (race.distance / 1000).toFixed(2) + " км";
+    if (!restoring)
+      look.reset();
+    camera.clearViewOffset();
     car.visible = true;
-    resize();
+    if (state === "menu") {
+      walk.hide();
+      driver.visible = true;
+      traffic.forEach(v => v.visible = false);
+      tracks(race, false);
+      carfx.reset();
+      save();
+      car.position.set(-.56, 0, 0);
+      car.rotation.set(0, Math.PI + .95, 0);
+      driver.position.set(2.09, 0, .4);
+      driver.rotation.y = -.32;
+    }
+    else if (state === "walk" && !restoring) {
+      walk.reset();
+      followYaw = 0;
+      traffic.forEach(v => v.visible = false);
+    }
+    else if (state === "drive") {
+      walk.hide();
+      if (!profile.mute)
+        engine.start();
+    }
   }
   function pause() {
-    if (state === "walk") change("menu");
-    else if (state !== "menu") change(state === "drive" ? "paused" : "drive");
+    if (state === "walk") {
+      change("menu");
+      return;
+    }
+    if (state === "drive" || state === "foot") {
+      pausedFrom = state;
+      change("paused");
+    }
+    else if (state === "paused")
+      change(pausedFrom);
   }
-  $("start").onclick = () => {
-    prepare();
-    race = new Race();
+  const controls = interactions(look, {
+    getMode: () => state,
+    exitCar: () => {
+      if (state !== "drive")
+        return false;
+      const at = performance.now();
+      advance(at);
+      if (race.magnitude > .55)
+        return false;
+      race.speed = race.lateral = race.rate = 0;
+      race.braking = race.handbrake = false;
+      car.position.set(race.x, 0, race.parking ? -race.distance : 0);
+      car.rotation.set(race.pitch, Math.PI - race.yaw, race.roll, "YXZ");
+      change("foot", at);
+      walk.exit(race.distance, race.parking ? undefined : nearestCafe(race.distance));
+      return true;
+    },
+    togglePhoto: () => {
+      if (state === "photo") {
+        controls.endPhoto();
+        change(photoFrom);
+        return;
+      }
+      if (state !== "drive" && state !== "foot" && state !== "walk")
+        return;
+      photoFrom = state;
+      controls.beginPhoto(camera, state === "foot" ? driver.position : car.position);
+      change("photo");
+    },
+    snapshot: () => { renderer.render(scene, camera); return renderer.domElement; },
+    dirty: () => { dirty = true; }
+  });
+  function newRun() {
+    race.reset(true);
+    progression.resetRun();
+    applyTuning();
+    carfx.reset();
+    clearTrafficFX();
+    simSeconds = 0;
     view = 0;
-    race.parking = true;
     change("walk");
-  };
+  }
+  $("start").onclick = async () => { await prepare(); if (state === "menu" && city)
+    newRun(); };
   $("hold").onclick = pause;
-  $("resume").onclick = () => change("drive");
+  $("resume").onclick = pause;
   $("back").onclick = () => change("menu");
-  $("cam").onclick = () => {
-    view = (view + 1) % 3;
-  };
-  $("enter").onclick = walk.enter;
-
+  const camNames = ["Сзади", "Обзор", "Из салона"];
+  $("cam").onclick = () => { view = (view + 1) % 3; look.reset(); $("cam").title = "Камера: " + camNames[view] + " (C)"; dirty = true; };
+  $("enter").onclick = () => walk.enter();
   window.addEventListener("resize", resize);
   window.addEventListener("blur", () => {
     keys.clear();
-    if (state === "drive") pause();
+    if (state === "drive")
+      pause();
   });
-  window.addEventListener("keydown", (e) => {
-    if (e.repeat) return;
+  document.addEventListener("visibilitychange", () => { if (document.hidden) {
+    keys.clear();
+    if (state === "drive")
+      pause();
+    save();
+  } });
+  window.addEventListener("pagehide", save);
+  window.addEventListener("keydown", e => {
+    if (e.repeat || progression.isOpen || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
+      return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+      return;
+    const focused = e.target instanceof HTMLButtonElement && e.target.offsetParent !== null && ["Space", "Enter"].includes(e.code);
+    if (focused && (state === "menu" || state === "paused" || state === "photo"))
+      return;
     advance(e.timeStamp);
+    if (controls.handleKey(e.code)) {
+      e.preventDefault();
+      return;
+    }
     if (e.code === "KeyR" && state === "drive") {
       tracks(race, false);
       race.reset();
-      followYaw = 0;
+      progression.resetRun();
+      carfx.reset();
+      clearTrafficFX();
+      applyTuning();
+      simSeconds = followYaw = 0;
       look.reset();
       return;
     }
-    if (
-      [
-        "Space",
-        "Enter",
-        "ArrowLeft",
-        "ArrowUp",
-        "ArrowDown",
-        "ArrowRight",
-      ].includes(e.code)
-    )
+    if (["Space", "Enter", "ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"].includes(e.code))
       e.preventDefault();
     if (e.code === "KeyV") {
       look.reset();
       dirty = true;
     }
-    if (e.code === "Escape") pause();
-    if (e.code === "KeyC" && state === "drive") $("cam").click();
-    if (e.code === "KeyM") $("sound").click();
-    if (e.code === "Enter" && state === "menu") $("start").click();
-    if (state === "walk" && e.code === "KeyE") walk.enter();
+    if (e.code === "Escape") {
+      pause();
+      return;
+    }
+    if (e.code === "KeyC" && state === "drive")
+      $("cam").click();
+    if (e.code === "KeyM")
+      $("sound").click();
+    if (e.code === "Enter" && state === "menu")
+      $("start").click();
+    if ((state === "walk" || state === "foot") && e.code === "KeyE")
+      walk.enter();
     if (state === "menu" && ["KeyW", "KeyS", "KeyA", "KeyD"].includes(e.code))
       $("start").click();
-    if (state === "drive" || state === "walk") keys.add(e.code);
+    if (state === "drive" || state === "walk" || state === "foot" || state === "photo")
+      keys.add(e.code);
   });
-  window.addEventListener("keyup", (e) => {
-    advance(e.timeStamp);
-    keys.delete(e.code);
+  window.addEventListener("keyup", e => { advance(e.timeStamp); keys.delete(e.code); });
+  document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach(btn => {
+    btn.onpointerdown = e => { advance(e.timeStamp); btn.setPointerCapture(e.pointerId); keys.add(btn.dataset.key!); };
+    btn.onlostpointercapture = e => { advance(e.timeStamp); keys.delete(btn.dataset.key!); };
   });
-  document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach((btn) => {
-    btn.onpointerdown = (e) => {
-      advance(e.timeStamp);
-      btn.setPointerCapture(e.pointerId);
-      keys.add(btn.dataset.key!);
-    };
-    btn.onlostpointercapture = (e) => {
-      advance(e.timeStamp);
-      keys.delete(btn.dataset.key!);
-    };
-  });
+  resize();
   change("menu");
-  let last = performance.now(),
-    followYaw = 0;
+  let last = performance.now(), warmQueued = false;
   function frame(now: number) {
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = Math.max(0, Math.min(.1, (now - last) / 1000));
     last = now;
-    if (state === "walk") followYaw = 0;
-    const rev = engine.update(
-      race.magnitude,
-      keys.has("KeyW") || keys.has("ArrowUp"),
-      state === "drive" && !profile.mute,
-      race.handbrake ? 1 : Math.abs(race.slip) * 2.5,
-    );
-    if (state === "menu" && !dirty) {
+    if ((state === "menu" || state === "paused") && !dirty) {
       requestAnimationFrame(frame);
       return;
     }
-    look.update(dt, keys, state === "drive" && race.magnitude > 1);
+    if (state !== "photo" && state !== "paused")
+      look.update(dt, keys, state === "drive" && race.magnitude > 1);
     if (state === "menu") {
       const wide = camera.aspect > 1.3 && innerWidth > 760;
       camera.fov = 33;
       const d = Math.max(6.6, (wide ? 16.8 : 11.2) / camera.aspect) * look.zoom;
-      const y = 0.11 + look.pitch;
-      camera.position.set(
-        -Math.sin(look.yaw) * d,
-        0.88 + Math.max(0.035, Math.sin(y)) * d,
-        Math.cos(look.yaw) * d,
-      );
-      camera.lookAt(0, 0.88, 0);
-      camera.setViewOffset(
-        innerWidth,
-        innerHeight,
-        wide ? -innerWidth * 0.144 : 0,
-        wide ? 0 : innerHeight * 0.05,
-        innerWidth,
-        innerHeight,
-      );
+      camera.position.set(-Math.sin(look.yaw) * d, .88 + Math.max(.035, Math.sin(.11 + look.pitch)) * d, Math.cos(look.yaw) * d);
+      camera.lookAt(0, .88, 0);
+      camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .144 : 0, wide ? 0 : innerHeight * .05, innerWidth, innerHeight);
       camera.updateProjectionMatrix();
     }
-    if (state === "walk" || state === "drive") {
-      if (dt > 0.034) slowFrames++;
-      else slowFrames = Math.max(0, slowFrames - 1);
-      if (slowFrames > 15 && renderScale > 0.62) {
-        renderScale *= 0.82;
+    if (state === "walk" || state === "drive" || state === "foot") {
+      if (dt > .034)
+        slowFrames++;
+      else
+        slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames > 15 && renderScale > .62) {
+        renderScale = Math.max(.60, renderScale * .82);
         slowFrames = 0;
         resize();
       }
     }
-    if (state === "walk" && walk.update(dt, keys, camera)) change("drive");
-    if (state === "drive") {
+    if ((state === "walk" || state === "foot") && walk.update(dt, keys, camera))
+      change("drive");
+    if (state === "drive")
       advance(now);
-      const yaw = race.yaw;
-      tails.forEach(
-        (mat) => (mat.emissiveIntensity = race.braking ? 3.4 : 1.15),
-      );
-      car.rotation.set(race.pitch, Math.PI - yaw, race.roll, "YXZ");
-      const cz = race.parking ? -race.distance : 0;
-      car.position.set(race.x, 0, cz);
-      wheels.forEach((w) => {
-        const front = w.position.z > 0;
-        w.rotation.set(
-          race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)],
-          front ? -race.steering : 0,
-          0,
-          "YXZ",
-        );
-      });
+    if (state === "foot" && !race.parking) {
+      for (let left = dt; left > 1e-8; left -= 1 / 60)
+        race.stepParkedTraffic(Math.min(left, 1 / 60));
+    }
+    if (state === "drive" || state === "foot") {
       traffic.forEach((v, i) => {
         const other = race.traffic[i];
-        v.visible = !race.parking && other.z > -179 && other.z < 15;
-        v.rotation.y =
-          Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
-        stops[i].emissiveIntensity = other.brake ? 3 : 0.45;
-        signals[i].forEach(
-          (m, j) =>
-            (m.visible = other.indicator === (j ? -1 : 1) && now % 710 < 350),
-        );
+        if (Math.abs(other.z - lastTrafficZ[i]) > 90)
+          npcfx[i].reset();
+        lastTrafficZ[i] = other.z;
+        npcfx[i].update(dt, !race.parking, other.speed);
+        v.visible = !race.parking && other.z > -215 && other.z < 80;
+        if (!v.visible)
+          return;
+        v.rotation.y = Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
+        if (stops[i])
+          stops[i].emissiveIntensity = other.brake ? 3 : .45;
+        signals[i].forEach((m, j) => m.visible = other.indicator === (j ? -1 : 1) && now % 710 < 350);
         v.position.set(other.x, 0, other.z);
       });
-      const [y, z] = [
-        [1.88, 6.95 + race.speed * 0.009],
-        [3.18, 8.9],
-        [1.16, -1.34],
-      ][view];
-      const shake = race.impact * 0.09;
-      car.visible = true;
-      const heading =
-        yaw + Math.atan2(race.lateral, Math.max(5, race.speed)) * 0.64;
-      const diff = heading - followYaw;
-      followYaw +=
-        Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-dt * 9));
-      const follow = (view === 2 ? yaw : followYaw) + look.yaw;
-      const dirX = Math.sin(follow),
-        dirZ = Math.cos(follow);
-      camera.position.set(
-        race.x -
-          (view === 2 ? Math.sin(yaw) : dirX) *
-            z *
-            (view === 2 ? 1 : look.zoom) +
-          Math.sin(now * 0.08) * shake,
-        y + (view === 2 ? 0 : look.pitch * z) + Math.cos(now * 0.11) * shake,
-        cz +
-          (view === 2 ? Math.cos(yaw) : dirZ) *
-            z *
-            (view === 2 ? 1 : look.zoom),
-      );
-      camera.lookAt(
-        race.x + dirX * 10,
-        view === 2 ? 1 - look.pitch * 10 : view === 1 ? 0.62 : 0.72,
-        cz - dirZ * 10,
-      );
-      $("place").textContent = race.handbrake
-        ? "РУЧНИК"
-        : race.speed < -0.1
-          ? "ЗАДНИЙ ХОД"
-          : race.parking
-            ? "ПАРКОВКА  ·  ВЫЕЗД ↑"
-            : "МКАД";
-      camera.fov =
-        (view === 2 ? 64 : 49) +
-        race.speed * 0.18 +
-        Math.max(0, 1 - camera.aspect) * 30;
+    }
+    const rev = engine.update(race.magnitude, keys.has("KeyW") || keys.has("ArrowUp"), state === "drive" && !profile.mute, race.handbrake ? 1 : Math.abs(race.slip) * 2.5);
+    const staticFrame = state === "photo" || state === "paused";
+    const signalsNow = controls.lights(staticFrame ? freezeTime : now);
+    const seatedCockpit = state === "drive" && view === 2;
+    if (state === "drive" || state === "menu" || state === "paused")
+      $("wallet-amount").textContent = "₿ " + progression.getBalance().toLocaleString("ru-RU");
+    carfx.update(state === "photo" || state === "paused" ? 0 : dt, { speed: state === "drive" ? race.speed : 0, steer: race.steering,
+      winter: state !== "menu", headlights: signalsNow.headlights,
+      indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
+      cockpit: seatedCockpit || (state === "paused" && pausedFrom === "drive" && view === 2), braking: (state === "drive" || staticFrame) && race.braking });
+    headlights.visible = beams.visible = state !== "menu" && signalsNow.headlights;
+    if (state === "drive") {
+      const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
+      car.rotation.set(race.pitch, Math.PI - yaw, race.roll, "YXZ");
+      car.position.set(race.x, 0, cz);
+      wheels.forEach(w => { const front = w.position.z > 0; w.rotation.set(race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)], front ? -race.steering : 0, 0, "YXZ"); });
+      const shake = race.impact * .09;
+      if (view === 2) {
+        carfx.placeDriverCamera(camera, look.yaw, look.pitch, shake);
+      }
+      else {
+        const heading = yaw + Math.atan2(race.lateral, Math.max(5, race.speed)) * .64;
+        const delta = heading - followYaw;
+        followYaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 9));
+        const dirX = Math.sin(followYaw + look.yaw), dirZ = Math.cos(followYaw + look.yaw);
+        const z = (view === 0 ? 6.95 + race.speed * .009 : 8.9) * look.zoom, y = view === 0 ? 1.88 : 3.18;
+        camera.position.set(race.x - dirX * z + Math.sin(now * .08) * shake, y + look.pitch * z + Math.cos(now * .11) * shake, cz + dirZ * z);
+        camera.lookAt(race.x + dirX * 10, view === 1 ? .62 : .72, cz - dirZ * 10);
+      }
+      camera.fov = (view === 2 ? 68 : 49) + Math.max(0, race.speed) * .16 + Math.max(0, 1 - camera.aspect) * 29;
       camera.updateProjectionMatrix();
+      const cafe = !race.parking ? nearestCafe(race.distance) : undefined;
+      const to = cafe ? Math.round(cafe.distance - race.distance) : Infinity;
+      $("place").textContent = race.handbrake ? "РУЧНИК" : race.speed < -.1 ? "ЗАДНИЙ ХОД" : race.parking ? "ПАРКОВКА  ·  ВЫЕЗД ↑" :
+        Math.abs(to) < 30 ? "КОФЕМАНИЯ  ·  СЪЕЗД СПРАВА" : to > 0 && to < 220 ? "КОФЕМАНИЯ  ↗  " + to + " М" : "МКАД";
       $("points").textContent = race.points.toLocaleString("ru");
-      $("kmh").textContent = String(Math.round(race.magnitude * 3.6)).padStart(
-        3,
-        "0",
-      );
+      $("kmh").textContent = String(Math.round(race.magnitude * 3.6)).padStart(3, "0");
       $("combo").textContent = "×" + race.combo;
       $("event").textContent = race.timer > 0 ? race.message : "";
       $("rpm").style.width = rev * 100 + "%";
       if (race.points > profile.best) {
         profile.best = race.points;
-        ui();
+        $("record").textContent = profile.best.toLocaleString("ru");
+        if (now - lastSave > 2000) {
+          save();
+          lastSave = now;
+        }
       }
+      tracks(race, true);
     }
-    tracks(race, state === "drive" || state === "paused");
-    const seated = state === "drive" || state === "paused";
+    if (state === "photo")
+      controls.framePhoto(camera, dt, keys);
     if (state !== "menu" && city) {
-      city.update(
-        seated && !race.parking,
-        seated ? race.distance : 0,
-        state === "paused" ? 0 : dt,
-        seated ? race.magnitude : 0,
-        race.x,
-        race.yaw,
-        seated,
-      );
+      const frozen = state === "paused" || state === "photo";
+      city.update(!race.parking, race.distance, frozen ? 0 : dt, state === "drive" ? race.magnitude : 0, race.x, race.yaw, headlights.visible);
       scene.fog = outside.fog;
       scene.environmentIntensity = outside.environmentIntensity;
-    } else scene.environmentIntensity = 1;
-    if (dirty || state !== "paused") {
-      renderer.render(scene, camera);
-      if (!city) setTimeout(prepare, 0);
-      dirty = false;
+    }
+    else
+      scene.environmentIntensity = 1;
+    renderer.render(scene, camera);
+    dirty = false;
+    if (!warmQueued) {
+      warmQueued = true;
+      // Yield a paint before building or compiling outside; never compile on the exit gate.
+      requestAnimationFrame(() => { setTimeout(() => void prepare(), 0); });
     }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
-init().catch((e) => {
+init().catch(e => {
   console.error(e);
   $("start").textContent = "Ошибка загрузки · обновить";
   $("start").removeAttribute("disabled");

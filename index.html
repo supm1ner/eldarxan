@@ -47,7 +47,7 @@
     </svg>
     <header>
       <div class="brand"><i></i>ELDARHANKA</div>
-      <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.3</small>
+      <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.4</small>
       <div id="best">
         <svg><use href="#cup" /></svg><b id="record">0</b>
       </div>
@@ -79,9 +79,23 @@
         </div>
       </div>
       <div class="model">
-        <small>АВТОМОБИЛЬ</small><strong>BMW 330i xDrive</strong>
+        <div class="garage-kicker"><small>ТВОЙ ГАРАЖ</small><span id="garage-index">01 / 04</span></div>
+        <div class="garage-select">
+          <strong id="garage-name" aria-live="polite">BMW 330i xDrive</strong>
+          <button id="car-prev" aria-label="Предыдущая машина" title="Предыдущая машина">‹</button>
+          <button id="car-next" aria-label="Следующая машина" title="Следующая машина">›</button>
+        </div>
+        <div id="garage-spec"></div>
+        <div class="finish" role="group" aria-label="Цвет кузова">
+          <button type="button" data-paint="#2858ad" style="--tone:#2858ad" title="Байкал" aria-label="Синий"></button>
+          <button type="button" data-paint="#8e1e38" style="--tone:#8e1e38" title="Гранат" aria-label="Бордовый"></button>
+          <button type="button" data-paint="#c3cbd4" style="--tone:#c3cbd4" title="Иней" aria-label="Серебристый"></button>
+          <button type="button" data-paint="#344238" style="--tone:#344238" title="Хвоя" aria-label="Тёмно-зелёный"></button>
+          <button type="button" data-paint="#252630" style="--tone:#252630" title="Асфальт" aria-label="Графитовый"></button>
+          <label class="custom-finish" title="Свой цвет">＋<input id="paint-picker" type="color" aria-label="Выбрать свой цвет кузова" value="#2858ad" /></label>
+        </div>
       </div>
-      <button id="start" disabled>Загрузка…</button>
+      <div class="garage-actions"><button id="start" disabled>Загрузка…</button><button id="workshop">Мастерская</button></div>
     </footer>
     <aside class="menu">
       Перетащи для обзора　 ·　 Колесо для зума　 ·　 V для сброса
@@ -96,7 +110,7 @@
       </div>
     </div>
     <div class="drive" id="score">
-      <small>ОЧКИ</small><strong id="points">0</strong><b id="combo">×1</b>
+      <small>ОЧКИ</small><strong id="points">0</strong><b id="combo">×1</b><span id="wallet-amount" title="Игровые биткоины">₿ 0</span>
       <div id="event"></div>
     </div>
     <div class="drive" id="speed">
@@ -120,7 +134,7 @@
         Обгоняй машины вблизи, чтобы увеличить множитель.<br />Столкновение
         сбрасывает серию.
       </p>
-      <button id="resume">Продолжить</button><button id="back">В гараж</button>
+      <button id="resume">Продолжить</button><button id="paused-workshop">Мастерская</button><button id="back">В гараж</button>
     </section>
     <script type="module" src="/src/main.ts"></script>
   </body>

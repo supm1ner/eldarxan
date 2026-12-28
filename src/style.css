@@ -514,3 +514,39 @@ aside.menu {
     display: none;
   }
 }
+
+/* Garage: physical finish chips stay attached to the selected car. */
+body[data-state="menu"] footer{width:clamp(300px,25vw,394px);gap:clamp(10px,2.2vh,25px)}
+body[data-state="menu"] .model{display:block;width:100%;margin:0;padding:0;border:0}
+.garage-kicker,.garage-select,.garage-actions,.finish{display:flex;align-items:center}
+.garage-kicker{gap:10px} .garage-kicker small{margin:0}
+#garage-index{font:600 10px var(--display);color:#c7cbd4;letter-spacing:.08em}
+.garage-select{gap:5px;margin:3px 0}.garage-select strong{flex:1;line-height:1.25}
+.garage-select button{width:32px;min-width:32px;height:32px;font:500 26px/1 sans-serif;background:#0d1628a8}
+#garage-spec{font-size:12px;color:#c4cbd7;font-weight:600;line-height:1.4}
+.finish{gap:4px;margin:7px 0 0}
+.finish button,.custom-finish{display:grid;place-items:center;padding:0;min-width:30px;width:30px;height:30px;border:1px solid transparent;background:transparent;border-radius:50%;cursor:pointer}
+.finish button::before{content:"";background:var(--tone);border:1px solid #ffffff64;width:18px;height:18px;border-radius:50%}
+.finish button[aria-pressed="true"]{border-color:var(--accent)}
+.custom-finish{position:relative;font:500 16px sans-serif;background:#ffffff12;border:1px dashed #ffffff70;width:25px;height:25px;margin-left:4px}
+.custom-finish input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.garage-actions{gap:8px;width:100%}
+.garage-actions #start{flex:1;width:auto;min-width:0;gap:8px;margin:0;white-space:nowrap;padding:0 15px;justify-content:space-between}
+#workshop{padding:0 12px;font-size:13px;background:#111a27d4}
+button:focus-visible,input:focus-visible,.custom-finish:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+@media (max-aspect-ratio:13/10),(max-width:760px){
+  body[data-state="menu"] footer{display:grid;grid-template-columns:1fr;right:var(--pad);width:auto;max-width:420px;bottom:max(2.5vh,env(safe-area-inset-bottom));gap:8px}
+  footer .profile{display:flex;align-items:center;justify-content:space-between;gap:9px}
+  footer .profile small{margin:0} footer .row strong{font-size:14px;line-height:24px} footer .row button{height:30px;min-width:30px}
+  .garage-actions #start,#workshop{height:44px} .garage-actions #start{font-size:14px}
+  #garage-spec{font-size:11px} .garage-select strong{font-size:18px}
+  body[data-state="menu"] #shade{background:linear-gradient(0deg,#06101bee,transparent 60%),linear-gradient(#05061490,transparent 23%)}
+}
+@media (max-height:550px) and (min-aspect-ratio:13/10){
+  body[data-state="menu"] footer{width:260px;bottom:3vh;transform:none;gap:5px}
+  footer .title{display:none} footer .profile small{display:none} .garage-actions #start,#workshop{height:38px}
+  aside.menu{display:none} .garage-select strong{font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){button{transition:none}}
+
+#wallet-amount{padding:4px 9px;border:1px solid #ffffff36;border-radius:999px;background:#101723ad;color:#e8edf6;font:700 12px var(--display)}
