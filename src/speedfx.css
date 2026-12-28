@@ -1,0 +1,19 @@
+/* Inserted immediately after the 3D canvas, before shade and all existing HUDs. */
+#speed-fx {
+  position:absolute;inset:0;width:100%;height:100%;
+  pointer-events:none;touch-action:none;contain:strict;
+}
+#speed-fx[hidden],body:not([data-state="drive"]) #speed-fx {display:none!important}
+#road-panel .sf-setting {
+  border-top:1px solid #48524d80;
+  padding-top:9px;margin-top:1px;
+}
+#road-panel .sf-setting span {display:grid;gap:3px}
+#road-panel .sf-setting strong {
+  display:block;font:700 13px/1.25 "Manrope Variable",sans-serif;letter-spacing:0
+}
+#road-panel .sf-setting small {
+  display:block;font:500 11px/1.35 "Manrope Variable",sans-serif;
+  letter-spacing:0;color:#b8c3c5
+}
+@media(prefers-reduced-motion:reduce){#speed-fx{display:none!important}}
