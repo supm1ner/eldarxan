@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { cabin } from './cabin.ts';
 import { roadVehicle } from './roadcar.ts';
+import { coat, snowStep } from './snowfx.ts';
+export { snowStep } from './snowfx.ts';
 
 export const CAR_CATALOG = [
   { id:'bmw', name:'BMW 330i xDrive', subtitle:'Спортивный седан · полный привод' },
@@ -21,38 +23,6 @@ const paintPanel=(n:string)=>/body1|hood1|bodykit1|^Paint$/i.test(n);
 const windowPane=(n:string)=>/bmwcar_glass1|^Window$/i.test(n);
 const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|^(Tail|Ink|Plate|Head|Alloy|Lens)$/i.test(n);
 
-export function snowStep(level:number,dt:number,speed:number,exposed:boolean) {
-  const t=cap(dt,0,1),airflow=cap(Math.abs(speed)/55),target=exposed?1-.42*airflow:0;
-  return cap(target+(level-target)*Math.exp(-t*(exposed?.013+.008*(1-airflow):.035)));
-}
-const snowShader=`
-  varying vec3 fxObjectP; varying float fxFacing;uniform float fxSnow;
-  float cfxHash(vec3 cell){cell=fract(cell*.1031);cell+=dot(cell,cell.yzx+33.33);return fract((cell.x+cell.y)*cell.z);}
-  float cfxNoise(vec3 p){vec3 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(
-  mix(mix(cfxHash(a),cfxHash(a+vec3(1,0,0)),f.x),mix(cfxHash(a+vec3(0,0,1)),cfxHash(a+vec3(1,0,1)),f.x),f.z),
-  mix(mix(cfxHash(a+vec3(0,1,0)),cfxHash(a+vec3(1,1,0)),f.x),mix(cfxHash(a+vec3(0,1,1)),cfxHash(a+vec3(1,1,1)),f.x),f.z),f.y);}
-`;
-function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boolean) {
-  const normal=new T.Matrix3().getNormalMatrix(frame),cheap=mat instanceof T.MeshPhongMaterial;
-  mat.onBeforeCompile=shader=>{
-    shader.uniforms.fxSnow=uniform;shader.uniforms.fxFrame={value:frame};shader.uniforms.fxNormal={value:normal};
-    shader.vertexShader='uniform mat4 fxFrame; uniform mat3 fxNormal; varying vec3 fxObjectP; varying float fxFacing;\n'+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      fxObjectP=(fxFrame*vec4(transformed,1.)).xyz; fxFacing=normalize(fxNormal*normal).y;`);
-    shader.fragmentShader=snowShader+shader.fragmentShader;
-    // Window frost follows the sill and the side edges; exterior snow collects on slopes facing up.
-    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      if(fxSnow>.008){
-        float drift=${cheap?'cfxHash(floor(fxObjectP*24.))*.40+.35':'cfxNoise(fxObjectP*vec3(8.,6.,5.))*.66+cfxNoise(fxObjectP*26.)*.34'};
-        float grain=cfxHash(floor(fxObjectP*139.));
-        float weight=${glass?'clamp(.25+smoothstep(.5,.87,abs(fxObjectP.x))*.37+smoothstep(1.20,1.48,fxObjectP.y)*.35,0.,1.)':'smoothstep(.17,.82,fxFacing)*smoothstep(.50,.91,fxObjectP.y)'};
-        float layer=smoothstep(.68,.90,fxSnow*weight*1.32+drift*.62)*clamp(fxSnow*3.,0.,1.);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.76,.84)*(.85+.15*grain),layer*${glass?'.84':'.97'});
-        ${glass?'diffuseColor.a=mix(diffuseColor.a,.98,layer);':''}
-      }`);
-  };
-  mat.customProgramCacheKey=()=>(glass?'carfx/frost2':'carfx/snow2')+(cheap?'/fast':'');mat.needsUpdate=true;
-}
 function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   if(!cheap) return old.clone();
   const p=new T.MeshPhongMaterial({map:old.map,color:old.color,emissive:old.emissive,emissiveMap:old.emissiveMap,

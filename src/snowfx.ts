@@ -1,0 +1,140 @@
+import * as T from "three";
+type Finish=T.MeshStandardMaterial|T.MeshPhongMaterial;
+const clamp=(v:number)=>Math.max(0,Math.min(1,v));
+
+// Cold parked surfaces fill steadily; slipstream strips exposed powder but
+// leaves settled snow. Continuous in dt and never resets during camera changes.
+export function snowStep(level:number,dt:number,speed:number,exposed:boolean){
+  const wind=clamp(Math.abs(speed)/52),target=exposed?1-.57*wind:0;
+  const rate=exposed?.026+.018*wind:.029;
+  return clamp(target+(level-target)*Math.exp(-Math.max(0,dt)*rate));
+}
+
+// Three-channel periodic texture: coherent drifts, tiny grains and crystalline
+// cell boundaries. A single tiny shared GPU resource, no per-car canvas upload.
+const size=192;
+function hash(x:number,y:number){
+  let n=(Math.imul(x,1597334677)^Math.imul(y,3812015801))|0;
+  n=Math.imul(n^(n>>>16),2246822519);return ((n^(n>>>13))>>>0)/4294967295;
+}
+const wrap=(v:number,m:number)=>(v%m+m)%m;
+function noise(x:number,y:number,m:number) {
+  const a=Math.floor(x), b=Math.floor(y), i=x-a,j=y-b, u=i*i*(3-2*i),v=j*j*(3-2*j);
+  const r=(dx:number,dy:number)=>hash(wrap(a+dx,m),wrap(b+dy,m));
+  return (r(0,0)*(1-u)+r(1,0)*u)*(1-v)+(r(0,1)*(1-u)+r(1,1)*u)*v;
+}
+let cached:T.DataTexture|undefined;
+export function frostNoise() {
+  if(cached)return cached;
+  const bytes=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x/size,v=y/size,xx=u*22,yy=v*22,a=Math.floor(xx),b=Math.floor(yy);
+    let first=Infinity,second=Infinity;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      const gx=a+dx,gy=b+dy,hx=wrap(gx,22),hy=wrap(gy,22);
+      const dist=Math.hypot(gx+.15+.7*hash(hx,hy)-xx,gy+.15+.7*hash(hy+61,hx+33)-yy);
+      if(dist<first){second=first;first=dist;}else if(dist<second)second=dist;
+    }
+    const r=noise(u*7,v*7,7)*.69+noise(u*16,v*16,16)*.31;
+    const grain=noise(u*61,v*61,61);
+    const facets=clamp(1-(second-first)*5)*(.36+.64*noise(u*44,v*44,44));
+    const z=(y*size+x)*4;bytes[z]=r*255;bytes[z+1]=grain*255;bytes[z+2]=facets*255;bytes[z+3]=255;
+  }
+  const tex=new T.DataTexture(bytes,size,size);tex.wrapS=tex.wrapT=T.RepeatWrapping;
+  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.generateMipmaps=true;
+  tex.needsUpdate=true;cached=tex;return tex;
+}
+
+const shaderHeader=`
+varying vec3 fxObjectP,fxUpNormal;
+uniform float fxSnow;
+uniform sampler2D fxIce;
+`;
+export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boolean) {
+  const normal=new T.Matrix3().getNormalMatrix(frame);
+  const cheap=mat instanceof T.MeshPhongMaterial;
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.fxSnow=uniform;shader.uniforms.fxFrame={value:frame};shader.uniforms.fxNormal={value:normal};
+    shader.uniforms.fxIce={value:frostNoise()};
+    shader.vertexShader='uniform mat4 fxFrame; uniform mat3 fxNormal; varying vec3 fxObjectP,fxUpNormal;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      fxObjectP=(fxFrame*vec4(transformed,1.)).xyz;fxUpNormal=normalize(fxNormal*normal);`);
+    shader.fragmentShader=shaderHeader+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float snowMask=0.;
+      if(fxSnow>.002){
+        vec2 topUV=fxObjectP.xz*vec2(.43,.31);
+        vec3 grains=texture2D(fxIce,topUV).rgb;
+        float edgeNoise=.72*grains.r+.28*grains.g;
+        ${glass?`
+          // Prefer frozen seals and bottom corners, not a fogged central windshield.
+          vec3 ice=texture2D(fxIce,vec2(fxObjectP.x+fxObjectP.z*.6,fxObjectP.y)*2.1).rgb;
+          float side=abs(normalize(fxUpNormal).x);
+          float seal=max(smoothstep(.62,.92,abs(fxObjectP.x))*(1.-side),(1.-smoothstep(.77,.92,fxObjectP.y)));
+          seal=max(seal,smoothstep(1.30,1.50,fxObjectP.y)*.94);
+          seal=max(seal,side*max(smoothstep(1.0,1.65,abs(fxObjectP.z))*.9,smoothstep(1.30,1.5,fxObjectP.y)));
+          float q=fxSnow*(.18+.82*seal)+ice.r*.24;
+          snowMask=smoothstep(.38,.64,q)*(ice.b*.35+.65)*smoothstep(.03,.26,fxSnow);
+          snowMask*=mix(.18,1.,smoothstep(.20,.75,seal));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.71,.81)*(.85+.15*ice.g),snowMask*.78);
+          diffuseColor.a=mix(diffuseColor.a,.94,snowMask*.88);
+        `:`
+          // Snow bridges contiguous, upward-facing panels and is thin on
+          // rolling/sloped edges. Upper paint whitens into a matte coating.
+          float up=smoothstep(.19,.77,fxUpNormal.y);
+          float high=smoothstep(.51,.86,fxObjectP.y);
+          float q=fxSnow*up*high*1.05+edgeNoise*.38;
+          snowMask=smoothstep(.32,.49,q)*smoothstep(.002,.15,fxSnow)*up*high;
+          float lowerPanel=smoothstep(.15,.37,fxObjectP.y)*(1.-smoothstep(.51,.69,fxObjectP.y));
+          float sides=smoothstep(.31,.78,abs(fxUpNormal.x));
+          float slop=lowerPanel*sides*(1.-smoothstep(.20,1.15,abs(abs(fxObjectP.z)-1.38)));
+          float salt=smoothstep(.18,.77,fxSnow*edgeNoise*1.66)*slop*.42;
+          vec3 powder=mix(vec3(.48,.59,.70),vec3(.88,.92,.95),.50+.50*grains.g);
+          diffuseColor.rgb=mix(diffuseColor.rgb,powder,snowMask);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.51),salt);
+          snowMask=max(snowMask,salt);
+        `}
+      }`);
+    if(!glass){
+      if(cheap)shader.fragmentShader=shader.fragmentShader.replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
+        specularStrength*=mix(1.,.11,snowMask);`);
+      else{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          roughnessFactor=mix(roughnessFactor,.86,snowMask);`);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+          metalnessFactor*=1.-snowMask;`);
+      }
+    }
+  };
+  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice3':'powder3'}${cheap?'/phong':''}`;
+  mat.needsUpdate=true;
+}
+
+export function windshieldFrost(){
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,side:T.DoubleSide,
+    uniforms:{level:{value:0},iceTex:{value:frostNoise()}},
+    vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`
+      varying vec2 coord;uniform float level;uniform sampler2D iceTex;
+      void main(){
+        vec2 u=coord;
+        vec3 ice=texture2D(iceTex,u*vec2(1.1,.7)).rgb;
+        vec3 fine=texture2D(iceTex,u*vec2(2.3,1.6)).rgb;
+        vec2 e=min(u,1.-u);
+
+        // Jagged, thin crystalline gasket along the side and bottom. The centre
+        // (and useful driving view) never becomes a grey translucent overlay.
+        float width=.006+level*(.055+.062*ice.r+.030*fine.g);
+        float sides=(1.-smoothstep(width*.25,width,e.x))*(1.-smoothstep(.60,.91,u.y));
+        float sill=(1.-smoothstep(width*.28,width*.86,u.y));
+        float cover=max(sides,sill);
+        // No floating top edge on a first-person camera that sits underneath
+        // the roof, where the windscreen seal is normally out of sight.
+        float crystals=smoothstep(.23,.71,ice.b+.4*fine.b);
+        float opacity=cover*level*(.16+.45*crystals+.32*ice.g);
+        gl_FragColor=vec4(mix(vec3(.48,.65,.79),vec3(.84,.92,.98),crystals),opacity);
+        #include <colorspace_fragment>
+      }`
+  });
+}

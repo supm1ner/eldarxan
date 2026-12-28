@@ -1,5 +1,6 @@
 // A driver-space rig: dimensions in metres. The car's nose points along +Z.
 import * as T from 'three';
+import { coat, windshieldFrost } from './snowfx.ts';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export function cabin() {
@@ -11,6 +12,7 @@ export function cabin() {
   const black = new T.MeshBasicMaterial({color:0x060d14});
   const glow = new T.MeshBasicMaterial({color:0x84e0eb});
   const hood = new T.MeshPhongMaterial({color:0x8c213e, specular:0x8a9bae, shininess:70});
+  const hoodSnow={value:0};coat(hood,new T.Matrix4(),hoodSnow,false);
   const bounds = (parent:T.Object3D, material:T.Material, x:number,y:number,z:number,w:number,h:number,d:number)=>{
     const m=new T.Mesh(new RoundedBoxGeometry(w,h,d,2,Math.min(w,h,d)*.23),material);m.position.set(x,y,z); parent.add(m); return m;
   };
@@ -104,19 +106,7 @@ export function cabin() {
     tex!.needsUpdate=true;
   }
   // Transparent windshield: frost gathers at the gasket, not across the driver's sightline.
-  const ice=new T.ShaderMaterial({
-    transparent:true,depthWrite:false,side:T.DoubleSide,
-    uniforms:{level:{value:0}},
-    vertexShader:'varying vec2 coord; void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:`varying vec2 coord;uniform float level;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(71.1,183.3)))*4375.38);}
-      void main(){vec2 u=coord;float border=min(min(u.x,1.-u.x),min(u.y,1.-u.y));
-        float cell=hash(floor(u*vec2(125.,70.)));float w=.005+level*(.043+.056*cell);
-        float fr=(1.-smoothstep(w*.13,w,border))*(.18+.65*cell)*level;
-        gl_FragColor=vec4(.71,.83,.90,fr);
-        #include <colorspace_fragment>
-      }`
-  });
+  const ice=windshieldFrost();
   const frost=new T.Mesh(new T.PlaneGeometry(1.68,.715),ice);
   frost.rotation.x=-.96;frost.position.set(0,1.19,.57);root.add(frost);
   root.visible=false;
@@ -124,7 +114,7 @@ export function cabin() {
   const update=(dt:number,speed:number,steer:number,snow:number)=>{
     spinning.rotation.z=steer*3.35;centerMark.visible=true;
     tick+=dt;if(tick>.1){instruments(Math.max(0,Math.round(Math.abs(speed)*3.6)));tick=0;}
-    ice.uniforms.level.value=snow;frost.visible=snow>.012;
+    ice.uniforms.level.value=snow;hoodSnow.value=snow;frost.visible=snow>.012;
   };
   return {root,hood,hoodMesh,update};
 }

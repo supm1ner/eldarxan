@@ -53,6 +53,7 @@ export function pavement(map: T.Texture, parking = false, software = false) {
     void main(){
       vec2 uv=lot>.5 ? coord*vec2(4.,4.) : vec2((point.x+8.)/4.,(offset-point.z)/16.);
       vec3 base=texture2D(surface,uv).rgb;
+      float slush=0.;
       if(lot<.5) {
         float x=point.x, fade=max(.025,fwidth(x)*.8);
         float division=abs(mod(x+2.,4.)-2.);
@@ -64,7 +65,13 @@ export function pavement(map: T.Texture, parking = false, software = false) {
         float edge=1.-smoothstep(.065,.065+fade,abs(x-(section.x-.18)));
         float apron=smoothstep(.15,.7,section.y-section.x);
         float outer=1.-smoothstep(.075,.075+fade,abs(x-(section.y-.1)));
-        base=mix(base,vec3(.095,.108,.132),smoothstep(section.x-.05,section.x+.15,x)*.48);
+        float nearShoulder=min(x+8.,section.y-x);
+        float crust=(1.-smoothstep(.08,1.10,nearShoulder))*smoothstep(.02,.08,nearShoulder);
+        float packed=texture2D(surface,vec2((point.x+point.z*.108)*.31,(offset-point.z)*.095)).g;
+        slush=max(crust*.88,smoothstep(.027,.061,packed)*crust*.32);
+        slush=max(slush,smoothstep(section.x,section.x+.32,x)*.25);
+        base=mix(base,vec3(.19,.23,.29)*(.82+.36*packed),slush*.91);
+        base=mix(base,vec3(.095,.108,.132),smoothstep(section.x-.05,section.x+.15,x)*.18);
         base=mix(base,vec3(.66,.69,.64),max(stripe,edge*mix(1.,dash,apron))*.86);
         base=mix(base,vec3(.92,.62,.29),max(left,outer*apron)*.82);
       }
@@ -86,7 +93,7 @@ export function pavement(map: T.Texture, parking = false, software = false) {
       vec3 lit=base*(vec3(.39,.55,.81)+pool*vec3(1.,.51,.19));
       lit+=beam*car.w*(vec3(.065,.098,.16)+base*1.6);
       float dist=length(cameraPosition-point);
-      float gloss=clamp(.17+dist*.011+noise.r*1.5,.15,.57)*(1.-smoothstep(.15,.55,base.r));
+      float gloss=clamp(.12+dist*.008+noise.r*.8,.11,.39)*(1.-smoothstep(.10,.42,base.r))*(1.-slush*.79);
       vec3 result=lit+mirror*gloss;
       gl_FragColor=vec4(mix(result,vec3(.021,.039,.096),1.-exp(-dist*dist*.000105)),1.);
       #include <colorspace_fragment>

@@ -134,12 +134,21 @@ function highwayFurniture(parent: T.Group) {
   const bulb=batch(slots*2,cube,solid(0xffe7c2));
   const glowMat=(op:number)=>new T.MeshBasicMaterial({map:halo,color:0xffb678,transparent:true,depthWrite:false,opacity:op,blending:T.AdditiveBlending});
   const pool=batch(slots*2,plane,glowMat(.19)), bloom=batch(slots*2,plane,glowMat(.76));
-  // Triangular section of ploughed, dirty snow at the outer shoulder.
-  const ridgeGeom=new T.BufferGeometry();
-  ridgeGeom.setAttribute("position",new T.Float32BufferAttribute([
-    -.5,0,-.5,0,1,-.5,0,1,.5, -.5,0,-.5,0,1,.5,-.5,0,.5,
-    0,1,-.5,.5,0,-.5,.5,0,.5, 0,1,-.5,.5,0,.5,0,1,.5],3));
-  const ridge=batch(slots*2,ridgeGeom,new T.MeshBasicMaterial({color:0x8494a7,side:T.DoubleSide}));
+  // Ploughed snow has a rounded uneven crown, darker packed edges, not
+  // repeating razor wedges. The shared mesh continues seamlessly at joins.
+  const ridgeGeom=new T.BufferGeometry(),verts:number[]=[],colors:number[]=[],indices:number[]=[];
+  const across=[-.5,-.40,-.27,-.11,.08,.23,.38,.5],heights=[0,.13,.52,.91,1,.7,.30,0];
+  const baseColour=new T.Color(0x929eaa),powderColour=new T.Color(0xc9d4df);
+  for(let i=0;i<=12;i++)for(let j=0;j<across.length;j++){
+    const z=i/12-.5, w=heights[j]*(.82+.16*Math.cos(i*Math.PI/3+.72*j));
+    verts.push(across[j],w,z);
+    const c=baseColour.clone().lerp(powderColour,Math.min(1,w*.89+.09*Math.sin(j*8.2+i*.51)));
+    colors.push(c.r,c.g,c.b);
+    if(i>0&&j>0){const k=i*across.length+j;indices.push(k,k-1,k-across.length,k-1,k-across.length-1,k-across.length);}
+  }
+  ridgeGeom.setAttribute("position",new T.Float32BufferAttribute(verts,3));
+  ridgeGeom.setAttribute("color",new T.Float32BufferAttribute(colors,3));ridgeGeom.setIndex(indices);
+  const ridge=batch(slots*2,ridgeGeom,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
   const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge];
   function put(b:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,ry=0,rx=0) {
     dummy.position.set(x,y,z); dummy.rotation.set(rx,ry,0); dummy.scale.set(w,h,d);
@@ -158,7 +167,7 @@ function highwayFurniture(parent: T.Group) {
         const edge=(d:number)=>side<0?-8.35:driveRightAt(d)+.35;
         const a=edge(s), b=edge(s+span), spanX=b-a, mid=(a+b)/2;
         if(side<0 || apron>86) {
-          put(ridge,mid+side*.56,-.045,z-span*.5,1.28,.19+.06*Math.cos(s*.11),Math.hypot(spanX,span)+.02,-Math.atan2(spanX,span));
+          put(ridge,mid+side*.72,-.045,z-span*.5,1.64,.38+.09*Math.cos(s*.11),Math.hypot(spanX,span)+.02,-Math.atan2(spanX,span));
           const yaw=-Math.atan2(spanX,span), len=Math.hypot(spanX,span)+.04;
           put(guard,mid,.63,z-span*.5,.14,.32,len,yaw);
           put(cap,mid,.81,z-span*.5,.18,.05,len,yaw);
@@ -342,7 +351,9 @@ function paving(road: boolean) {
     const rut=Math.min(Math.abs(x-79-drift),Math.abs(x-177-drift));
     const dry=road ? Math.min(1,rut/26) : .76;
     const ridge=road ? .08*Math.cos(x*Math.PI/32)+.18*Math.cos(x*Math.PI/128) : .11*Math.sin(x*Math.PI/64);
-    const dust=dry*(13+ridge*18)+((seed>>>24)-127)*.098;
+    const chips=((seed>>>24)-127)*.11;
+    const wetBreak=6*Math.sin(x*.11+Math.sin(y*.049)*2)*Math.cos(y*.075);
+    const dust=dry*(27+ridge*32+wetBreak)+chips;
     const i=(y*n+x)*4;img.data[i]=30+dust;img.data[i+1]=33+dust;img.data[i+2]=47+dust;img.data[i+3]=255;
   }
   c.putImageData(img,0,0);
@@ -422,7 +433,28 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   box(0, 0.58, 24, 64, 1.16, 0.45, 0x314265);
   finish(garage);
   yield;
-  const field=new T.Mesh(new T.PlaneGeometry(225,740),new T.MeshBasicMaterial({color:0x64748a}));
+  const powder=canvas(256,256),patch=powder.createImageData(256,256);
+  let prng=71639;
+  const lattice=Array.from({length:13*13},(_,i)=>{
+    const n=Math.imul(i+177,1597334677);return (n^(n>>>15))>>>0;
+  });
+  function groundMottle(x:number,y:number,scale:number) {
+    const a=x/256*scale,b=y/256*scale;
+    const ax=Math.floor(a),by=Math.floor(b),u=a-ax,v=b-by;
+    const t=u*u*(3-2*u),r=v*v*(3-2*v);
+    const h=(i:number,j:number)=>lattice[(j%scale)*13+i%scale]/4294967295;
+    return (h(ax,by)*(1-t)+h(ax+1,by)*t)*(1-r)+(h(ax,by+1)*(1-t)+h(ax+1,by+1)*t)*r;
+  }
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++) {
+    prng=(Math.imul(prng,1664525)+1013904223)>>>0;
+    const shade=20*(groundMottle(x,y,5)-.5)+12*(groundMottle(x,y,11)-.5)+((prng>>>24)-127)*.035;
+    const q=(y*256+x)*4;patch.data[q]=122+shade;patch.data[q+1]=141+shade;patch.data[q+2]=165+shade;patch.data[q+3]=255;
+  }
+  powder.putImageData(patch,0,0);
+  const powderMap=texture(powder);powderMap.wrapS=powderMap.wrapT=T.RepeatWrapping;
+  powderMap.repeat.set(225/8,740/8);powderMap.anisotropy=4;
+  const field=new T.Mesh(new T.PlaneGeometry(225,740),new T.MeshBasicMaterial({map:powderMap}));
+
   field.rotation.x=-Math.PI/2;field.position.y=-.075;road.add(field);
   const furniture=highwayFurniture(road), cafe=coffeeStop(road);yield;
   const signs = new T.Group();
@@ -530,6 +562,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
       road.visible = driving;
       scene.fog = driving ? fog : haze;
       if(driving){
+        powderMap.offset.y=((distance%8)+8)%8/8;
         furniture(distance); cafe(distance);
         const k=Math.floor(distance/2640), a=905+k*2640,b=1650+k*2640;
         const station=Math.abs(distance-a)<Math.abs(distance-b)?a:b;

@@ -130,7 +130,7 @@ export function* winterStages(
       for (const s of [-1, 1]) {
         for (let i = 0; i < 4; i++) {
           // Keep the eastern cut clear for the tapering service lanes and café.
-          if(s<0) add("Bank", -8.65, 0.003, -i * 24, 0.69, 1.04, 1);
+          // New continuous rounded road banks are provided by highwayFurniture.
           for (let j = 0; j < 4; j++) {
             const k = 0.74 + 0.65 * random();
             add(
@@ -265,48 +265,73 @@ export function* winterStages(
     blocks.push(block);
     road.add(block); yield;
   }
+  // Stable world-volume snowfall, not a layer of screen-facing white blobs.
+  // Seeded position/depth, independent fall speeds, a gentle crosswind and a
+  // short camera-relative exposure trail. One GPU draw; no per-frame CPU loops.
   const particles = new T.BufferGeometry();
-  const coords = new Float32Array((software ? 2200 : 6400) * 3);
-  for (let i = 0; i < coords.length; i++) coords[i] = random();
-  particles.setAttribute("position", new T.BufferAttribute(coords, 3));
-  const uniforms = {
-    time: { value: 0 },
-    offset: { value: 0 },
-    speed: { value: 0 },
-    height: { value: 0 },
-    shelterZ: { value: 0 },
+  const coords = new Float32Array((software ? 3800 : 6400)*3);
+  for(let i=0;i<coords.length;i++)coords[i]=random();
+  particles.setAttribute("position",new T.BufferAttribute(coords,3));
+  const uniforms={
+    time:{value:0},offset:{value:0},speed:{value:0},height:{value:0},
+    shelterZ:{value:0},pixelRatio:{value:1}
   };
-  const shader = new T.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-    uniform float time, offset, speed, height, shelterZ;
-    varying float alpha;
-    void main(){
-      float r=fract(position.x*431.);
-      vec3 p=vec3(fract(position.x+time*.015)*36.-18.+sin(time+position.z*44.)*.32,
-        fract(position.y-time*(.072+.09*r))*14.,
-        -1.-fract(position.z-offset/55.)*55.);
-
-      p.x=cameraPosition.x+mod(p.x-cameraPosition.x+18.,36.)-18.;
-      p.z=cameraPosition.z+mod(p.z-cameraPosition.z+27.5,55.)-27.5;
-      vec4 mv=viewMatrix*vec4(p,1.);
-      gl_Position=projectionMatrix*mv;
-      gl_PointSize=clamp(height*(.016+.04*r)/max(1.,-mv.z),1.2,10.);
-      // An actual shelter volume, not a camera toggle: the snow remains
-      // visible through the café windows, but no particles spawn indoors.
-      if (p.x>21.92 && p.x<30.1 && abs(p.z-shelterZ)<4.24 && p.y<3.84) {
-        gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; alpha=0.;return;
-      }
-      alpha=(.35+.64*r)*smoothstep(1.,4.,-mv.z)*(1.-smoothstep(20.,55.,-mv.z))*(1.-speed*.003);
-    }`,
-    fragmentShader: `
-    varying float alpha;
-    void main(){
-      float d=distance(gl_PointCoord,vec2(.5));
-      gl_FragColor=vec4(.9,.95,1.,alpha*(1.-smoothstep(.06,.5,d)));
-    }`,
+  const shader=new T.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform float time,offset,speed,height,shelterZ,pixelRatio;
+      varying float alpha,shape;varying vec2 streak;varying vec3 tint;
+      void main(){
+        float r=fract(position.x*431.),r2=fract(position.y*719.);
+        float fall=.65+1.25*r;
+        float wx=.23+.38*r2, drift=sin(time*.73+position.z*31.)*.41;
+        vec3 p=vec3(position.x*52.+time*wx+drift,
+          mod(position.y*12.-time*fall,12.),
+          position.z*106.+offset+sin(time*.5+position.x*34.)*.53);
+        p.x=cameraPosition.x+mod(p.x-cameraPosition.x+26.,52.)-26.;
+        p.z=cameraPosition.z+mod(p.z-cameraPosition.z+53.,106.)-53.;
+        // No heavy reflected-camera pass and no flakes in the solid café roof.
+        alpha=0.;shape=1.;streak=vec2(0.);tint=vec3(.75,.82,.90);
+        if(cameraPosition.y<-.065||
+          (p.x>21.92&&p.x<30.1&&abs(p.z-shelterZ)<4.24&&p.y<3.84)){
+          gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
+        }
+        vec4 mv=viewMatrix*vec4(p,1.);
+        float dist=-mv.z;
+        if(dist<.65||dist>93.){
+          gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;
+        }
+        gl_Position=projectionMatrix*mv;
+        float focal=height*.5*projectionMatrix[1][1];
+        float rawDiameter=(.015+.023*pow(r,2.3))*focal/max(.7,dist);
+        float diameter=clamp(rawDiameter,.88*pixelRatio,3.35*pixelRatio);
+        // Exposure vector from perspective projection of a flake's physical velocity.
+        // Cap apparent trail to avoid arrows/sparks at racing speed.
+        vec3 vel=(viewMatrix*vec4(wx,-fall,speed,0.)).xyz;
+        vec2 pixVel=focal*(vel.xy*dist+mv.xy*vel.z)/(dist*dist);
+        vec2 trail=pixVel*.016;
+        float lengthTrail=length(trail), maxTrail=mix(1.65,4.55,smoothstep(2.,36.,speed))*pixelRatio;
+        trail*=min(1.,maxTrail/max(.01,lengthTrail));
+        float extent=diameter+length(trail)+pixelRatio*.48;
+        gl_PointSize=clamp(extent,1.,6.6*pixelRatio);
+        streak=vec2(trail.x,-trail.y)*.5/max(gl_PointSize,1.);
+        shape=diameter*.49/max(gl_PointSize,1.);
+        float nightFog=1.-smoothstep(36.,92.,dist);
+        float subpixel=clamp(rawDiameter/(.65*pixelRatio) ,.58,1.);
+        float lamp=exp(-pow((mod(p.z-offset+12.,24.)-12.)/4.1,2.))*exp(-pow((p.y-5.)/7.,2.));
+        float nearFade=smoothstep(.7,2.1,dist);
+        alpha=(.36+.56*r2)*nightFog*nearFade*subpixel*(.74+.26*lamp);
+        tint=mix(vec3(.68,.81,.94),vec3(.98,.875,.70),lamp*.48);
+      }`,
+    fragmentShader:`
+      varying float alpha,shape;varying vec2 streak;varying vec3 tint;
+      void main(){
+        vec2 p=gl_PointCoord-.5;
+        float d=length(p-streak*clamp(dot(p,streak)/max(dot(streak,streak),.0001),-1.,1.));
+        float a=(1.-smoothstep(shape*.39,max(shape,.095),d))*alpha;
+        if(a<.012)discard;
+        gl_FragColor=vec4(tint,a);
+      }`
   });
   const flakes = new T.Points(particles, shader);
   flakes.frustumCulled = false;
@@ -321,9 +346,10 @@ export function* winterStages(
       group.visible=Math.abs(group.position.z-40)<(software?220:300);
     });
     uniforms.time.value += dt;
-    uniforms.height.value = innerHeight * Math.min(devicePixelRatio, 1.65);
+    uniforms.height.value = innerHeight*Math.min(devicePixelRatio,1.65);
+    uniforms.pixelRatio.value=Math.min(devicePixelRatio,1.45);
     uniforms.speed.value = speed;
-    uniforms.offset.value = distance % 55;
+    uniforms.offset.value = distance % 106;
     uniforms.shelterZ.value=cafeOffset(distance);
   };
 }
