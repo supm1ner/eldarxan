@@ -2,6 +2,7 @@ import type { Look } from "./look";
 import * as T from "three";
 import { clamp } from "./vehicle.ts";
 import { ground } from "./world";
+import { type CityWalkContext, type FootPoint, localCityWalkContext, toAbsolute, toScene, cityFootClear, cityFootStepClear, cityCameraClear, currentCityCafe, nearestCityCafe, cityCoffeeReach } from "./city-walk.ts";
 
 // Shared footprint coordinates from the procedural road. Stops are expressed in
 // absolute route metres; scene Z stays relative to the player's parked vehicle.
@@ -90,6 +91,7 @@ export function parking(
   const door = new T.Vector3(), stepIn = new T.Vector3(), seat = new T.Vector3();
   const action = document.getElementById("enter") as HTMLButtonElement;
   let roadside = false, routeDistance = 0, cafe: WalkCafe | undefined;
+  let city: CityWalkContext | undefined, cityAnchor: FootPoint | undefined, entrySide = 1;
   let byCoffee = false, sipping = 0, hot = 0;
   // A takeaway cup only drawn on foot after a visit; simple geometry also works
   // with software WebGL and requires no extra asset/download.
@@ -108,9 +110,10 @@ export function parking(
     const yaw = car.rotation.y, c = Math.cos(yaw), s = Math.sin(yaw);
     return target.set(car.position.x + lx * c + lz * s, 0, car.position.z - lx * s + lz * c);
   }
-  function locateDoor() {
-    atCar(1.47, 0.02, door);
-    atCar(1.78, -0.41, stepIn);
+  function locateDoor(side=1) {
+    entrySide=side;
+    atCar(1.47*side, 0.02, door);
+    atCar(1.78*side, -0.41, stepIn);
     atCar(0.38, 0.09, seat);
   }
   function overlapsCar(x: number, z: number, pad: number) {
@@ -128,6 +131,7 @@ export function parking(
     locateDoor();
   }
   function exit(distance: number, stop?: WalkCafe) {
+    city=cityAnchor=undefined;
     roadside = true;
     routeDistance = distance;
     cafe = stop;
@@ -136,8 +140,53 @@ export function parking(
     driver.rotation.y = car.rotation.y;
     near = true;
   }
+  function citySetup(distance:number, context:CityWalkContext, anchor:FootPoint){
+    roadside=true;routeDistance=distance;cafe=undefined;cityAnchor={...anchor};
+    city=localCityWalkContext(context,anchor,106);
+    resetWalk();
+    // Find a reachable door on either side; the BMW hinge animates only on its
+    // original driver side. Roadside walls cannot trap a pedestrian.
+    for(const side of [1,-1]){
+      locateDoor(side);
+      if(cityFootClear(toAbsolute(door.x,door.z,routeDistance),city))return true;
+    }
+    return false;
+  }
+  function exitCity(distance:number, context:CityWalkContext){
+    const origin=toAbsolute(car.position.x,car.position.z,distance);
+    if(!citySetup(distance,context,origin)){
+      city=cityAnchor=undefined;hide();return false;
+    }
+    driver.position.copy(door);driver.rotation.y=car.rotation.y;near=true;
+    return true;
+  }
+  /** Dismount a bicycle/scooter at its actual world position; never teleport
+   * back to the parked car. The renderer supplies its current scene offset. */
+  function spawnCityAt(distance:number,context:CityWalkContext,point:FootPoint,yaw=0){
+    const local=localCityWalkContext(context,point,106);
+    if(!cityFootClear(point,local))return false;
+    citySetup(distance,context,point);
+    // Car can be far away; local collision still uses the pedestrian anchor.
+    const at=toScene(point,distance);driver.position.set(at.x,0,at.z);
+    driver.rotation.y=Math.PI-yaw;look.yaw=yaw;
+    near=Math.hypot(at.x-door.x,at.z-door.z)<1.53;
+    return true;
+  }
+  /** If the city renderer recenters while walking remotely, preserve all
+   * absolute walk, doorway, entry-animation and cup coordinates. The caller
+   * rebases the parked car and world using the same distance. */
+  function rebaseCityScene(distance:number){
+    if(!city||!Number.isFinite(distance))return;
+    const delta=distance-routeDistance;routeDistance=distance;
+    for(const p of [driver.position,door,stepIn,seat,origin,cup.position,shadow.position]) p.z+=delta;
+  }
+  function clearMove(x:number,z:number,fromX:number,fromZ:number){
+    if(city)return cityFootStepClear(toAbsolute(fromX,fromZ,routeDistance),toAbsolute(x,z,routeDistance),city);
+    return walkableCafe(x,z,cafe,routeDistance);
+  }
   function reset() {
     roadside = false;
+    routeDistance=0;city=cityAnchor=undefined;
     cafe = undefined;
     driver.position.set(0.38, 0, 3.9);
     driver.rotation.y = Math.PI;
@@ -175,10 +224,11 @@ export function parking(
       velocity.y += ((x * s + z * c) * scale - velocity.y) * weight;
       const oldX = p.x,
         oldZ = p.z;
-      const nx = clamp(p.x + velocity.x * dt, roadside ? Math.min(-31, car.position.x - 3) : -29, roadside ? Math.max(33, car.position.x + 3) : 29),
-        nz = clamp(p.z + velocity.y * dt, roadside ? car.position.z - 68 : -42, roadside ? car.position.z + 68 : 21);
-      if (!overlapsCar(nx, p.z, 0.21) && walkableCafe(nx, p.z, cafe, routeDistance)) p.x = nx;
-      if (!overlapsCar(p.x, nz, 0.21) && walkableCafe(p.x, nz, cafe, routeDistance)) p.z = nz;
+      const cx=cityAnchor?.x??car.position.x,cz=cityAnchor?cityAnchor.z+routeDistance:car.position.z;
+      const nx = clamp(p.x + velocity.x * dt, city?cx-72:roadside ? Math.min(-31, car.position.x - 3) : -29, city?cx+72:roadside ? Math.max(33, car.position.x + 3) : 29),
+        nz = clamp(p.z + velocity.y * dt, city?cz-72:roadside ? car.position.z - 68 : -42, city?cz+72:roadside ? car.position.z + 68 : 21);
+      if (!overlapsCar(nx, p.z, 0.21) && clearMove(nx,p.z,p.x,p.z)) p.x = nx;
+      if (!overlapsCar(p.x, nz, 0.21) && clearMove(p.x,nz,p.x,p.z)) p.z = nz;
       const distance = Math.hypot(p.x - oldX, p.z - oldZ);
       if (distance > 0.0002) {
         const delta = Math.atan2(p.x - oldX, p.z - oldZ) - driver.rotation.y;
@@ -194,19 +244,22 @@ export function parking(
         (1 - Math.exp(-dt * 16));
       p.y = 0.032 * Math.sin(phase) ** 2 * stride.value;
       near = Math.hypot(p.x - door.x, p.z - door.z) < 1.53;
-      byCoffee = !!cafe && p.x > cafe.doorX + 0.40 && Math.hypot(p.x - cafe.counterX, p.z - (routeDistance - cafe.distance)) < 2.05;
+      if(city){
+        const absolute=toAbsolute(p.x,p.z,routeDistance),inside=currentCityCafe(absolute,city);
+        byCoffee=!!inside&&cityCoffeeReach(absolute,inside);
+      } else byCoffee = !!cafe && p.x > cafe.doorX + 0.40 && Math.hypot(p.x - cafe.counterX, p.z - (routeDistance - cafe.distance)) < 2.05;
     } else {
       entry += dt;
       const a = T.MathUtils.smoothstep(entry, 0, 0.53),
         b = T.MathUtils.smoothstep(entry, 0.49, 1.27);
       hinge.rotation.y =
-        -(a - T.MathUtils.smoothstep(entry, 1.21, 1.74)) * 1.12;
+        entrySide===1?-(a - T.MathUtils.smoothstep(entry, 1.21, 1.74)) * 1.12:0;
       p.set(
         T.MathUtils.lerp(origin.x, stepIn.x, a) + (seat.x - stepIn.x) * b,
         0,
         T.MathUtils.lerp(origin.z, stepIn.z, a) + (seat.z - stepIn.z) * b,
       );
-      const facing = car.rotation.y - Math.PI / 2 + (b * Math.PI) / 2;
+      const facing = car.rotation.y - entrySide*Math.PI / 2 + entrySide*(b * Math.PI) / 2;
       const diff = facing - driver.rotation.y;
       driver.rotation.y +=
         Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-dt * 10));
@@ -234,7 +287,19 @@ export function parking(
     const height = 1.05 + radius * Math.sin(tilt) + lift;
     camera.position.set(cx2, height, cz2);
     camera.lookAt(cx, 1.05, cz);
-    if (cafe && p.x >= cafe.doorX && p.x < cafe.doorX + 7 && Math.abs(p.z - (routeDistance - cafe.distance)) < 3.78) {
+    const absolute=city?toAbsolute(p.x,p.z,routeDistance):undefined;
+    const cityCafe=city&&absolute?currentCityCafe(absolute,city):undefined;
+    const nearCafe=city&&absolute?nearestCityCafe(absolute,city,36):undefined;
+    if(cityCafe){
+      camera.position.set(p.x,1.63,p.z);
+      camera.lookAt(p.x+s*2,1.60-look.pitch*2,p.z-c*2);
+      driver.visible=false; shadow.visible=false;
+    } else if(city && !cityCameraClear(toAbsolute(p.x,p.z,routeDistance),toAbsolute(cx2,cz2,routeDistance),city)){
+      // Keep the camera on the same side of a facade instead of behind a wall.
+      camera.position.set(p.x-s*.28,1.67,p.z+c*.28);
+      camera.lookAt(p.x+s*2,1.60-look.pitch*2,p.z-c*2);
+      driver.visible=false;shadow.visible=false;
+    } else if (cafe && p.x >= cafe.doorX && p.x < cafe.doorX + 7 && Math.abs(p.z - (routeDistance - cafe.distance)) < 3.78) {
       // Close shoulder view prevents the café roof or far wall from covering the camera.
       camera.position.set(p.x - s * 0.36, 1.68, p.z + c * 0.36);
       camera.lookAt(p.x + s * 2, 1.55 - look.pitch * 2, p.z - c * 2);
@@ -258,21 +323,20 @@ export function parking(
       : sipping > 0 ? "Пьёшь кофе…"
       : byCoffee ? (hot > 0 ? "Кофе выпит · согрелся" : "E  ·  Выпить кофе")
       : near ? "E  ·  Сесть за руль"
+      : cityCafe && absolute ? "Кофемания · стойка " + Math.ceil(Math.hypot(absolute.x-cityCafe.approach.x,absolute.z-cityCafe.approach.z)) + " м"
+      : nearCafe && absolute ? "Вход в Кофеманию · " + Math.ceil(Math.hypot(absolute.x-nearCafe.door.x,absolute.z-nearCafe.door.z)) + " м"
       : cafe && cafeGap < 30
         ? (p.x > cafe.doorX && Math.abs(p.z-zCafe)<3.65 ? "Кофемания · подойди к стойке" : "Вход в Кофеманию · " + cafeGap + " м")
         : "К двери машины · " + Math.ceil(Math.hypot(p.x - door.x, p.z - door.z)) + " м";
     if (action.textContent !== label) action.textContent = label;
     return entry >= 1.78;
   }
-  return {
-    reset,
-    exit,
-    enter,
-    update,
-    hide() {
+  function hide() {
       cup.visible = shadow.visible = driver.visible = false;
       hinge.rotation.y = 0;
       bend.value = stride.value = 0;
-    },
-  };
+  }
+  return {reset,exit,exitCity,spawnCityAt,rebaseCityScene,enter,update,hide,
+    get worldPoint(){return toAbsolute(driver.position.x,driver.position.z,routeDistance);}};
+
 }
