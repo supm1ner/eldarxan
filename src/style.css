@@ -550,3 +550,15 @@ button:focus-visible,input:focus-visible,.custom-finish:focus-within{outline:2px
 @media (prefers-reduced-motion:reduce){button{transition:none}}
 
 #wallet-amount{padding:4px 9px;border:1px solid #ffffff36;border-radius:999px;background:#101723ad;color:#e8edf6;font:700 12px var(--display)}
+
+/* Map selection is separate from choosing or tuning a car. */
+.map-mode{width:100%;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 10px}
+.map-mode small{margin:0;font-size:10px;color:#cbd5dc}
+.map-mode-buttons{display:flex;gap:5px;justify-content:flex-end}
+.map-mode-buttons button{min-width:72px;height:32px;padding:0 12px;border-radius:8px;font-size:12px;background:#111a27d9}
+.map-mode-buttons button[aria-pressed=true]{background:#ceff42;color:#141a16;border-color:#ceff42}
+#map-mode-hint{grid-column:1/-1;font-size:11px;color:#a9b5c4;font-weight:600}
+body[data-state="mobility"] #hold{display:flex}
+body[data-state="mobility"] .cm-minimap{display:flex}
+@media(max-height:550px) and (min-aspect-ratio:13/10){.map-mode{gap:3px}.map-mode-buttons button{height:28px;min-width:58px}}
+@media(max-width:760px){.map-mode{gap:3px 8px}.map-mode-buttons button{height:30px}}

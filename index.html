@@ -95,6 +95,14 @@
           <label class="custom-finish" title="Свой цвет">＋<input id="paint-picker" type="color" aria-label="Выбрать свой цвет кузова" value="#2858ad" /></label>
         </div>
       </div>
+      <div class="map-mode" role="group" aria-label="Режим езды">
+        <small>МАРШРУТ</small>
+        <div class="map-mode-buttons">
+          <button type="button" data-map-mode="highway" aria-pressed="true">МКАД</button>
+          <button type="button" data-map-mode="city" aria-pressed="false">Город</button>
+        </div>
+        <span id="map-mode-hint">Кольцевая трасса</span>
+      </div>
       <div class="garage-actions"><button id="start" disabled>Загрузка…</button><button id="workshop">Мастерская</button></div>
     </footer>
     <aside class="menu">

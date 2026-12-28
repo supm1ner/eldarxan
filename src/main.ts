@@ -14,6 +14,14 @@ import { mountProgression } from "./progression";
 import { interactions } from "./interaction";
 import { mountInfotainment } from "./infotainment";
 import { mountSpeedFX } from "./speedfx";
+import { CityRace } from "./cityrace";
+import { CITY_MAP, cityRoad, projectRoad, insideCityWalkable, canRideCity, findCityDismount } from "./citymap";
+import { prepareCityWorld, cityCafeAccess, walkableCityExterior } from "./cityworld";
+import { makeCityWalkContext } from "./city-walk";
+import { mountCityMapUI } from "./citymap-ui";
+import { MobilityRide, MOBILITY_SPECS, type MobilityId } from "./mobility";
+import { createMobilityVisual } from "./mobility-visual";
+import { mountMobilityUI } from "./mobility-ui";
 import { Race } from "./race";
 import { Engine } from "./audio";
 const $ = (id: string) => document.getElementById(id)!;
@@ -42,15 +50,17 @@ const colors = [
   "#258cae",
 ];
 type CarId = (typeof CAR_CATALOG)[number]["id"];
+type MapMode = "highway" | "city";
 type Profile = {
   name: string;
   shirt: string;
   best: number;
   mute: boolean;
   car: CarId;
+  map: MapMode;
   paints: Record<string, string>;
 };
-const profile: Profile = { name: pick(names), shirt: pick(colors), best: 0, mute: false, car: "bmw", paints: {} };
+const profile: Profile = { name: pick(names), shirt: pick(colors), best: 0, mute: false, car: "bmw", map: "highway", paints: {} };
 try {
   const old = JSON.parse(localStorage.getItem("eldarhanka-01") || "null");
   if (old && typeof old === "object") {
@@ -61,6 +71,7 @@ try {
     if (Number.isFinite(old.best))
       profile.best = Math.max(0, old.best);
     profile.mute = old.mute === true;
+    if(old.map==="city"||old.map==="highway") profile.map=old.map;
     if (CAR_CATALOG.some(c => c.id === old.car))
       profile.car = old.car;
     if (old.paints && typeof old.paints === "object")
@@ -75,7 +86,7 @@ const save = () => { try {
 }
 catch { } };
 const engine = new Engine(), keys = new Set<string>();
-type Mode = "menu" | "walk" | "drive" | "paused" | "foot" | "photo";
+type Mode = "menu" | "walk" | "drive" | "paused" | "foot" | "photo" | "mobility";
 let state: Mode = "menu", race = new Race(), view = 0, dirty = true;
 const renderer = new T.WebGLRenderer({
   canvas: $("view"),
@@ -121,11 +132,20 @@ async function init() {
     /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
   const look = new Look($("view"), () => (dirty = true), () => state);
   const driverView = new DriverView();
-  const outside = new T.Scene();
-  let city: Awaited<ReturnType<typeof prepareWorld>> | undefined;
+  const outside = new T.Scene(), cityOutside = new T.Scene();
+  let highwayWorld: Awaited<ReturnType<typeof prepareWorld>> | undefined;
+  let cityWorld: Awaited<ReturnType<typeof prepareCityWorld>> | undefined;
+  let requestedMap:MapMode=profile.map, activeMap:MapMode="highway", citySceneDistance=0;
+  const cityWalkContext=makeCityWalkContext(CITY_MAP,cityCafeAccess,insideCityWalkable,walkableCityExterior);
+  let ride:MobilityRide|undefined, rideVisual:ReturnType<typeof createMobilityVisual>|undefined;
+  const cityActive=()=>activeMap==="city"&&state!=="menu";
+  const liveWorld=()=>activeMap==="city"?cityWorld:highwayWorld;
+  const liveOutside=()=>activeMap==="city"?cityOutside:outside;
+  const clearRide=()=>{rideVisual?.dispose();rideVisual=undefined;ride=undefined;};
   scene.environment = software ? null : environment();
   const studio = new T.Group();
-  scene.add(studio, outside);
+  scene.add(studio, outside, cityOutside);
+  cityOutside.visible=false;
   showroom(studio);
   const car = new T.Group();
   bmw.scale.setScalar(100);
@@ -318,26 +338,60 @@ async function init() {
       beams.visible = beam;
     }
   }
-  let preparation: Promise<void> | undefined;
-  function prepare() {
-    if (!preparation)
-      preparation = (async () => {
-        const ready = await prepareWorld(outside, kit, software);
-        lighten(outside);
-        await ready.prewarm(renderer, camera);
-        await new Promise<void>(r => requestAnimationFrame(() => r()));
-        warmActors(ready);
-        city = ready;
-        dirty = true;
-        $("start").removeAttribute("disabled");
-        $("start").textContent = "На парковку";
-      })().catch(e => {
-        console.error("Track preparation", e);
-        $("start").textContent = "Повторить загрузку";
-        $("start").removeAttribute("disabled");
-        $("start").onclick = () => location.reload();
-      });
-    return preparation;
+  const preparations:Partial<Record<MapMode,Promise<void>>>={};
+  let queue:Promise<void>=Promise.resolve();
+  const failures=new Set<MapMode>();
+  const isPrepared=(mode:MapMode)=>mode==="city"?!!cityWorld:!!highwayWorld;
+  function updateStart(){
+    const start=$("start") as HTMLButtonElement;
+    start.disabled=!isPrepared(requestedMap)&&!failures.has(requestedMap);
+    start.textContent=failures.has(requestedMap)?"Повторить загрузку":isPrepared(requestedMap)?
+      (requestedMap==="city"?"Выехать в город":"На парковку"):"Загрузка…";
+  }
+  function selectMap(mode:MapMode){
+    requestedMap=mode;profile.map=mode;save();
+    document.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mapMode===mode)));
+    $("map-mode-hint").textContent=mode==="city"?"Свободная езда · город по мотивам Москвы":"Кольцевая трасса";
+    dirty=true;updateStart();
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach(b=>b.onclick=()=>{
+    if(state!=="menu")return;selectMap(b.dataset.mapMode==="city"?"city":"highway");
+    void prepare(requestedMap);
+  });
+  selectMap(requestedMap);
+  function warmCityActors(ready:Awaited<ReturnType<typeof prepareCityWorld>>){
+    // Prime the vehicle and driver with the city's own light count only once.
+    const saved={studio:studio.visible,highway:outside.visible,city:cityOutside.visible,
+      fog:scene.fog,light:headlights.visible,beam:beams.visible};
+    try{
+      studio.visible=false;outside.visible=false;cityOutside.visible=true;
+      headlights.visible=beams.visible=true;scene.fog=cityOutside.fog;
+      renderer.compile(car,camera,scene);renderer.compile(driver,camera,scene);renderer.compile(traffic[0],camera,scene);
+    }finally{
+      studio.visible=saved.studio;outside.visible=saved.highway;cityOutside.visible=saved.city;
+      scene.fog=saved.fog;headlights.visible=saved.light;beams.visible=saved.beam;
+    }
+  }
+  function prepare(mode:MapMode=requestedMap){
+    if(!preparations[mode]){
+      const task=queue.then(async()=>{
+        if(mode==="highway"){
+          const ready=await prepareWorld(outside,kit,software);
+          lighten(outside);await ready.prewarm(renderer,camera);
+          await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmActors(ready);
+          highwayWorld=ready;
+        }else{
+          const landmark=await load("univermag-kostroma-night-batched");
+          const ready=await prepareCityWorld(cityOutside,kit,landmark,software);
+          lighten(cityOutside);await ready.prewarm(renderer,camera);
+          await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmCityActors(ready);
+          cityWorld=ready;
+        }
+        dirty=true;
+      }).catch(e=>{console.error("World preparation",e);failures.add(mode)}).finally(updateStart);
+      preparations[mode]=task;queue=task;
+    }
+    return preparations[mode]!;
   }
   const baseTune: Record<string, readonly [
     number,
@@ -468,22 +522,25 @@ async function init() {
       }
     }
   }
-  let pausedFrom: "drive" | "foot" = "drive", photoFrom: "drive" | "walk" | "foot" = "drive", freezeTime = 0, frozenCockpit = false;
+  let pausedFrom: "drive" | "foot" | "mobility" = "drive", photoFrom: "drive" | "walk" | "foot" = "drive", freezeTime = 0, frozenCockpit = false;
   function syncMode() {
     document.body.dataset.state = state;
     studio.visible = state === "menu";
-    outside.visible = !studio.visible;
+    outside.visible = !studio.visible && activeMap==="highway";
+    cityOutside.visible = !studio.visible && activeMap==="city";
     display.visible = studio.visible;
-    scene.fog = studio.visible ? null : outside.fog;
+    scene.fog = studio.visible ? null : liveOutside().fog;
     simulatedAt = performance.now();
     keys.clear();
     dirty = true;
     if (state !== "drive")
       engine.update(0, false, false);
     controls.modeChanged();
+    mobilityUI.sync();
+    if(state==="menu")maps.update(null);
   }
   function syncCarPose() {
-    const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
+    const yaw = race.yaw, cz = activeMap==="city"?citySceneDistance-race.distance:(race.parking?-race.distance:0);
       car.rotation.set(race.pitch, Math.PI - yaw, race.roll, "YXZ");
       car.position.set(race.x, 0, cz);
       wheels.forEach(w => { const front = w.position.z > 0; w.rotation.set(race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)], front ? -race.steering : 0, 0, "YXZ"); });
@@ -491,6 +548,7 @@ async function init() {
   function syncTrafficPose(dt:number, now:number) {
       traffic.forEach((v, i) => {
         const other = race.traffic[i];
+        if(activeMap==="city"||!other){v.visible=false;return;}
         if (Math.abs(other.z - lastTrafficZ[i]) > 90)
           npcfx[i].reset();
         lastTrafficZ[i] = other.z;
@@ -511,6 +569,7 @@ async function init() {
     const prev = state;
     if (prev === "drive")
       advance(at);
+    if (prev === "mobility") advanceMobility(at);
     if (next === "paused" || next === "photo") {
       freezeTime = at;
       frozenCockpit = prev==="drive" && view===2 && !keys.has("KeyQ");
@@ -522,7 +581,7 @@ async function init() {
       return; // photograph the exact scene, including pedestrian and door pose
     const restoring = prev === "paused";
     if (state === "paused") {
-      $("result").textContent = race.points + " очков  ·  " + (race.distance / 1000).toFixed(2) + " км";
+      $("result").textContent = race.points + " очков  ·  " + ((race instanceof CityRace?race.travelled:race.distance)/1000).toFixed(2) + " км";
       save();
       return;
     }
@@ -533,6 +592,7 @@ async function init() {
     camera.clearViewOffset();
     car.visible = true;
     if (state === "menu") {
+      clearRide();mobilityUI.setActive(null);maps.setDestination(null);
       walk.hide();
       driver.visible = true;
       traffic.forEach(v => v.visible = false);
@@ -550,9 +610,13 @@ async function init() {
       traffic.forEach(v => v.visible = false);
     }
     else if (state === "drive") {
+      if(activeMap==="city"){citySceneDistance=race.distance;syncCarPose();}
       walk.hide();
+      if(rideVisual)rideVisual.root.visible=false;
       if (!profile.mute)
         engine.start();
+    }else if(state==="mobility"){
+      walk.hide();if(rideVisual)rideVisual.root.visible=true;
     }
   }
   function pause() {
@@ -560,7 +624,7 @@ async function init() {
       change("menu");
       return;
     }
-    if (state === "drive" || state === "foot") {
+    if (state === "drive" || state === "foot" || state === "mobility") {
       pausedFrom = state;
       change("paused");
     }
@@ -581,7 +645,10 @@ async function init() {
       car.position.set(race.x, 0, race.parking ? -race.distance : 0);
       car.rotation.set(race.pitch, Math.PI - race.yaw, race.roll, "YXZ");
       change("foot", at);
-      walk.exit(race.distance, race.parking ? undefined : nearestCafe(race.distance));
+      if(activeMap==="city"){
+        tracks(race,false);
+        if(!walk.exitCity(citySceneDistance,cityWalkContext)){change("drive");return false;}
+      } else walk.exit(race.distance, race.parking ? undefined : nearestCafe(race.distance));
       return true;
     },
     togglePhoto: () => {
@@ -601,6 +668,51 @@ async function init() {
     snapshot: () => { renderer.render(scene, camera); return renderer.domElement; },
     dirty: () => { dirty = true; }
   });
+  let mapPaused=false;
+  const maps=mountCityMapUI({
+    getMode:()=>cityActive()?"city":"highway",
+    onOpenChange(open){
+      if(open){
+        keys.clear();
+        if(state==="drive"||state==="foot"||state==="mobility"){
+          mapPaused=true;pausedFrom=state;change("paused");
+        }
+      }else if(mapPaused){
+        mapPaused=false;
+        if(state==="paused"&&cityActive())change(pausedFrom);
+      }
+    },
+    onDestinationChange:()=>{dirty=true;}
+  });
+  function advanceMobility(time:number){
+    if(state!=="mobility"||!ride||time<=simulatedAt)return;
+    const delta=Math.min(.14,(time-simulatedAt)/1000);simulatedAt=time;
+    for(let left=delta;left>1e-8;left-=1/120)ride.step(Math.min(left,1/120),keys,canRideCity);
+  }
+  const mobilityUI=mountMobilityUI({
+    getMode:()=>cityActive()?"city":"highway",
+    canSelect:()=>cityActive()&&state==="foot",
+    onSelect(id:MobilityId){
+      const p=walk.worldPoint,radius=MOBILITY_SPECS[id].radius;
+      if(!cityActive()||state!=="foot"||!canRideCity(p,p,radius)||!walkableCityExterior(p,radius))return false;
+      clearRide();ride=new MobilityRide(id,{...p,yaw:Math.PI-driver.rotation.y});
+      rideVisual=createMobilityVisual(id);scene.add(rideVisual.root);
+      citySceneDistance=-p.z;syncCarPose();
+      rideVisual.update(ride.pose(),{x:0,z:-citySceneDistance});
+      change("mobility");return true;
+    },
+    onDismount(){
+      if(state!=="mobility"||!ride||ride.airborne||Math.abs(ride.speed)>.4)return false;
+      const pose=ride.pose(),p=findCityDismount(pose,.28,ride.spec.radius+.38);
+      if(!p||!walk.spawnCityAt(citySceneDistance,cityWalkContext,p,pose.yaw))return false;
+      clearRide();change("foot");return true;
+    },
+    onOpenChange:()=>{keys.clear();dirty=true;},
+    onInput(code,down){
+      if(state==="mobility"){advanceMobility(performance.now());if(down)keys.add(code);else keys.delete(code);}
+      else keys.delete(code);
+    }
+  });
   const speedfx = mountSpeedFX();
   const infotainment = mountInfotainment({
     pauseRide: () => {
@@ -613,7 +725,10 @@ async function init() {
     dirty: () => { dirty = true; }
   });
   function newRun() {
-    race.reset(true);
+    activeMap=requestedMap;
+    race=activeMap==="city"?new CityRace():new Race();
+    if(activeMap==="highway")race.reset(true);
+    citySceneDistance=activeMap==="city"?race.distance:0;
     progression.resetRun();
     applyTuning();
     carfx.reset();
@@ -621,10 +736,16 @@ async function init() {
     simSeconds = 0;
     view = 0;
     $("cam").title = "Камера: Низкая сзади (C)";
-    change("walk");
+    maps.setDestination(null);
+    change(activeMap==="city"?"drive":"walk");
+    if(activeMap==="city")syncCarPose();
   }
-  $("start").onclick = async () => { await prepare(); if (state === "menu" && city)
-    newRun(); };
+  $("start").onclick=async()=>{
+    const target=requestedMap;
+    if(failures.has(target)){location.reload();return;}
+    await prepare(target);
+    if(state==="menu"&&requestedMap===target&&isPrepared(target))newRun();
+  };
   $("hold").onclick = pause;
   $("resume").onclick = pause;
   $("back").onclick = () => change("menu");
@@ -647,6 +768,7 @@ async function init() {
   window.addEventListener("pagehide", save);
   window.addEventListener("keydown", e => {
     if (infotainment.isOpen) { infotainment.handleKey(e); return; }
+    if(maps.isOpen||mobilityUI.isOpen)return;
     if (e.repeat || progression.isOpen || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
       return;
     if (e.code !== "Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))
@@ -655,7 +777,7 @@ async function init() {
     if (focused && (state === "menu" || state === "paused" || state === "photo"))
       return;
     if (infotainment.handleKey(e)) return;
-    advance(e.timeStamp);
+    advance(e.timeStamp);advanceMobility(e.timeStamp);
     if (controls.handleKey(e.code)) {
       e.preventDefault();
       return;
@@ -668,6 +790,7 @@ async function init() {
       clearTrafficFX();
       applyTuning();
       simSeconds = 0;
+      if(activeMap==="city"){citySceneDistance=race.distance;syncCarPose();}
       driverView.reset();
       look.reset();
       return;
@@ -692,10 +815,10 @@ async function init() {
       walk.enter();
     if (state === "menu" && ["KeyW", "KeyS", "KeyA", "KeyD"].includes(e.code))
       $("start").click();
-    if (state === "drive" || state === "walk" || state === "foot" || state === "photo")
+    if (state === "drive" || state === "walk" || state === "foot" || state === "photo" || state==="mobility")
       keys.add(e.code);
   });
-  window.addEventListener("keyup", e => { advance(e.timeStamp); keys.delete(e.code); });
+  window.addEventListener("keyup", e => { advance(e.timeStamp);advanceMobility(e.timeStamp); keys.delete(e.code); });
   document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach(btn => {
     btn.onpointerdown = e => { advance(e.timeStamp); btn.setPointerCapture(e.pointerId); keys.add(btn.dataset.key!); };
     btn.onlostpointercapture = e => { advance(e.timeStamp); keys.delete(btn.dataset.key!); };
@@ -711,7 +834,7 @@ async function init() {
       return;
     }
     if (state !== "photo" && state !== "paused")
-      look.update(dt, keys, state === "drive" && race.magnitude > 1);
+      look.update(dt, keys, (state === "drive" && race.magnitude > 1)||(state==="mobility"&&!!ride&&Math.abs(ride.speed)>1));
     else if (state === "photo") look.update(dt,keys,false);
     if (state === "menu") {
       const wide = camera.aspect > 1.3 && innerWidth > 760;
@@ -722,7 +845,7 @@ async function init() {
       camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .144 : 0, wide ? 0 : innerHeight * .05, innerWidth, innerHeight);
       camera.updateProjectionMatrix();
     }
-    if (state === "walk" || state === "drive" || state === "foot") {
+    if (state === "walk" || state === "drive" || state === "foot" || state==="mobility") {
       if (dt > .034)
         slowFrames++;
       else
@@ -733,15 +856,31 @@ async function init() {
         resize();
       }
     }
-    if ((state === "walk" || state === "foot") && walk.update(dt, keys, camera))
+    if ((state === "walk" || state === "foot")&&!mobilityUI.isOpen && walk.update(dt, keys, camera))
       change("drive");
-    if (state === "drive")
+    if(state==="foot"&&activeMap==="city"){
+      const newDistance=-walk.worldPoint.z,shift=newDistance-citySceneDistance;
+      if(Math.abs(shift)>24){walk.rebaseCityScene(newDistance);camera.position.z+=shift;citySceneDistance=newDistance;syncCarPose();}
+    }
+    if (state === "drive"){
       advance(now);
-    if (state === "foot" && !race.parking) {
+      if(activeMap==="city")citySceneDistance=race.distance;
+    }
+    if(state==="mobility"&&ride&&rideVisual){
+      advanceMobility(now);
+      const pose=ride.pose();citySceneDistance=-pose.z;syncCarPose();
+      rideVisual.update(pose,{x:0,z:-citySceneDistance});
+      const heading=pose.yaw+look.yaw,dist=Math.max(2.8,Math.min(7,4.6*look.zoom));
+      camera.position.set(pose.x-Math.sin(heading)*dist,rideVisual.focusHeight+1.05+Math.max(-.35,look.pitch)*dist*.55+pose.jumpY*.35,pose.z+citySceneDistance+Math.cos(heading)*dist);
+      camera.lookAt(pose.x+Math.sin(heading)*1.15,rideVisual.focusHeight+pose.jumpY*.6,pose.z+citySceneDistance-Math.cos(heading)*1.15);
+      camera.fov=48+Math.max(0,1-camera.aspect)*30;camera.updateProjectionMatrix();
+      mobilityUI.update(pose,ride.drainEvents());
+    }
+    if ((state === "foot"||state==="mobility") && !race.parking) {
       for (let left = dt; left > 1e-8; left -= 1 / 60)
         race.stepParkedTraffic(Math.min(left, 1 / 60));
     }
-    if (state === "drive" || state === "foot") {
+    if (state === "drive" || state === "foot" || state==="mobility") {
       syncTrafficPose(dt,now);
     }
     const rev = engine.update(race.magnitude, keys.has("KeyW") || keys.has("ArrowUp"), state === "drive" && !profile.mute, race.handbrake ? 1 : Math.abs(race.slip) * 2.5);
@@ -768,10 +907,14 @@ async function init() {
       });
       if (cameraPose.cockpit) carfx.placeDriverCamera(camera, cameraPose.yaw, cameraPose.pitch, 0);
       camera.updateProjectionMatrix();
-      const cafe = !race.parking ? nearestCafe(race.distance) : undefined;
-      const to = cafe ? Math.round(cafe.distance - race.distance) : Infinity;
-      $("place").textContent = race.handbrake ? "РУЧНИК" : race.speed < -.1 ? "ЗАДНИЙ ХОД" : race.parking ? "ПАРКОВКА  ·  ВЫЕЗД ↑" :
-        Math.abs(to) < 30 ? "КОФЕМАНИЯ  ·  СЪЕЗД СПРАВА" : to > 0 && to < 220 ? "КОФЕМАНИЯ  ↗  " + to + " М" : "МКАД";
+      if(race instanceof CityRace){
+        const spot=race.arrivedLandmark(),near=race.nearbyLandmark(48),road=projectRoad(race.worldPoint);
+        $("place").textContent=race.handbrake?"РУЧНИК":spot?"ПАРКОВКА · "+spot.name:near?"РЯДОМ · "+near.name:road?cityRoad(road.roadId)?.name??"ГОРОД":"ГОРОД";
+      }else{
+        const cafe=!race.parking?nearestCafe(race.distance):undefined,to=cafe?Math.round(cafe.distance-race.distance):Infinity;
+        $("place").textContent=race.handbrake?"РУЧНИК":race.speed<-.1?"ЗАДНИЙ ХОД":race.parking?"ПАРКОВКА  ·  ВЫЕЗД ↑":
+          Math.abs(to)<30?"КОФЕМАНИЯ  ·  СЪЕЗД СПРАВА":to>0&&to<220?"КОФЕМАНИЯ  ↗  "+to+" М":"МКАД";
+      }
       $("points").textContent = race.points.toLocaleString("ru");
       $("kmh").textContent = String(Math.round(race.magnitude * 3.6)).padStart(3, "0");
       $("combo").textContent = "×" + race.combo;
@@ -789,14 +932,24 @@ async function init() {
     }
     if (state === "photo")
       controls.framePhoto(camera, dt, keys);
-    if (state !== "menu" && city) {
-      const frozen = state === "paused" || state === "photo";
-      city.update(!race.parking, race.distance, frozen ? 0 : dt, state === "drive" ? race.magnitude : 0, race.x, race.yaw, headlights.visible);
-      scene.fog = outside.fog;
-      scene.environmentIntensity = outside.environmentIntensity;
-    }
-    else
-      scene.environmentIntensity = 1;
+    const world=liveWorld();
+    if(state!=="menu"&&world){
+      const frozen=state==="paused"||state==="photo";
+      if(race instanceof CityRace&&activeMap==="city"){
+        const onFoot=state==="foot"||(state==="paused"&&pausedFrom==="foot")||(state==="photo"&&photoFrom==="foot");
+        const riding=!!ride&&(state==="mobility"||(state==="paused"&&pausedFrom==="mobility"));
+        const point=riding?ride!.point:onFoot?walk.worldPoint:race.worldPoint;
+        const yaw=riding?ride!.yaw:onFoot?Math.PI-driver.rotation.y:race.yaw;
+        world.update(true,citySceneDistance,frozen?0:dt,state==="drive"?race.magnitude:riding?Math.abs(ride!.speed):0,point.x,yaw,state==="drive"&&headlights.visible);
+        maps.update({...point,yaw,mode:state,speed:riding?ride!.speed:state==="drive"?race.speed:0});
+      }else{
+        world.update(!race.parking,race.distance,frozen?0:dt,state==="drive"?race.magnitude:0,race.x,race.yaw,headlights.visible);
+        maps.update(null);
+      }
+      scene.fog=liveOutside().fog;
+      scene.environmentIntensity=liveOutside().environmentIntensity;
+    }else {scene.environmentIntensity=1;maps.update(null);}
+    mobilityUI.sync();
     speedfx.update({
       mode:state, speed:Math.max(0,race.forward), slip:race.slip, dt,
       parking:race.parking, cockpit:seatedCockpit, rearLook

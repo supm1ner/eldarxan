@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
     "preview": "vite preview",
-    "test": "node --test tests/race.mjs tests/drift-traffic.mjs tests/handling.mjs tests/route.mjs tests/citymap.mjs tests/cityrace.mjs tests/citymap-ui.mjs tests/urbanassets.mjs tests/interaction.mjs tests/camera.mjs tests/speedfx.mjs tests/infotainment.mjs tests/snow.mjs tests/progression.mjs tests/carfx.mjs tests/civic.mjs",
+    "test": "node --test tests/race.mjs tests/drift-traffic.mjs tests/handling.mjs tests/route.mjs tests/citymap.mjs tests/cityrace.mjs tests/citymap-ui.mjs tests/cityroute-drive.mjs tests/cityrender.mjs tests/city-walk.mjs tests/mobility.mjs tests/urbanassets.mjs tests/interaction.mjs tests/camera.mjs tests/speedfx.mjs tests/infotainment.mjs tests/snow.mjs tests/progression.mjs tests/carfx.mjs tests/civic.mjs",
     "offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {
