@@ -42,7 +42,8 @@ export function mountProgression(onTuneChanged:()=>void=()=>{}) {
   window.addEventListener("pagehide",pagehide); document.addEventListener("visibilitychange",visibility);
   const fx=html("div","eg-receipt"); fx.id="eg-receipt"; fx.hidden=true;
   const fxLabel=html("div","eg-fxlabel"), fxValue=html("strong"), fxMeta=html("span","eg-fxmeta");
-  fx.append(fxLabel,fxValue,fxMeta);
+  const sweep=html("i","eg-streak-flare"); sweep.setAttribute("aria-hidden","true");
+  fx.append(fxLabel,fxValue,fxMeta,sweep);
   const panel=html("dialog","eg-dialog"); panel.id="eg-workshop";
   panel.setAttribute("aria-labelledby","eg-title");
   const box=html("div","eg-box"), heading=html("div","eg-heading"), headings=html("div");
@@ -125,8 +126,15 @@ export function mountProgression(onTuneChanged:()=>void=()=>{}) {
     fxLabel.textContent=r.label;fxValue.textContent=r.kind==="crash"?"×1":"+"+r.coins+" ₿";
     fxMeta.textContent=r.kind==="crash"?"Множитель сброшен":"Серия "+r.series+"  /  ×"+r.multiplier;
     fx.classList.toggle("eg-impact",r.kind==="crash");fx.hidden=false;
+    const isChain=r.kind!=="crash" && r.multiplier>1;
+    fx.classList.toggle("eg-chain",isChain);
+    sweep.hidden=!isChain;
     if(!matchMedia("(prefers-reduced-motion: reduce)").matches && typeof fx.animate==="function"){
       for(const a of fx.getAnimations()) a.cancel();
+      if(isChain && typeof sweep.animate==="function"){
+        for(const a of sweep.getAnimations()) a.cancel();
+        sweep.animate([{transform:"translateX(-10px) skew(-20deg)",opacity:.12},{transform:"translateX(0) skew(-20deg)",opacity:.88,offset:.35},{transform:"translateX(5px) skew(-20deg)",opacity:0}],{duration:410,easing:"ease-out"});
+      }
       fx.animate([{transform:"translate(-50%, 6px) scale(.96)",opacity:.55},{transform:"translate(-50%, 0) scale(1)",opacity:1}],{duration:165,easing:"ease-out"});
     }
     clearTimeout(hideTimer);hideTimer=window.setTimeout(()=>fx.hidden=true,1650);
