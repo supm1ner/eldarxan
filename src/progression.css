@@ -1,0 +1,70 @@
+.eg-dialog {
+  position: fixed; inset: 0; width: min(430px, calc(100vw - 24px)); max-width: none;
+  max-height: min(840px, calc(100dvh - 24px)); margin: auto; padding: 0; overflow: auto;
+  overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin;
+  color: #eff2f7; background: #11151b; border: 1px solid #37424a; border-radius: 17px;
+  box-shadow: 0 16px 75px #01050bd9; font: 600 14px/1.45 "Manrope Variable", sans-serif;
+}
+.eg-dialog * {touch-action:pan-y}
+.eg-dialog:not([open]), .eg-receipt[hidden]{display:none!important}
+.eg-dialog::backdrop{background:rgba(4,8,13,.77)}
+.eg-box{padding:clamp(16px,4vw,25px)}
+.eg-heading,.eg-wallet,.eg-caption,.eg-part,.eg-cap,.eg-tabs,.eg-guess{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.eg-kicker,.eg-micro,.eg-wallet-best b,.eg-fxlabel,.eg-fxmeta{font-family:ui-monospace,monospace}
+.eg-kicker,.eg-micro,.eg-fxlabel{font-size:10px;font-weight:700;letter-spacing:.11em;line-height:1.35}
+.eg-kicker{color:#caff48}
+.eg-micro{display:block;color:#acb7c3}
+.eg-box h2,.eg-box h3,.eg-box strong,.eg-wallet-best b,.eg-receipt strong{color:inherit}
+.eg-box h2{margin:6px 0 1px;font:650 clamp(23px,5vw,31px)/1.18 var(--display,sans-serif);letter-spacing:-.045em}
+.eg-box h3{font:650 21px/1.2 var(--display,sans-serif);margin:15px 0 6px;letter-spacing:-.04em}
+.eg-dialog button{border:1px solid #3a444e;border-radius:8px;background:#202832;color:#eaf0f5;cursor:pointer;line-height:1.15;font:700 13px "Manrope Variable",sans-serif;box-shadow:none;min-width:0;min-height:40px;height:auto;padding:7px 12px;margin:0;transition:background .14s}
+.eg-dialog button:focus-visible{outline:2px solid #caff48;outline-offset:2px}
+.eg-dialog button:hover:not(:disabled){background:#303c44}
+.eg-dialog button:disabled{cursor:default}
+.eg-dialog .eg-close{font:400 25px/1 sans-serif;min-width:40px;padding:3px 9px}
+.eg-tabs{background:#090e13;border:1px solid #2a343d;border-radius:10px;gap:3px;padding:3px;margin:16px 0}
+.eg-tabs button{width:50%;background:none;border:0;color:#b1becb;min-height:35px}
+.eg-tabs button[aria-pressed="true"]{background:#29323a;color:#fff}
+.eg-wallet{background:linear-gradient(118deg,#26301f,#1b2522 72%);border:1px solid #455538;border-radius:10px;padding:13px 16px;margin-bottom:13px;color:#edffd0}
+.eg-wallet strong{display:block;font:650 clamp(23px,5.5vw,31px)/1.15 var(--display,sans-serif);margin-top:5px;letter-spacing:-.05em}
+.eg-wallet p{font-size:12px;color:#bfceb2;margin:2px 0 0}
+.eg-wallet-best{text-align:right}
+.eg-wallet-best b{display:block;font-size:25px;font-weight:500}
+.eg-wallet-best .eg-micro{max-width:65px;margin-left:auto}
+.eg-caption{flex-wrap:wrap;row-gap:2px;padding:3px 0 7px}
+.eg-caption b{font-size:13px;overflow-wrap:anywhere}
+.eg-part{border-top:1px solid #2a343e;padding:9px 0}
+.eg-part-name{display:flex;align-items:center;gap:3px 9px;flex-wrap:wrap}
+.eg-part-name strong{font-size:16px}
+.eg-part-name small{display:block;width:100%;color:#abb7c3;font:600 12px/1.25 "Manrope Variable",sans-serif;letter-spacing:0}
+.eg-bars{display:inline-flex;gap:2px}
+.eg-bars i{width:5px;height:8px;background:#46515a;transform:skew(-15deg)}
+.eg-bars .is-on{background:#caff48}
+.eg-dialog .eg-buy{flex:0 0 auto;min-width:62px;background:#caff48;color:#102000;border-color:#caff48;white-space:nowrap}
+.eg-dialog .eg-buy:hover:not(:disabled),.eg-guess button:hover:not(:disabled){background:#e1ff93;color:#0a1205}
+.eg-dialog .eg-buy:disabled{background:#232c32;color:#a8b2ba;border-color:#34404a}
+.eg-note,.eg-intro{color:#b1bdc8;font-size:12px;line-height:1.55;margin:8px 0 0}
+.eg-intro{margin:3px 0 10px}
+.eg-feedback{color:#d3edba;font-size:13px;font-weight:700}
+.eg-feedback:not(:empty){border-top:1px solid #354136;padding-top:8px;margin-top:10px}
+.eg-chart{padding:5px;background:#0a1016;border:1px solid #303a43;border-radius:9px}
+.eg-chart svg{position:static;display:block;height:auto!important;width:100%!important;fill:none;stroke-width:1}
+.eg-gridline{stroke:#26313a;stroke-width:.8}
+.eg-boundary{stroke:#596770;stroke-dasharray:3 3}
+.eg-trace,.eg-next{stroke:#caff48;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.eg-next{stroke:#83cbff;stroke-dasharray:3 3}
+.eg-dot{fill:#efffc7;stroke:#0e1711;stroke-width:1}
+.eg-guess{gap:7px;margin:10px 0}
+.eg-guess button{flex:1;background:#263127;color:#e7ffd2;border-color:#485840}
+.eg-cap{font-size:12px;color:#b8c4cf;border-top:1px solid #303a43;padding-top:8px}
+.eg-cap b{color:#e9f1f9}
+.eg-receipt{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 10px;position:fixed;
+  left:50%;top:23%;transform:translateX(-50%);pointer-events:none;z-index:4;
+  min-width:135px;padding:7px 13px;color:#eeffcc;border-left:3px solid #ceff42;
+  background:linear-gradient(90deg,#11210df2,#0f1c16eb 75%,#13201673);font-variant-numeric:tabular-nums}
+.eg-receipt strong{font:700 21px/1.2 var(--display,sans-serif);text-align:right}
+.eg-fxlabel{white-space:nowrap;letter-spacing:.025em;text-transform:uppercase}
+.eg-fxmeta{font-size:10px;grid-column:1/-1;color:#cfdaaf}
+.eg-impact{border-color:#ff995e;color:#ffcfaf;background:linear-gradient(90deg,#351d17ee,#261816b0)}
+body:not([data-state="drive"]) .eg-receipt,.eg-receipt[hidden]{display:none}
+@media(max-height:510px){.eg-box{padding:13px 17px}.eg-wallet{padding:8px 12px}.eg-receipt{top:20%}.eg-tabs{margin:8px 0}}
