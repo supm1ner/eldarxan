@@ -1,0 +1,24 @@
+import * as T from 'three';
+type Finish=T.MeshStandardMaterial|T.MeshPhongMaterial;
+// These amber segments are shaded directly on the original BMW lamp surfaces.
+// No billboard, box, offset glowing plane, or effect outside the model.
+export function bmwSignalSurface(mat:Finish,frame:T.Matrix4,lights:{value:T.Vector2},tail:boolean){
+ const prior=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.onBeforeCompile=function(shader,renderer){
+   prior.call(this,shader,renderer);
+   shader.uniforms.lensFrame={value:frame};
+   shader.uniforms.lensTurn=lights;
+   shader.vertexShader='uniform mat4 lensFrame; varying vec3 lensPosition;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlensPosition=(lensFrame*vec4(transformed,1.)).xyz;');
+   shader.fragmentShader='uniform vec2 lensTurn; varying vec3 lensPosition;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+     float lensOn=lensPosition.x>0.?lensTurn.x:lensTurn.y;
+     float lensMask=smoothstep(.53,.67,abs(lensPosition.x))*smoothstep(1.82,2.15,${tail?'-lensPosition.z':'lensPosition.z'});
+     lensMask*=smoothstep(.45,.61,lensPosition.y)*(1.-smoothstep(.94,1.07,lensPosition.y))*lensOn;
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.31,.012),lensMask);
+   `);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance=mix(totalEmissiveRadiance,vec3(1.6,.36,.004),lensMask);');
+ };
+ mat.customProgramCacheKey=()=>key+'/bmw-turn/'+(tail?'tail':'head');
+ mat.needsUpdate=true;
+}

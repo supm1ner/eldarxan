@@ -7,7 +7,7 @@ type P=[number,number,number];
 type Profile=[number,number,number,number]; // z, shoulder width, shoulder height, sill height
 type Roof=[number,number,number,number,number]; // z, base width, base y, upper width, upper y
 const materials=()=>{
- const colors={Paint:0x798ba0,Window:0x132b39,Ink:0x11161c,Head:0xdae7ed,Tail:0x9b1018,Plate:0xc4ced2,Tyre:0x121417,Alloy:0xa8b4bc,Lens:0x713228};
+ const colors={Paint:0x798ba0,Window:0x132b39,Ink:0x11161c,Head:0xdae7ed,Tail:0x9b1018,Plate:0xc4ced2,Tyre:0x121417,Alloy:0xa8b4bc,Lens:0x713228,SignalLeft:0x6a4728,SignalRight:0x6a4728};
  const m={} as Record<keyof typeof colors,T.MeshStandardMaterial>;
  for(const name of Object.keys(colors) as (keyof typeof colors)[]){
    const material=new T.MeshStandardMaterial({color:colors[name], roughness:name==='Paint'?.26:name==='Window'?.11:name==='Tyre'?.86:name==='Alloy'?.28:.42,
@@ -15,6 +15,7 @@ const materials=()=>{
    material.name=name;
    if(name==='Tail'){material.emissive.set(0xff1621);material.emissiveIntensity=.45;}
    if(name==='Head'){material.emissive.set(0xc8e9ff);material.emissiveIntensity=.36;}
+   if(name.startsWith('Signal')){material.emissive.set(0xff8200);material.emissiveIntensity=0;}
    m[name]=material;
  }
  return m;
@@ -192,7 +193,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      for(const side of [-1,1]){
        const x=side*.58,y=.681+(van?.075:wagon?.036:0);
        box(body,[x,y,z-.014],[.295,.124,.087],m.Ink,.026);
-       box(body,[x,y,z+.032],[.258,.085,.039],m.Head,.014);
+       box(body,[x-side*.035,y,z+.032],[.188,.085,.039],m.Head,.012);
+       box(body,[x+side*.094,y,z+.032],[.068,.085,.039],side>0?m.SignalLeft:m.SignalRight,.011);
        curve(body,[[side*.46,y+.035,z+.05],[side*.58,y+.039,z+.052],[side*.708,y+.021,z+.015],[side*.807,y+.034,z-.10]],.011,m.Head);
        box(body,[side*.55,.425,z+.025],[.22,.071,.036],m.Ink,.009);
      }
@@ -200,7 +202,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      for(const side of [-1,1]){
        const y=.80+(van?.115:wagon?.046:0),x=side*.554;
        box(body,[x,y,z-.004],[.373,.113,.08],m.Ink,.016);
-       box(body,[x,y,z-.039],[.34,.089,.035],m.Tail,.014);
+       box(body,[x-side*.038,y,z-.039],[.264,.089,.035],m.Tail,.012);
+       box(body,[x+side*.131,y,z-.039],[.074,.089,.035],side>0?m.SignalLeft:m.SignalRight,.011);
        curve(body,[[side*.40,y-.02,z-.056],[side*.55,y-.02,z-.06],[side*.71,y+.009,z-.02],[side*.80,y+.035,z+.11]],.013,m.Tail);
        box(body,[side*.55,.395,z-.034],[.22,.032,.022],m.Lens,.008);
      }

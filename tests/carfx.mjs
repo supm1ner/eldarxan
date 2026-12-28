@@ -102,11 +102,59 @@ test('shaped secondary bodies preserve road footprint, isolate player wheels and
    const mat=new Set(),bb=new T.Box3().setFromObject(a.model);
    let meshCount=0,triangles=0;
    b.model.traverse(m=>{if(!m.isMesh)return;meshCount++;triangles+=m.geometry.index.count/3;mat.add(m.material.name);});
-   assert.ok(meshCount<=10&&triangles<18000);
+   assert.ok(meshCount<=11&&triangles<18000);
    assert.ok(bb.max.x<1.08&&bb.min.x>-1.08&&bb.max.z<2.42&&bb.min.z>-2.42);
    assert.ok(Math.abs(bb.min.y)<.012&&bb.max.y<2.2);
    assert.ok(mat.has('Tyre')&&mat.has('Alloy')&&mat.has('Window')&&mat.has('Head')&&mat.has('Tail'));
    assert.notEqual(b.model,c.model);
    assert.equal(findM(b.model,'Paint').geometry,findM(c.model,'Paint').geometry);
+ }
+});
+
+test('minor contacts scuff without reshaping, strong centred hits stay centred, repeated impacts remain bounded',async()=>{
+ const {damageState,crushPoint}=await import('../src/damagefx.ts'),a=damageState(),p=new T.Vector3();
+ assert.ok(a.add(0,.07,'front'));assert.equal(a.active.value,1);
+ const original=[.29,.70,2.24];assert.deepEqual(crushPoint(...original,a.hits,p).toArray(),original);
+ for(let i=0;i<20;i++)a.add(0,.87,'front');
+ assert.equal(a.hits.length,1);
+ const l=crushPoint(-.36,.71,2.24,a.hits,new T.Vector3()),r=crushPoint(.36,.71,2.24,a.hits,new T.Vector3());
+ assert.ok(Math.abs(l.x+r.x)<1e-8);assert.ok(Math.abs(l.z-r.z)<1e-8);
+ assert.ok(2.24-r.z>.26&&2.24-r.z<=.49);
+ assert.deepEqual(crushPoint(.53,.73,-1.95,a.hits,p).toArray(),[.53,.73,-1.95]);
+ a.add(-1,.82,'side');const side=crushPoint(.94,.70,.0,a.hits,new T.Vector3());
+ assert.ok(side.x<.84&&side.x>.68);
+ assert.deepEqual(crushPoint(-.94,.70,.0,a.hits,p).toArray(),[-.94,.70,0]);
+ for(const h of a.hits)assert.ok(h.power<=1);
+ a.reset();assert.equal(a.active.value,0);assert.ok(a.marks.value.every(v=>v.w===0));
+});
+test('panel joins keep continuous coordinates and untouched baked normals',async()=>{
+ const {crush,repair,damageState}=await import('../src/damagefx.ts'),d=damageState();
+ const g=new T.BufferGeometry(),positions=[.5,.8,2.18,.7,.8,2.22,.6,.9,2.15,.5,.7,-2.18,.6,.7,-2.18,.5,.8,-2.18];
+ g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('normal',new T.Float32BufferAttribute(positions.map((_,i)=>i%3===1?1:0),3));
+ const p1={mesh:new T.Mesh(g),frame:new T.Matrix4()},matrix=new T.Matrix4().makeTranslation(.20,0,.30);
+ const g2=g.clone().applyMatrix4(matrix.clone().invert()),p2={mesh:new T.Mesh(g2),frame:matrix};
+ d.add(-1,.9,'front');crush(p1,d.hits);crush(p2,d.hits);
+ const a=p1.mesh.geometry.attributes.position,b=p2.mesh.geometry.attributes.position;
+ for(let i=0;i<a.count;i++){
+   const p=new T.Vector3().fromBufferAttribute(a,i),q=new T.Vector3().fromBufferAttribute(b,i).applyMatrix4(matrix);
+   assert.ok(p.distanceTo(q)<1e-5,'same seam position');
+ }
+ assert.deepEqual([...p1.mesh.geometry.attributes.normal.array.slice(9)],[...g.attributes.normal.array.slice(9)],'unstruck normals retained byte-for-byte');
+ repair(p1);repair(p2);assert.equal(p1.mesh.geometry,g);assert.equal(p2.mesh.geometry,g2);
+});
+test('secondary indicators are actual left/right lenses in front and tail, isolated across paint and damage',async()=>{
+ const {roadVehicle}=await import('../src/roadcar.ts');
+ for(const id of ['sedan','wagon','van']){
+   const {model}=roadVehicle(id,true);
+   for(const [name,sign] of [['SignalLeft',1],['SignalRight',-1]]){
+     const mesh=findM(model,name);assert.ok(mesh);
+     const p=mesh.geometry.attributes.position;let front=0,rear=0;
+     for(let i=0;i<p.count;i++){
+       assert.ok(p.getX(i)*sign>.4);
+       assert.ok(Math.abs(p.getZ(i))<=2.40); // no offset billboards or external blocks
+       if(p.getZ(i)>2)front++;if(p.getZ(i)<-2)rear++;
+     }
+     assert.ok(front&&rear);assert.equal(mesh.material.emissiveIntensity,0);
+   }
  }
 });

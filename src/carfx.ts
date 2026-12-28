@@ -3,6 +3,9 @@ import { cabin } from './cabin.ts';
 import { roadVehicle } from './roadcar.ts';
 import { coat, snowStep } from './snowfx.ts';
 export { snowStep } from './snowfx.ts';
+import { crush, repair, damageState, installWear, type Panel, type DamageState, type ImpactZone } from './damagefx.ts';
+import { bmwSignalSurface } from './vehiclelamps.ts';
+export type { ImpactZone } from './damagefx.ts';
 
 export const CAR_CATALOG = [
   { id:'bmw', name:'BMW 330i xDrive', subtitle:'Спортивный седан · полный привод' },
@@ -11,17 +14,14 @@ export const CAR_CATALOG = [
   { id:'van', name:'Курьер 4.6', subtitle:'Грузовой фургон · высокая посадка' },
 ] as const;
 export type CarId = (typeof CAR_CATALOG)[number]['id'];
-export type ImpactZone='front'|'side'|'rear';
 export type Indicator='off'|'left'|'right'|'hazard';
 type Finish = T.MeshStandardMaterial|T.MeshPhongMaterial;
 interface Input { car:T.Group;bmw:T.Group;plates:T.Group;wheels:T.Group[];sedan:T.Group;wagon:T.Group;van:T.Group;software?:boolean }
 interface FXState { speed:number;steer:number; winter:boolean;headlights:boolean;indicator:Indicator;cockpit:boolean;braking:boolean }
-interface Hit { side:number;power:number;zone:ImpactZone; }
-type Panel = {mesh:T.Mesh; frame:T.Matrix4;original?:T.BufferGeometry;cache?:Float32Array;};
 const cap=(v:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const paintPanel=(n:string)=>/body1|hood1|bodykit1|^Paint$/i.test(n);
 const windowPane=(n:string)=>/bmwcar_glass1|^Window$/i.test(n);
-const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|^(Tail|Ink|Plate|Head|Alloy|Lens)$/i.test(n);
+const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|bmwcar_emissive1|D_glass|^(Tail|Ink|Plate|Head|Alloy|Lens|SignalLeft|SignalRight)$/i.test(n);
 
 function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   if(!cheap) return old.clone();
@@ -31,70 +31,9 @@ function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   p.name=old.name;return p;
 }
 
-// Cold metal folds at the point of contact rather than uniformly shrinking the model.
-// Collision-time work only: matrix and original position data are reused by later impacts.
-function crush(panel:Panel,hits:Hit[]){
-  const mesh=panel.mesh;
-  if(!panel.original){
-    panel.original=mesh.geometry;
-    // GLB buffers may be interleaved or shared by NPC clones. Write a private, ordinary position buffer.
-    const raw=panel.original.getAttribute('position');
-    const copy=panel.original.clone(),out=new Float32Array(raw.count*3),cache=new Float32Array(raw.count*3);
-    const v=new T.Vector3();for(let i=0;i<raw.count;i++){
-      v.fromBufferAttribute(raw,i);v.toArray(out,i*3);v.applyMatrix4(panel.frame).toArray(cache,i*3);
-    }
-    copy.setAttribute('position',new T.BufferAttribute(out,3));panel.cache=cache;mesh.geometry=copy;
-  }
-  const flat=panel.cache!,attr=mesh.geometry.getAttribute('position'),inv=panel.frame.clone().invert(),v=new T.Vector3();
-  const panelRange=(n:number)=>Math.max(0,1-n*n);
-  for(let i=0;i<attr.count;i++){
-    const idx=i*3,x=flat[idx],y=flat[idx+1],z=flat[idx+2];let dx=0,dy=0,dz=0;
-    for(const hit of hits){
-      const side=hit.side;let f=0;
-      if(hit.zone==='side'){
-        f=panelRange((x-.91*side)/.84)*panelRange((y-.75)/.77)*panelRange((z-.15)/1.52);
-        dx-=side*hit.power*f*.43;
-      }else{
-        const nose=hit.zone==='front'?1:-1;
-        f=panelRange((x-.53*side)/1.33)*panelRange((y-.70)/.76)*panelRange((z-2.17*nose)/1.25);
-        dz-=nose*hit.power*f*.61;dx-=side*hit.power*f*.10;
-      }
-      dy+=hit.power*f*(.072+.074*Math.cos(14*z+4*x)+.027*Math.sin(15*x-2*y));
-    }
-    v.set(x+cap(dx,-.53,.53),y+cap(dy,-.13,.30),z+cap(dz,-.72,.72)).applyMatrix4(inv);attr.setXYZ(i,v.x,v.y,v.z);
-  }
-  attr.needsUpdate=true;
-  mesh.geometry.computeVertexNormals();
-}
-function lampKit(){
-  const root=new T.Group();const amber=new T.MeshBasicMaterial({color:0xffa020,toneMapped:false});
-  const white=new T.MeshBasicMaterial({color:0xcde8ff,toneMapped:false});
-  const red=new T.MeshBasicMaterial({color:0xce2132,toneMapped:false});
-  const signals=new Map<number,T.Mesh[]>(),brakes:T.Mesh[]=[],lamps:T.Mesh[]=[];
-  for(const s of [-1,1]){
-    const pieces:T.Mesh[]=[];signals.set(s,pieces);
-    for(const z of [-1,1]){
-      const row=new T.Mesh(new T.BoxGeometry(.122,.042,.055),amber);
-      row.position.set(s*.811,.79,2.255*z);root.add(row);pieces.push(row);
-    }
-    const beam=new T.Mesh(new T.BoxGeometry(.27,.024,.045),white);
-    beam.position.set(s*.690,.78,2.269);root.add(beam);lamps.push(beam);
-    const stop=new T.Mesh(new T.BoxGeometry(.28,.025,.028),red);
-    stop.position.set(s*.656,.811,-2.289);root.add(stop);brakes.push(stop);
-  }
-  return {root,update(ind:Indicator,head:boolean,brake:boolean,id:CarId){
-    // Native asset axes: +X points to the driver's left.
-    for(const [s,items] of signals)for(const l of items)l.visible=ind==='hazard'||(s>0?ind==='left':ind==='right');
-    for(const m of lamps)m.visible=head&&id==='bmw';
-    for(const m of brakes)m.visible=brake&&id==='bmw';
-    root.scale.z=id==='bmw'?1.01:id==='sedan'?1:1.018;
-    root.position.y=id==='wagon'||id==='van'?.064:0;
-  }};
-}
-
 export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=false}:Input) {
-  const rig=cabin(),lamps=lampKit();
-  type Kit={root:T.Object3D;hubs:T.Group[];meshes:T.Mesh[];colors:Finish[];tails:Finish[];heads:Finish[];panels:Panel[];hits:Hit[];tone:string;snow:{value:number}};
+  const rig=cabin();
+  type Kit={root:T.Object3D;hubs:T.Group[];meshes:T.Mesh[];colors:Finish[];tails:Finish[];heads:Finish[];panels:Panel[];damage:DamageState;tone:string;snow:{value:number};turn:{value:T.Vector2};signals:Record<'left'|'right',Finish[]>};
   const mannequin={} as Record<CarId,Kit>;
   const originalColors={bmw:'#bd2747',sedan:'#748c9d',wagon:'#536867',van:'#d5cbb2'};
   car.updateWorldMatrix(true,true);
@@ -107,6 +46,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     host.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
     if(isBMW)for(const w of hubs)w.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
     car.updateWorldMatrix(true,true);const inverse=car.matrixWorld.clone().invert(), snow={value:0};
+    const damage=damageState(),turn={value:new T.Vector2()},signals={left:[] as Finish[],right:[] as Finish[]};
     const paints=new Map<string,Finish>();
     for(const mesh of meshes){
       const orig=mesh.material as T.MeshStandardMaterial;
@@ -115,11 +55,15 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
       const frame=inverse.clone().multiply(mesh.matrixWorld);
       // The same finish can be used wherever object-to-car transforms match.
       const coating=(glass||paintPanel(name))&&!mesh.userData.carFxWheel;
-      const k=orig.uuid+':'+(coating?frame.elements.map(n=>n.toFixed(5)).join(','):'plain');
+      const deform=targets(name)&&!mesh.userData.carFxWheel;
+      const lampSurface=isBMW&&/^(red_glass|bmwcar_emissive1|glass_light)$/.test(name);
+      const k=orig.uuid+':'+(coating||deform||lampSurface?frame.elements.map(n=>n.toFixed(5)).join(','):'plain');
       let mat=paints.get(k);
       if(!mat){
         mat=finish(orig,software);paints.set(k,mat);
         if(coating) coat(mat,frame,snow,glass);
+        if(deform)installWear(mat,frame,damage,paintPanel(name)?'paint':glass||/glass|Head|Tail|Signal/.test(name)?'glass':'trim');
+        if(lampSurface)bmwSignalSurface(mat,frame,turn,name==='red_glass');
         if(paintPanel(name)){
           mat.color.set(originalColors[id]);colors.push(mat);
           if(mat instanceof T.MeshStandardMaterial){mat.roughness=.25;mat.metalness=.53;}
@@ -127,20 +71,20 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
         }
         if(glass && !isBMW && mat instanceof T.MeshStandardMaterial){mat.roughness=.2;mat.metalness=.33;}
         if(/^(Tail|red_glass)$/.test(name)){mat.emissive.set(0xff1021);tails.push(mat);}
-        if(name==='bmwcar_emissive1'||name==='Head'){mat.emissive.set(0xbad2df);if(mat.map)mat.emissiveMap=mat.map;heads.push(mat);}
+        if(name==='bmwcar_emissive1'||name==='Head'||name==='glass_light'){mat.emissive.set(0xbad2df);if(mat.map)mat.emissiveMap=mat.map;heads.push(mat);}
+        if(name==='SignalLeft')signals.left.push(mat);
+        if(name==='SignalRight')signals.right.push(mat);
       }
       mesh.material=mat;
-      if(targets(name)&&!mesh.userData.carFxWheel) panels.push({mesh,frame});
+      if(deform) panels.push({mesh,frame});
     }
-    mannequin[id]={root:host,hubs,meshes,colors,tails,heads,panels,hits:[],tone:originalColors[id],snow};
+    if(isBMW)plates.traverse(m=>{if(m instanceof T.Mesh)panels.push({mesh:m,frame:inverse.clone().multiply(m.matrixWorld)});});
+    mannequin[id]={root:host,hubs,meshes,colors,tails,heads,panels,damage,tone:originalColors[id],snow,turn,signals};
   }
-  car.add(rig.root,lamps.root);
+  car.add(rig.root);
   let active:CarId='bmw',interior=false,rolling=0,elapsed=0;
   const hoodPanel:Panel={mesh:rig.hoodMesh,frame:new T.Matrix4()};
-  const restoreHood=()=>{
-    if(hoodPanel.original){rig.hoodMesh.geometry.dispose();rig.hoodMesh.geometry=hoodPanel.original;
-      hoodPanel.original=undefined;hoodPanel.cache=undefined;}
-  };
+  const restoreHood=()=>repair(hoodPanel);
   const carPoint=new T.Vector3(),carLook=new T.Vector3(),up=new T.Vector3();
   function visibility(){
     for(const {id} of CAR_CATALOG){
@@ -149,7 +93,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
       // parking() re-parents the BMW door to a distinct scene hinge; include its meshes here.
       if(id==='bmw')for(const mesh of kit.meshes)mesh.visible=on;
     }
-    plates.visible=active==='bmw'&&!interior;rig.root.visible=interior;lamps.root.visible=!interior;
+    plates.visible=active==='bmw'&&!interior;rig.root.visible=interior;
     rig.root.position.y=active==='van'?.23:active==='wagon'?.045:0;
     rig.hood.color.set(mannequin[active].tone);
   }
@@ -157,7 +101,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     if(!Object.hasOwn(mannequin,id))return false;
     if(active!==id){
       active=id as CarId;rolling=0;restoreHood();
-      if(mannequin[active].hits.length)crush(hoodPanel,mannequin[active].hits);
+      if(mannequin[active].damage.hits.length)crush(hoodPanel,mannequin[active].damage.hits);
     }
     visibility();return true;
   }
@@ -167,22 +111,17 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
   }
   function impact(side:number,strength:number,zone:ImpactZone='front'){
     if(!Number.isFinite(strength)||strength<=.02)return false;
-    // Road-left (-1) is positive local X. Six bounded crush zones keep repeated bumps cheap.
-    const kit=mannequin[active],localSide=side<0?1:-1,s=cap(strength);
-    const existing=kit.hits.find(h=>h.side===localSide&&h.zone===zone);
-    if(existing){const next=cap(existing.power+s*.66);if(next-existing.power<.025)return false;existing.power=next;}
-    else kit.hits.push({side:localSide,zone,power:s});
-    for(const panel of kit.panels)crush(panel,kit.hits);
-    crush(hoodPanel,kit.hits);
+    const kit=mannequin[active];
+    if(!kit.damage.add(side,strength,zone))return false;
+    for(const panel of kit.panels)crush(panel,kit.damage.hits);
+    crush(hoodPanel,kit.damage.hits);
     return true;
   }
   function reset(){
     // Each new run repairs the fleet; hidden models never keep stale private buffers.
     for(const kit of Object.values(mannequin)){
-      for(const p of kit.panels)if(p.original){
-        p.mesh.geometry.dispose();p.mesh.geometry=p.original;p.original=undefined;p.cache=undefined;
-      }
-      kit.hits.length=0;kit.snow.value=0;
+      for(const p of kit.panels)repair(p);
+      kit.damage.reset();kit.snow.value=0;
     }
     restoreHood();rolling=0;interior=false;visibility();
   }
@@ -192,7 +131,10 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     kit.snow.value=snowStep(kit.snow.value,dt,f.speed,f.winter);
     for(const m of kit.tails)m.emissiveIntensity=f.braking?3.4:f.headlights?.85:.2;
     for(const m of kit.heads)m.emissiveIntensity=f.headlights?.85:0;
-    lamps.update(f.indicator,f.headlights,f.braking,active);
+    const left=f.indicator==='left'||f.indicator==='hazard',right=f.indicator==='right'||f.indicator==='hazard';
+    kit.turn.value.set(Number(left),Number(right));
+    for(const mat of kit.signals.left)mat.emissiveIntensity=left?2.1:0;
+    for(const mat of kit.signals.right)mat.emissiveIntensity=right?2.1:0;
     if(active!=='bmw'){
       rolling=(rolling+f.speed*dt/.345)%(Math.PI*2);
       for(const h of kit.hubs)h.rotation.set(rolling,h.position.z>0?-f.steer:0,0,'YXZ');
@@ -209,7 +151,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     carLook.set(carPoint.x+Math.sin(direction)*Math.cos(pitch)*9,carPoint.y-Math.sin(pitch)*9,carPoint.z-Math.cos(direction)*Math.cos(pitch)*9);
     camera.position.copy(carPoint);camera.up.set(0,1,0);camera.lookAt(carLook);
   }
-  visibility();lamps.update('off',true,false,'bmw');
+  visibility();
   return {select,paint,impact,reset,update,placeDriverCamera,get selected(){return active;},get snow(){return mannequin[active].snow.value;}};
 }
 
@@ -217,7 +159,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
 // untouched lamp materials keep the pre-existing brake controller's references intact.
 export function trafficFinish(model:T.Object3D,index=0,cheap=false){
   model.updateWorldMatrix(true,true);const inv=model.matrixWorld.clone().invert();
-  const panels:Panel[]=[],snow={value:0},hits:Hit[]=[];
+  const panels:Panel[]=[],snow={value:0},damage=damageState();
   // Some cars have spent more time in snowfall when they first appear.
   const initial=.07+((Math.abs(index)*17)%29)*.015;
   snow.value=initial;
@@ -225,22 +167,20 @@ export function trafficFinish(model:T.Object3D,index=0,cheap=false){
     if(!(m instanceof T.Mesh) || !m.material?.isMeshStandardMaterial)return;
     const n=m.material.name,frame=inv.clone().multiply(m.matrixWorld);
     if(paintPanel(n)||windowPane(n)){
-      const mat=finish(m.material,cheap);coat(mat,frame,snow,windowPane(n));m.material=mat;m.userData.carFx=true;
+      const mat=finish(m.material,cheap);coat(mat,frame,snow,windowPane(n));
+      installWear(mat,frame,damage,paintPanel(n)?'paint':'glass');m.material=mat;m.userData.carFx=true;
     }
-    if(targets(n)) panels.push({mesh:m,frame});
+    if(targets(n)&&n!=='Alloy') panels.push({mesh:m,frame});
   });
   const reset=()=>{
-    snow.value=initial;hits.length=0;
-    for(const p of panels)if(p.original){p.mesh.geometry.dispose();p.mesh.geometry=p.original;p.original=undefined;p.cache=undefined;}
+    snow.value=initial;damage.reset();for(const p of panels)repair(p);
   };
   return {
     update(dt:number,winter:boolean,speed:number){snow.value=snowStep(snow.value,dt,speed,winter);},
     impact(side:number,strength:number,zone:ImpactZone='rear'){
       if(!Number.isFinite(strength)||strength<.03)return;
-      const h={side:side<0?1:-1,zone,power:cap(strength)},old=hits.find(hit=>hit.side===h.side&&hit.zone===h.zone);
-      if(old){const v=cap(old.power+h.power*.66);if(v-old.power<.025)return;old.power=v;}
-      else hits.push(h);
-      for(const p of panels)crush(p,hits);
+      if(!damage.add(side,strength,zone))return;
+      for(const p of panels)crush(p,damage.hits);
     },reset,
   };
 }
