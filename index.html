@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>ELDARHANKA — Winter Drive</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body data-state="menu">
+    <canvas id="view"></canvas>
+    <div id="shade"></div>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="audio" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14" />
+        </symbol>
+        <symbol id="off" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m-6 0 6-6" />
+        </symbol>
+        <symbol id="shuffle" viewBox="0 0 24 24">
+          <path
+            d="M3 6h3c6 0 6 12 12 12h3m-3-3 3 3-3 3M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3"
+          />
+        </symbol>
+        <symbol id="shirt" viewBox="0 0 24 24">
+          <path
+            d="m8 3-6 3 2 5 3-1v11h10V10l3 1 2-5-6-3q-4 6-8 0Z"
+            fill="currentColor"
+          />
+        </symbol>
+        <symbol id="cup" viewBox="0 0 24 24">
+          <path
+            d="M6 4h12v5a6 6 0 0 1-12 0zM6 6H2q0 6 5 6m11-6h4q0 6-5 6M12 15v5M7 21h10"
+          />
+        </symbol>
+        <symbol id="camera" viewBox="0 0 24 24">
+          <path d="M3 7h5l2-3h4l2 3h5v13H3z" />
+          <circle cx="12" cy="13" r="4" />
+        </symbol>
+        <symbol id="pause" viewBox="0 0 24 24">
+          <path stroke-width="4" d="M8 5v14m8 0v14" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <div class="brand"><i></i>ELDARHANKA</div>
+      <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.1</small>
+      <div id="best">
+        <svg><use href="#cup" /></svg><b id="record">0</b>
+      </div>
+      <button id="sound" title="Звук (M)">
+        <svg><use href="#audio" /></svg>
+      </button>
+      <button id="cam" class="drive" title="Камера (C)">
+        <svg><use href="#camera" /></svg>
+      </button>
+      <button id="hold" class="drive" title="Пауза (Esc)">
+        <svg><use href="#pause" /></svg>
+      </button>
+    </header>
+    <footer class="menu">
+      <div class="profile">
+        <small>ВОДИТЕЛЬ</small>
+        <div class="row">
+          <strong id="name"></strong>
+          <button id="reroll" title="Случайное имя">
+            <svg><use href="#shuffle" /></svg>
+          </button>
+          <button id="style" title="Случайная эльдарханка">
+            <svg><use href="#shirt" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="model">
+        <small>АВТОМОБИЛЬ</small><strong>BMW 330i xDrive</strong>
+      </div>
+      <button id="start" disabled>Загрузка…</button>
+    </footer>
+    <div class="drive" id="score">
+      <small>ОЧКИ</small><strong id="points">0</strong><b id="combo">×1</b>
+      <div id="event"></div>
+    </div>
+    <div class="drive" id="speed">
+      <strong id="kmh">000</strong> КМ/Ч
+      <div><i id="rpm"></i></div>
+    </div>
+    <div class="drive" id="keys">
+      W / S　 Газ и тормоз　　 A / D　 Руль　　 C　 Камера　　 Esc　 Пауза
+    </div>
+    <div class="drive" id="touch">
+      <button data-key="KeyA">‹</button><button data-key="KeyD">›</button
+      ><button data-key="KeyS">Тормоз</button
+      ><button data-key="KeyW">Газ</button>
+    </div>
+    <section id="paused">
+      <small>НОЧНОЙ ЗАЕЗД</small>
+      <h1>Пауза</h1>
+      <p id="result"></p>
+      <p>
+        Обгоняй машины вблизи, чтобы увеличить множитель.<br />Столкновение
+        сбрасывает серию.
+      </p>
+      <button id="resume">Продолжить</button><button id="back">В гараж</button>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

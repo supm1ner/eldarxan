@@ -1,0 +1,330 @@
+import { winter } from "./winter";
+import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+function canvas(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c.getContext("2d")!;
+}
+function texture(ctx: CanvasRenderingContext2D) {
+  const t = new T.CanvasTexture(ctx.canvas);
+  t.colorSpace = T.SRGBColorSpace;
+  return t;
+}
+export function environment() {
+  const c = canvas(1024, 512);
+  const g = c.createLinearGradient(0, 0, 0, 512);
+  for (const [i, col] of [
+    "#444c83",
+    "#798acf",
+    "#b9ceff",
+    "#252338",
+    "#171932",
+  ].entries())
+    g.addColorStop(i / 4, col);
+  c.fillStyle = g;
+  c.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 64; i++) {
+    c.fillStyle = ["#ffffff", "#ffa281", "#77acff"][i % 3];
+    c.fillRect(
+      Math.random() * 1024,
+      150 + Math.random() * 110,
+      2 + Math.random() * 12,
+      Math.random() * 75,
+    );
+  }
+  c.fillStyle = "white";
+  c.fillRect(300, 75, 260, 36);
+  c.fillRect(720, 100, 170, 25);
+  const t = texture(c);
+  t.mapping = T.EquirectangularReflectionMapping;
+  return t;
+}
+function skyline() {
+  const c = canvas(3072, 1536);
+  let seed = 13;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const g = c.createLinearGradient(0, 0, 0, 1180);
+  ["#05091b", "#07142f", "#152948", "#44547e", "#cc9394"].forEach((col, i) =>
+    g.addColorStop(i / 4, col),
+  );
+  c.fillStyle = g;
+  c.fillRect(0, 0, 3072, 1536);
+  for (let i = 0; i < 1500; i++) {
+    c.fillStyle = "rgba(230,240,255," + rand() + ")";
+    c.fillRect(rand() * 3072, rand() * 950, 1.7, 1.7);
+  }
+  const glow = c.createRadialGradient(1950, 683, 0, 1950, 683, 210);
+  glow.addColorStop(0, "#ffecff80");
+  glow.addColorStop(1, "#eedafa00");
+  c.fillStyle = glow;
+  c.fillRect(1740, 473, 420, 420);
+  c.fillStyle = "#ffedde";
+  c.beginPath();
+  c.arc(1950, 683, 47, 0, Math.PI * 2);
+  c.fill();
+  for (let layer = 0; layer < 3; layer++) {
+    for (let x = 0; x < 3072;) {
+      const w = Math.floor(rand() * 36 + 20);
+      const tower =
+        layer === 1 && ((x > 830 && x < 1330) || (x > 2050 && x < 2300));
+      const h = tower ? 160 + rand() * 196 : 75 + rand() * (134 - layer * 32);
+      const y = 1220 - h;
+      c.fillStyle = ["#524574", "#232747", "#12172e"][layer];
+      c.fillRect(x, y, w, h + 340);
+      c.fillStyle = "#0a123368";
+      c.fillRect(x, y, w * 0.27, h);
+      if (tower) {
+        c.fillStyle = rand() > 0.42 ? "#89dcff" : "#ff829c";
+        c.fillRect(x, y, w, 4);
+        c.fillRect(x + w * 0.74, y, 3, h);
+        c.fillRect(x + 5, y, 2, h);
+        c.fillRect(x + w / 2, y - 36, 2, 36);
+        c.fillStyle = "#ff344c";
+        c.fillRect(x + w / 2 - 1, y - 38, 5, 5);
+      }
+      for (let j = 8; j < h; j += 10) {
+        for (let i = 5; i < w - 6; i += 8) {
+          if (rand() < 0.63) continue;
+          c.fillStyle = ["#ffd699", "#ffc5ae", "#a3daff", "#659fff"][
+            Math.floor(rand() * 4)
+          ];
+          c.globalAlpha = rand() * 0.82;
+          c.fillRect(x + i, y + j, rand() > 0.75 ? 7 : 4, 5);
+        }
+      }
+      c.globalAlpha = 1;
+      x += w + Math.floor(rand() * 9);
+    }
+  }
+  return texture(c);
+}
+const plane = new T.PlaneGeometry();
+export function glow(
+  parent: T.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  color: number,
+  opacity: number,
+) {
+  const mesh = new T.Mesh(
+    plane,
+    new T.MeshBasicMaterial({
+      map: halo,
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  );
+  mesh.position.set(x, y, z);
+  mesh.scale.set(w, h, 1);
+  parent.add(mesh);
+  return mesh;
+}
+const halo = (() => {
+  const c = canvas(128, 128),
+    g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "white");
+  g.addColorStop(0.24, "#ffffff68");
+  g.addColorStop(1, "#ffffff00");
+  c.fillStyle = g;
+  c.fillRect(0, 0, 128, 128);
+  return texture(c);
+})();
+export function ground(
+  parent: T.Object3D,
+  x: number,
+  z: number,
+  w: number,
+  h: number,
+  color: number,
+  opacity: number,
+) {
+  const mesh = glow(parent, x, 0.024, z, w, h, color, opacity);
+  mesh.rotation.x = -Math.PI / 2;
+  if (!color) mesh.material.blending = T.NormalBlending;
+  return mesh;
+}
+function paving(road: boolean) {
+  const c = canvas(1024, 1024);
+  c.fillStyle = "#21253b";
+  c.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 125000; i++) {
+    c.fillStyle = Math.random() > 0.5 ? "#9099c529" : "#04071759";
+    c.fillRect(
+      Math.random() * 1024,
+      Math.random() * 1024,
+      Math.random() * 6,
+      1 + Math.random(),
+    );
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = road ? 128 + i * 256 : 64 + i * 288;
+    const g = c.createLinearGradient(x - 105, 0, x + 105, 0);
+    g.addColorStop(0, "#7489c200");
+    g.addColorStop(0.5, "#91aeff3a");
+    g.addColorStop(1, "#7489c200");
+    c.fillStyle = g;
+    c.fillRect(x - 105, 0, 210, 1024);
+    if (road && i > 0) {
+      c.fillStyle = "#dadcee";
+      c.fillRect(i * 256 - 4, 0, 8, 194);
+      c.fillRect(i * 256 - 4, 512, 8, 194);
+    }
+    if (!road) {
+      c.fillStyle = "#ababbd99";
+      c.fillRect(i * 288 + 64, 0, 6, 412);
+    }
+  }
+  if (road) {
+    c.fillStyle = "#ffce78";
+    c.fillRect(6, 0, 7, 1024);
+    c.fillRect(1011, 0, 7, 1024);
+  }
+  // Accumulation thins towards the tyre tracks.
+  const pixels = c.getImageData(0, 0, 1024, 1024);
+  for (let y = 0; y < 1024; y++)
+    for (let x = 0; x < 1024; x++) {
+      const edge = Math.min(x, 1024 - x);
+      const lane = (x + Math.sin(y * 0.012) * 1.5) % 256;
+      const rut = Math.abs(Math.abs(lane - 128) - 53);
+      const noise =
+        Math.sin(x * 0.15 + Math.sin(y * 0.05)) * 0.12 +
+        Math.sin(y * 0.021 + x * 0.034) * 0.11 +
+        Math.random() * 0.38;
+      const depth = road
+        ? 0.09 +
+          0.18 * Math.min(1, rut / 27) +
+          0.68 * Math.max(0, 1 - edge / 60)
+        : 0.09 + 0.68 * Math.max(0, 1 - edge / 228);
+      const a = Math.max(0, Math.min(0.95, depth + noise - 0.23));
+      const offset = (y * 1024 + x) * 4;
+      for (let k = 0; k < 3; k++)
+        pixels.data[offset + k] += (164 + k * 22 - pixels.data[offset + k]) * a;
+    }
+  c.putImageData(pixels, 0, 0);
+  const t = texture(c);
+  t.wrapT = t.wrapS = T.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+export function world(scene: T.Scene, kit: T.Group) {
+  scene.environment = environment();
+  scene.environmentIntensity = 1.15;
+  const sky = skyline();
+  scene.background = sky;
+  const garage = new T.Group(),
+    road = new T.Group();
+  scene.add(garage, road);
+  const light = new T.DirectionalLight(0xffe6da, 1.85);
+  light.position.set(4, 6, 3);
+  const rim = new T.DirectionalLight(0x9cadff, 2.8);
+  rim.position.set(-5, 3, -3);
+  scene.add(light, rim, new T.HemisphereLight(0xfffaff, 0x927c91, 1.1));
+  const under = new T.Mesh(
+    new T.PlaneGeometry(90, 90),
+    new T.MeshBasicMaterial({ color: 0x040411 }),
+  );
+  under.rotation.x = -Math.PI / 2;
+  under.position.y = -4;
+  garage.add(under);
+  const floor = paving(false);
+  floor.repeat.set(3, 3);
+  const lot = new T.Mesh(
+    new T.PlaneGeometry(36, 36),
+    new T.MeshBasicMaterial({ map: floor, transparent: true, opacity: 0.82 }),
+  );
+  lot.rotation.x = -Math.PI / 2;
+  garage.add(lot);
+  const asphalt = paving(true);
+  asphalt.repeat.y = 20;
+  const freeway = new T.Mesh(
+    new T.PlaneGeometry(16, 320),
+    new T.MeshBasicMaterial({ map: asphalt }),
+  );
+  freeway.rotation.x = -Math.PI / 2;
+  freeway.position.z = -140;
+  road.add(freeway);
+  const parts = new Map<number, T.BufferGeometry[]>();
+  function box(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    col: number,
+  ) {
+    if (!parts.has(col)) parts.set(col, []);
+    parts.get(col)!.push(new T.BoxGeometry(w, h, d).translate(x, y, z));
+  }
+  function finish(parent: T.Group) {
+    for (const [color, list] of parts)
+      parent.add(
+        new T.Mesh(mergeGeometries(list), new T.MeshBasicMaterial({ color })),
+      );
+    parts.clear();
+  }
+  box(0, 0.27, -7, 34, 0.54, 0.35, 0x3f5069);
+  box(0, 0.565, -7, 34, 0.064, 0.43, 0xbbccea);
+  for (let i = -16; i < 17; i++) {
+    box(i, 0.75, -7, 0.042, 0.7, 0.04, 0x181830);
+    if (i % 3 === 0) {
+      box(i, 0.29, -6.8, 0.34, 0.04, 0.05, 0xffd5a4);
+      glow(garage, i, 0.3, -6.76, 1.65, 0.8, 0xffac55, 0.8);
+      ground(garage, i, -5.7, 1.5, 6, 0xff9752, 0.45);
+    }
+  }
+  for (const y of [0.64, 0.86, 1.09]) box(0, y, -7, 35, 0.035, 0.04, 0x191b32);
+  for (const s of [-1, 1]) {
+    box(s * 5.5, 2, -5, 0.073, 4, 0.08, 0x17192d);
+    box(s * 5.5, 3.99, -5, 1.9, 0.05, 0.11, 0xf3eeff);
+    glow(garage, s * 5.5, 3.98, -4.95, 4, 1.6, 0xa0baff, 0.88);
+    ground(garage, s * 4, -1, 4, 11, 0x769fff, 0.74);
+  }
+  finish(garage);
+  const poles = new T.Group();
+  road.add(poles);
+  for (const s of [-1, 1]) {
+    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x33394d);
+    box(s * 8.2, 1.07, -140, 0.45, 0.065, 320, 0xc7d8f6);
+    box(s * 15, 0, -140, 14, 0.01, 320, 0x7286a1);
+    for (let i = -1; i < 12; i++) {
+      const z = -i * 24;
+      box(s * 8.36, 4.5, z, 0.15, 9, 0.15, 0x171a2c);
+      box(s * 7, 9, z, 2.86, 0.13, 0.2, 0x444662);
+      box(s * 6, 8.9, z, 1.1, 0.08, 0.23, 0xffeecc);
+      glow(poles, s * 6, 8.85, z + 0.08, 7, 5, 0xffca8a, 1);
+      ground(poles, s * 6, z, 7, 20, 0xffb066, 0.28);
+      for (let j = 0; j < 4; j++)
+        box(s * 7.97, 0.65, z - j * 6, 0.06, 0.15, 0.25, 0xff7c43);
+    }
+  }
+  finish(poles);
+  const fog = new T.FogExp2(0x526387, 0.0095);
+  const haze = new T.FogExp2(0x536488, 0.0032);
+  const snowfall = winter(scene, garage, road, kit);
+  return {
+    resize(aspect: number) {
+      const w = Math.min(1, aspect / 2),
+        h = Math.min(1, 2 / aspect);
+      sky.repeat.set(w, h);
+      sky.offset.set((1 - w) / 2, 0.19 - 0.5 * h);
+    },
+    update(driving: boolean, distance: number, dt: number, speed: number) {
+      snowfall(dt, distance, speed);
+      garage.visible = !driving;
+      road.visible = driving;
+      scene.fog = driving ? fog : haze;
+      poles.position.z = distance % 24;
+      asphalt.offset.y = (distance / 16) % 1;
+    },
+  };
+}

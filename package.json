@@ -1,0 +1,24 @@
+{
+  "name": "eldarhanka",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build --base=./",
+    "preview": "vite preview",
+    "test": "node --test tests/race.mjs",
+    "offline": "npm run build && node scripts/offline.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/unbounded": "^6.0.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "playwright-core": "1.62.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}

@@ -1,0 +1,252 @@
+import * as T from "three";
+
+let seed = 777;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// Sixteen floors per atlas, with individually illuminated rooms and blinds.
+function facade(kind: number) {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 2048;
+  const ctx = c.getContext("2d")!;
+  const rect = (color: string, x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+  rect(["#34394b", "#202c45", "#112239"][kind], 0, 0, 1024, 2048);
+  const width = kind === 2 ? 64 : 128;
+  for (let y = 0; y < 2048; y += 128) {
+    const rowLit = random();
+    for (let x = 0; x < 1024; x += width) {
+      const on = random() < (kind === 2 ? rowLit * 0.72 : 0.38);
+      const inset = kind === 2 ? 3 : 21;
+      const w = width - 2 * inset;
+      const tint = ["#ffaf5e", "#ffda94", "#ffdeb1", "#acdaff", "#89b4ea"][
+        Math.floor(random() * 5)
+      ];
+      rect("#10172c", x + inset - 3, y + 12, w + 6, 91);
+      const gradient = ctx.createLinearGradient(x, y, x, y + 100);
+      gradient.addColorStop(0, on ? tint : "#334566");
+      gradient.addColorStop(1, on ? tint + "63" : "#0b1326");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x + inset, y + 16, w, 82);
+      if (on) {
+        rect("#0b152248", x + inset, y + 16, w * random(), 82);
+        rect("#111a2aba", x + inset, y + 16, w, random() * 36);
+        if (random() > 0.6) rect("#fff4d7", x + inset + 6, y + 28, w * 0.6, 5);
+        if (random() > 0.5) rect("#19172280", x + inset, y + 72, w * 0.48, 26);
+      }
+      rect("#111930", x + width / 2, y + 15, 4, 84);
+      rect("#77839a", x + inset - 2, y + 101, w + 4, 3);
+      rect("#131927", x, y + 121, width, 6);
+      rect("#12182d80", x, y, 4, 128);
+    }
+  }
+  const map = new T.CanvasTexture(c);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  map.colorSpace = T.SRGBColorSpace;
+  return new T.MeshBasicMaterial({ map });
+}
+
+export function winter(
+  scene: T.Scene,
+  garage: T.Group,
+  road: T.Group,
+  kit: T.Group,
+) {
+  const faces = [0, 1, 2].map(facade);
+  const snow = new T.MeshBasicMaterial({
+    color: 0x879bc4,
+    vertexColors: true,
+    side: T.DoubleSide,
+  });
+  const trim = new T.MeshBasicMaterial({ color: 0xa9b8da, vertexColors: true });
+  const blocks: T.Group[] = [];
+  function build(parent: T.Group, driving: boolean) {
+    const matrices = new Map<string, T.Matrix4[]>();
+    function add(
+      name: string,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      angle = 0,
+    ) {
+      const o = new T.Object3D();
+      o.position.set(x, y, z);
+      o.scale.set(w, h, d);
+      o.rotation.y = angle;
+      o.updateMatrix();
+      if (!matrices.has(name)) matrices.set(name, []);
+      matrices.get(name)!.push(o.matrix);
+    }
+    function tower(
+      kind: number,
+      x: number,
+      y: number,
+      z: number,
+      w: number,
+      h: number,
+      d: number,
+      angle: number,
+    ) {
+      for (const name of ["Facade", "Roof"])
+        add(name + kind, x, y, z, w, h, d, angle);
+    }
+    if (driving) {
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 4; i++) {
+          add("Bank", s * 8.01, 0.003, -i * 24, 0.69, 1.04, 1);
+          for (let j = 0; j < 4; j++) {
+            const k = 0.74 + 0.65 * random();
+            add(
+              "Spruce",
+              s * (11 + random() * 5),
+              -0.18,
+              10 - i * 24 - j * 6,
+              k,
+              k,
+              k,
+              random() * 6,
+            );
+          }
+        }
+        for (let i = 0; i < 3; i++) {
+          const kind = Math.floor(random() * 3);
+          tower(
+            kind,
+            s * (34 + random() * 9),
+            -8,
+            6 - i * 32,
+            1,
+            0.48 + random() * 0.46,
+            1.13,
+            0,
+          );
+          tower(
+            (kind + 1) % 3,
+            s * (66 + random() * 11),
+            -5,
+            -i * 32,
+            1.3,
+            1 + random() * 0.67,
+            1.26,
+            0.12,
+          );
+        }
+      }
+    } else {
+      add("Bank", 0, 0, -6.47, 1, 1.3, 1, Math.PI / 2);
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const scale = 0.54 + random() * 0.66;
+          add(
+            "Spruce",
+            s * (6 + i * 1.52),
+            -0.46,
+            -9 - random() * 5,
+            scale,
+            scale,
+            scale,
+            random() * 6,
+          );
+        }
+        add("Bank", s * 5.5, 0, -3, 0.97, 1.33, 1);
+      }
+      for (let i = -5; i <= 5; i++) {
+        const k = (i + 6) % 3;
+        tower(
+          k,
+          i * 29,
+          -20,
+          -140 - random() * 18,
+          1,
+          0.42 + random() * 0.27,
+          1,
+          0.42,
+        );
+        if (i !== 0 && i !== 2)
+          tower(
+            (k + 1) % 3,
+            i * 36 + 6,
+            -30,
+            -203,
+            1.2,
+            0.89 + random() * 0.47,
+            1.1,
+            -0.28,
+          );
+      }
+    }
+    for (const [name, transforms] of matrices) {
+      const source = kit.getObjectByName(name) as T.Mesh;
+      const mat = name.startsWith("Facade")
+        ? faces[Number(name.at(-1))]
+        : name.startsWith("Roof")
+          ? trim
+          : snow;
+      const mesh = new T.InstancedMesh(source.geometry, mat, transforms.length);
+      transforms.forEach((v, i) => mesh.setMatrixAt(i, v));
+      parent.add(mesh);
+    }
+  }
+  build(garage, false);
+  for (let i = 0; i < 4; i++) {
+    const block = new T.Group();
+    build(block, true);
+    blocks.push(block);
+    road.add(block);
+  }
+  const particles = new T.BufferGeometry();
+  const coords = new Float32Array(6400 * 3);
+  for (let i = 0; i < coords.length; i++) coords[i] = random();
+  particles.setAttribute("position", new T.BufferAttribute(coords, 3));
+  const uniforms = {
+    time: { value: 0 },
+    offset: { value: 0 },
+    speed: { value: 0 },
+    height: { value: 0 },
+  };
+  const shader = new T.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+    uniform float time, offset, speed, height;
+    varying float alpha;
+    void main(){
+      float r=fract(position.x*431.);
+      vec3 p=vec3(fract(position.x+time*.015)*36.-18.+sin(time+position.z*44.)*.32,
+        fract(position.y-time*(.072+.09*r))*14.,
+        -1.-fract(position.z-offset/55.)*55.);
+      p.x+=cameraPosition.x;
+      p.z+=cameraPosition.z;
+      vec4 mv=viewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*mv;
+      gl_PointSize=clamp(height*(.016+.04*r)/max(1.,-mv.z),1.2,10.);
+      alpha=(.35+.64*r)*smoothstep(1.,4.,-mv.z)*(1.-smoothstep(20.,55.,-mv.z))*(1.-speed*.003);
+    }`,
+    fragmentShader: `
+    varying float alpha;
+    void main(){
+      float d=distance(gl_PointCoord,vec2(.5));
+      gl_FragColor=vec4(.9,.95,1.,alpha*(1.-smoothstep(.06,.5,d)));
+    }`,
+  });
+  const flakes = new T.Points(particles, shader);
+  flakes.frustumCulled = false;
+  flakes.renderOrder = 10;
+  scene.add(flakes);
+  return (dt: number, distance: number, speed: number) => {
+    blocks.forEach(
+      (group, i) => (group.position.z = ((distance + i * 96) % 384) - 270),
+    );
+    uniforms.time.value += dt;
+    uniforms.height.value = innerHeight * Math.min(devicePixelRatio, 1.65);
+    uniforms.speed.value = speed;
+    uniforms.offset.value = distance % 55;
+  };
+}

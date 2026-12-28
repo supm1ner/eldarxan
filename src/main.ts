@@ -1,0 +1,344 @@
+import "./style.css";
+import * as T from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { world, ground, glow } from "./world";
+import { Race } from "./race";
+import { Engine } from "./audio";
+
+const $ = (id: string) => document.getElementById(id)!;
+const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+const names = [
+  "Эльдархан",
+  "Амирхан",
+  "Темирхан",
+  "Кофехан",
+  "Долгхан",
+  "Криптохан",
+  "Мерсхан",
+  "Эмирхан",
+  "Барсхан",
+  "Бекхан",
+  "Биткоинхан",
+  "Мурадхан",
+  "Хасанхан",
+];
+const colors = [
+  "#335bef",
+  "#7132cd",
+  "#ca3245",
+  "#e68e27",
+  "#1d9873",
+  "#258cae",
+];
+const profile = JSON.parse(localStorage.getItem("eldarhanka-01") || "null") ?? {
+  name: pick(names),
+  shirt: pick(colors),
+  best: 0,
+  mute: false,
+};
+const save = () =>
+  localStorage.setItem("eldarhanka-01", JSON.stringify(profile));
+const engine = new Engine();
+const keys = new Set<string>();
+let state: "menu" | "drive" | "paused" = "menu";
+let race = new Race(),
+  view = 0,
+  dirty = true;
+const renderer = new T.WebGLRenderer({
+  canvas: $("view"),
+  antialias: true,
+  alpha: false,
+});
+const scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(36, 1, 0.04, 380);
+
+const loader = new GLTFLoader();
+const embedded = (window as Window & { models?: Record<string, string> })
+  .models;
+if (embedded) loader.manager.setURLModifier((url) => embedded[url] ?? url);
+const load = async (name: string) =>
+  (await loader.loadAsync("./models/" + name + ".glb")).scene;
+async function init() {
+  const [bmw, plates, driver, sedan, kit] = await Promise.all(
+    ["2025_bmw_330i_xdrive", "plates", "player", "traffic", "winter"].map(load),
+  );
+  const city = world(scene, kit);
+  const car = new T.Group();
+  bmw.scale.setScalar(100);
+  car.add(bmw, plates);
+  const wheels: T.Group[] = [];
+  bmw.updateMatrixWorld(true);
+  const moving: T.Mesh[] = [];
+  bmw.traverse((m) => {
+    if (!(m instanceof T.Mesh)) return;
+    const mat = m.material as T.MeshStandardMaterial;
+    if (/body1|hood1|bodykit1/.test(mat.name)) {
+      mat.roughness = 0.21;
+      mat.metalness = 0.53;
+    }
+    if (mat.name === "red_glass") {
+      mat.emissive.set(0xff0011);
+      mat.emissiveIntensity = 1.5;
+    }
+    if (mat.name === "bmwcar_glass1") {
+      mat.color.set(0x161b2c);
+      mat.opacity = 0.85;
+      mat.roughness = 0.14;
+    }
+    if (/Tyre|Rim|Caliper_012/.test(mat.name)) moving.push(m);
+  });
+  for (const tire of moving.filter(
+    (m) => (m.material as T.Material).name === "MI_Tyre",
+  )) {
+    const pivot = new T.Group();
+    new T.Box3().setFromObject(tire).getCenter(pivot.position);
+    wheels.push(pivot);
+    car.add(pivot);
+  }
+  for (const m of moving) {
+    const center = new T.Box3().setFromObject(m).getCenter(new T.Vector3());
+    wheels.find((w) => w.position.distanceTo(center) < 0.4)?.attach(m);
+  }
+  let shirt!: T.MeshStandardMaterial;
+  driver.traverse((m) => {
+    if (m instanceof T.Mesh && m.material.name.startsWith("Eldarhanka"))
+      shirt = m.material;
+  });
+  const source = shirt.map!;
+  const plaid = document.createElement("canvas");
+  plaid.width = plaid.height = 128;
+  const ctx = plaid.getContext("2d")!;
+  const pattern = new T.CanvasTexture(plaid);
+  pattern.flipY = false;
+  pattern.wrapS = pattern.wrapT = T.RepeatWrapping;
+  pattern.colorSpace = T.SRGBColorSpace;
+  pattern.anisotropy = 4;
+  shirt.map = pattern;
+  let prev = "";
+  function dye(color: string) {
+    if (color === prev) return;
+    prev = color;
+    const angle = [0, 37, 129, 169, 276, 330][colors.indexOf(color)] ?? 0;
+    ctx.filter = "hue-rotate(" + angle + "deg)";
+    ctx.drawImage(source.image, 0, 0, 128, 128);
+    pattern.needsUpdate = true;
+  }
+  const traffic = race.traffic.map(() => {
+    const v = sedan.clone();
+    v.rotation.y = Math.PI;
+    v.traverse((m) => {
+      if (!(m instanceof T.Mesh)) return;
+      if (m.material.name === "Paint") {
+        m.material = m.material.clone();
+        m.material.color.set(
+          pick([0x394252, 0x535363, 0x9ca1b3, 0x262730, 0x8c2833, 0x1d4372]),
+        );
+      }
+      if (m.material.name === "Tail") m.material.emissive.set(0xff1111);
+    });
+    for (const s of [-1, 1])
+      glow(v, s * 0.606, 0.79, 2.3, 1.9, 1, 0xff1423, 0.73).rotation.y =
+        Math.PI;
+    scene.add(v);
+    return v;
+  });
+  const display = new T.Group();
+  scene.add(display, car, driver);
+  const reflection = new T.Group();
+  reflection.scale.y = -1;
+  display.add(reflection);
+  const mirrorCar = car.clone(),
+    mirrorDriver = driver.clone();
+  reflection.add(mirrorCar, mirrorDriver);
+  ground(car, 0, 0, 3.9, 7.8, 0, 0.98);
+  ground(car, 0, 0, 3, 6, 0, 1);
+  ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
+  for (const s of [-1, 1]) {
+    ground(car, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
+    ground(car, 0.72 * s, 5.75, 4.7, 11, 0xc0ddff, 0.53);
+    glow(car, 0.64 * s, 0.81, -2.28, 1.55, 0.65, 0xff0011, 0.48).rotation.y =
+      Math.PI;
+  }
+  function ui() {
+    dirty = true;
+    $("name").textContent = profile.name;
+    $("style").style.color = profile.shirt;
+    dye(profile.shirt);
+    $("record").textContent = profile.best.toLocaleString("ru");
+    document
+      .querySelector("#sound use")!
+      .setAttribute("href", profile.mute ? "#off" : "#audio");
+    save();
+  }
+  $("reroll").onclick = () => {
+    profile.name = pick(names.filter((n) => n !== profile.name));
+    ui();
+  };
+  $("style").onclick = () => {
+    profile.shirt = pick(colors.filter((c) => c !== profile.shirt));
+    ui();
+  };
+  $("sound").onclick = () => {
+    profile.mute = !profile.mute;
+    if (!profile.mute) engine.start();
+    ui();
+  };
+  ui();
+  function resize() {
+    dirty = true;
+    camera.aspect = innerWidth / innerHeight;
+    renderer.setPixelRatio(Math.min(1.65, devicePixelRatio));
+    renderer.setSize(innerWidth, innerHeight, false);
+    city.resize(camera.aspect);
+    if (state === "menu") {
+      const mobile = camera.aspect < 0.94;
+      camera.fov = 36;
+      const z = Math.max(6.3, 10.1 / camera.aspect);
+      camera.position.set(0, 1.37, z);
+      camera.lookAt(0, mobile ? 0.88 : 0.93, 0);
+      car.position.set(-0.65, 0, 0);
+      car.rotation.set(0, Math.PI + 0.78, 0);
+      driver.position.set(2.09, 0, 0.4);
+      driver.rotation.y = -0.32;
+      for (const [a, b] of [
+        [car, mirrorCar],
+        [driver, mirrorDriver],
+      ]) {
+        b.position.copy(a.position);
+        b.rotation.copy(a.rotation);
+      }
+    }
+    camera.updateProjectionMatrix();
+  }
+  function change(next: typeof state) {
+    keys.clear();
+    state = next;
+    document.body.dataset.state = state;
+    display.visible = driver.visible = state === "menu";
+    traffic.forEach((v) => (v.visible = state !== "menu"));
+    if (state === "drive" && !profile.mute) engine.start();
+    if (state === "paused")
+      $("result").textContent =
+        race.points + " очков  ·  " + (race.distance / 1000).toFixed(2) + " км";
+    car.visible = true;
+    resize();
+  }
+  function pause() {
+    if (state !== "menu") change(state === "drive" ? "paused" : "drive");
+  }
+  $("start").onclick = () => {
+    race = new Race();
+    view = 0;
+    change("drive");
+  };
+  $("hold").onclick = pause;
+  $("resume").onclick = () => change("drive");
+  $("back").onclick = () => change("menu");
+  $("cam").onclick = () => {
+    view = (view + 1) % 3;
+  };
+  $("start").removeAttribute("disabled");
+  $("start").textContent = "Начать заезд";
+  window.addEventListener("resize", resize);
+  window.addEventListener("blur", () => {
+    if (state === "drive") pause();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    if (
+      [
+        "Space",
+        "Enter",
+        "ArrowLeft",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowRight",
+      ].includes(e.code)
+    )
+      e.preventDefault();
+    if (e.code === "Escape") pause();
+    if (e.code === "KeyC" && state === "drive") $("cam").click();
+    if (e.code === "KeyM") $("sound").click();
+    if (e.code === "Enter" && state === "menu") $("start").click();
+    if (state === "drive") keys.add(e.code);
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach((btn) => {
+    btn.onpointerdown = (e) => {
+      btn.setPointerCapture(e.pointerId);
+      keys.add(btn.dataset.key!);
+    };
+    btn.onlostpointercapture = () => keys.delete(btn.dataset.key!);
+  });
+  change("menu");
+  let last = performance.now();
+  function frame(now: number) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    const rev = engine.update(
+      race.speed,
+      keys.has("KeyW") || keys.has("ArrowUp"),
+      state === "drive" && !profile.mute,
+    );
+    if (state === "drive") {
+      for (let left = dt; left > 0; left -= 1 / 120)
+        race.step(Math.min(left, 1 / 120), keys);
+      const yaw = -race.steering * Math.min(0.16, race.speed * 0.013);
+      car.rotation.set(0, Math.PI + yaw, yaw * 0.18);
+      car.position.set(race.x, 0, 0);
+      wheels.forEach((w) => (w.rotation.x = race.distance / 0.338));
+      traffic.forEach((v, i) =>
+        v.position.set(race.traffic[i].x, 0, race.traffic[i].z),
+      );
+      const [y, z] = [
+        [2.16, 6.6],
+        [3.5, 9],
+        [1.16, -1.34],
+      ][view];
+      const shake = race.impact * 0.14;
+      car.visible = true;
+      camera.position.set(
+        race.x + Math.sin(now * 0.08) * shake,
+        y + Math.cos(now * 0.11) * shake,
+        z,
+      );
+      camera.lookAt(
+        race.x - yaw * 4,
+        view === 2 ? 1 : 0.6,
+        -(view === 2 ? 19 : 8),
+      );
+      camera.fov = 57 + race.speed * 0.24 + Math.max(0, 1 - camera.aspect) * 30;
+      camera.updateProjectionMatrix();
+      $("points").textContent = race.points.toLocaleString("ru");
+      $("kmh").textContent = String(Math.round(race.speed * 3.6)).padStart(
+        3,
+        "0",
+      );
+      $("combo").textContent = "×" + race.combo;
+      $("event").textContent = race.timer > 0 ? race.message : "";
+      $("rpm").style.width = rev * 100 + "%";
+      if (race.points > profile.best) {
+        profile.best = race.points;
+        ui();
+      }
+    }
+    city.update(
+      state !== "menu",
+      race.distance,
+      state === "paused" ? 0 : dt,
+      state === "drive" ? race.speed : 0,
+    );
+    if (dirty || state !== "paused") {
+      renderer.render(scene, camera);
+      dirty = false;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+init().catch((e) => {
+  console.error(e);
+  $("start").textContent = "Ошибка загрузки · обновить";
+  $("start").removeAttribute("disabled");
+  $("start").onclick = () => location.reload();
+});
