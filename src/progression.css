@@ -72,3 +72,6 @@ body:not([data-state="drive"]) .eg-receipt,.eg-receipt[hidden]{display:none}
 .eg-streak-flare{position:absolute;left:calc(100% + 3px);height:68%;width:17px;top:16%;transform:skew(-20deg);opacity:0;
   background:repeating-linear-gradient(90deg,#ceff42 0 3px,transparent 3px 6px)}
 .eg-streak-flare[hidden]{display:none}
+
+/* Modal controls must stay geometrically stable as a choice is replaced. */
+.eg-dialog button:hover,.eg-dialog button:active{transform:none}
