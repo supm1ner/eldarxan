@@ -12,6 +12,7 @@ import { CAR_CATALOG, createCarFX, trafficFinish } from "./carfx";
 import { roadVehicle } from "./roadcar";
 import { mountProgression } from "./progression";
 import { interactions } from "./interaction";
+import { mountInfotainment } from "./infotainment";
 import { Race } from "./race";
 import { Engine } from "./audio";
 const $ = (id: string) => document.getElementById(id)!;
@@ -592,6 +593,16 @@ async function init() {
     snapshot: () => { renderer.render(scene, camera); return renderer.domElement; },
     dirty: () => { dirty = true; }
   });
+  const infotainment = mountInfotainment({
+    pauseRide: () => {
+      if (state !== "drive" || view !== 2 || keys.has("KeyQ") || progression.isOpen) return false;
+      pausedFrom = "drive";
+      change("paused");
+      return true;
+    },
+    resumeRide: () => { if (state === "paused" && pausedFrom === "drive") change("drive"); },
+    dirty: () => { dirty = true; }
+  });
   function newRun() {
     race.reset(true);
     progression.resetRun();
@@ -626,6 +637,7 @@ async function init() {
   } });
   window.addEventListener("pagehide", save);
   window.addEventListener("keydown", e => {
+    if (infotainment.isOpen) { infotainment.handleKey(e); return; }
     if (e.repeat || progression.isOpen || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
       return;
     if (e.code !== "Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))
@@ -633,6 +645,7 @@ async function init() {
     const focused = e.target instanceof HTMLButtonElement && e.target.offsetParent !== null && ["Space", "Enter"].includes(e.code);
     if (focused && (state === "menu" || state === "paused" || state === "photo"))
       return;
+    if (infotainment.handleKey(e)) return;
     advance(e.timeStamp);
     if (controls.handleKey(e.code)) {
       e.preventDefault();
@@ -775,6 +788,7 @@ async function init() {
     }
     else
       scene.environmentIntensity = 1;
+    infotainment.frame(camera, car, carfx.selected, seatedCockpit);
     renderer.render(scene, camera);
     dirty = false;
     if (!warmQueued) {
