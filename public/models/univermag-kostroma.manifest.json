@@ -1,0 +1,48 @@
+{
+  "asset": "univermag-kostroma-night-batched.glb",
+  "name": "Универмаг «Кострома» / original December 19 model",
+  "source_version": "Existing user-authored v2 architectural reconstruction, native night GLB export on 2026-12-28",
+  "geometry_processing": "Exact rigid node transforms baked into material groups; no decimation, no geometric reconstruction, no texture transcoding. All original PNG payloads and material parameters preserved. Building only; presentation terrain, parking cars and lamps excluded by original exporter.",
+  "original_sha256": "045f847ca86e4cade159cf0feead5a008baf03d64a57c73fd54d97b8e23350a2",
+  "batched_sha256": "26e4c8e5b8582bbe15c1a9a4fbf4a06d41fb4cd0994f9cfd9ddeb070b85ca72f",
+  "bytes": 2182968,
+  "source_primitives": 1302,
+  "batched_primitives": 43,
+  "vertices_preserved": 32260,
+  "triangles_preserved": 16316,
+  "bounds_m": {
+    "min": [
+      -22.655000686645508,
+      -1.1425954327291338e-16,
+      -32.67499923706055
+    ],
+    "max": [
+      22.666000366210938,
+      21.406522750854492,
+      3.1449999809265137
+    ]
+  },
+  "original_pngs_identical": 18,
+  "units": "metres",
+  "axes": {
+    "up": "+Y",
+    "front_facade": "+Z",
+    "origin": "centre of original main body facade at ground elevation"
+  },
+  "placement": "GLTFLoader at unit scale; place on flat site, rotate around Y to face plaza and parking. Main podium footprint extends behind the origin; conservative oriented bounding box is acceptable.",
+  "attribution": {
+    "map_footprint": "© OpenStreetMap contributors",
+    "license": "Open Database License (ODbL) 1.0",
+    "copyright": "https://www.openstreetmap.org/copyright",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "derived_data": "univermag-kostroma-footprint.json",
+    "source_ways": [
+      438543046,
+      438543045,
+      438543044,
+      55346299
+    ]
+  },
+  "accuracy": "Original 38 x 32.4 m main volume based on OSM mapping. Full building including extensions about 45.32 x 35.82 m; height (~21.41 m), façade details from photo reference, side/rear approximate; not a surveyed or interior model.",
+  "texture_provenance": "Original procedural canvas artwork and text; no photographic pixels or third-party 3D asset fetched or included."
+}
