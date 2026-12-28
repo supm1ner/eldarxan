@@ -35,3 +35,14 @@ test("city building parcels cannot stand on playable roads and exact landmark en
    assert.equal(walkableCityExterior(a.door),true);
  }
 });
+
+test("urban junction crossings lie on actual drivable graph corridors, signs outside the road",()=>{
+ const crossings=[...cityChunks().values()].flatMap(c=>c.crossings);
+ assert.ok(crossings.length>35);
+ for(const q of crossings){
+   assert.ok(insideDrivable(q.point));
+   assert.ok(!insideDrivable(q.sign,.05));
+   assert.ok(insideDrivable({x:q.point.x+q.normal.x*(q.half-.9),z:q.point.z+q.normal.z*(q.half-.9)}));
+   assert.ok(insideDrivable({x:q.point.x-q.normal.x*(q.half-.9),z:q.point.z-q.normal.z*(q.half-.9)}));
+ }
+});

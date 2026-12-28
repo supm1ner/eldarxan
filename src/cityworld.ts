@@ -7,7 +7,7 @@ import { roadsInChunk,parkingSurface,citySurfaceMaterial } from "./cityroad.ts";
 import { cityCafe } from "./citycafe.ts";
 import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
-import { loadUrbanAssets,repeatTexture, type UrbanAssets } from "./urbanassets.ts";
+import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urbanassets.ts";
 import { facade } from "./winter.ts";
 import { nightSky } from "./world.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
@@ -22,6 +22,15 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const plinthMat=new T.MeshBasicMaterial({color:0x554d3d});
  const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffe0a9});
  const bridgeMat=new T.MeshBasicMaterial({color:0x63717e});
+ const signCanvas=document.createElement("canvas");signCanvas.width=signCanvas.height=128;
+ const cx=signCanvas.getContext("2d")!;cx.fillStyle="#184a9e";cx.fillRect(0,0,128,128);
+ cx.fillStyle="#eddf7d";cx.fillRect(0,0,128,8);cx.fillRect(0,120,128,8);cx.fillRect(0,0,8,128);cx.fillRect(120,0,8,128);
+ cx.fillStyle="#eee";cx.beginPath();cx.moveTo(64,19);cx.lineTo(110,104);cx.lineTo(18,104);cx.closePath();cx.fill();
+ cx.fillStyle="#21232b";cx.beginPath();cx.arc(65,46,8,0,Math.PI*2);cx.fill();
+ cx.strokeStyle="#21232b";cx.lineWidth=8;cx.lineCap="round";cx.beginPath();cx.moveTo(65,58);cx.lineTo(58,76);cx.lineTo(73,93);cx.moveTo(58,76);cx.lineTo(43,94);cx.moveTo(65,60);cx.lineTo(85,70);cx.stroke();
+ const signMap=new T.CanvasTexture(signCanvas);signMap.colorSpace=T.SRGBColorSpace;
+ const crossSignMat=new T.MeshBasicMaterial({map:signMap,side:T.DoubleSide}),signGeo=new T.PlaneGeometry(.86,.86);
+ const benchTemplate=urbanProp(assets.bench,0,0,0,1.8,.04,.82),utilityTemplate=urbanProp(assets.utility,0,0,0,1.15,.04,.82);
  const dummy=new T.Object3D();
  function batch(g:T.Group,material:T.Material,matrices:T.Matrix4[]){
   if(!matrices.length)return;
@@ -59,6 +68,22 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     for(const side of [-1,1]){
       const k=side*(s.road.width/2-.11),midX=(s.a.x+s.b.x)*.5+s.nx*k,midZ=(s.a.z+s.b.z)*.5+s.nz*k;
       const angle=Math.atan2(s.ux,s.uz);rails.push(transform(midX,.53,midZ,.19,1.02,s.length+.08,angle));
+    }
+  }
+  if(c.crossings.length){
+    const signs=new T.InstancedMesh(signGeo,crossSignMat,c.crossings.length);
+    c.crossings.forEach((q,i)=>{
+      poles.push(transform(q.sign.x,1.21,q.sign.z,.08,2.42,.08));
+      signs.setMatrixAt(i,transform(q.sign.x,2.35,q.sign.z,.98,.98,1,Math.atan2(q.axis.x,q.axis.z)));
+    });
+    signs.computeBoundingSphere();g.add(signs);
+    // One real bench/utility pair per intersection chunk keeps the extra
+    // GLB draw calls bounded while giving quieter sidewalks character.
+    const q=c.crossings.find(q=>q.sidewalk);
+    if(q?.sidewalk){
+      const bench=benchTemplate.clone(true);bench.position.set(q.sidewalk.x,.04,q.sidewalk.z);
+      bench.rotation.y=Math.atan2(q.normal.x,q.normal.z);g.add(bench);
+      const util=utilityTemplate.clone(true);util.position.set(q.sidewalk.x+q.axis.x*3,.04,q.sidewalk.z+q.axis.z*3);util.rotation.y=bench.rotation.y;g.add(util);
     }
   }
   batch(g,poleMat,poles);batch(g,bulbMat,bulbs);batch(g,bridgeMat,rails);

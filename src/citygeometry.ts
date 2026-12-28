@@ -5,7 +5,8 @@ export type RoadSlice={road:CityRoad;a:CityPoint;b:CityPoint;s0:number;length:nu
 export type RiverSlice={a:CityPoint;b:CityPoint;nx:number;nz:number;length:number};
 export type StreetLamp={x:number;z:number;tipX:number;tipZ:number;heading:number;radius:number};
 export type CityBuilding={x:number;z:number;w:number;d:number;h:number;angle:number;style:number;roof:number};
-export type Chunk={key:string;cx:number;cz:number;roads:RoadSlice[];river:RiverSlice[];lamps:StreetLamp[];buildings:CityBuilding[]};
+export type Crossing={point:CityPoint;axis:CityPoint;normal:CityPoint;half:number;sign:CityPoint;sidewalk?:CityPoint};
+export type Chunk={key:string;cx:number;cz:number;roads:RoadSlice[];river:RiverSlice[];lamps:StreetLamp[];buildings:CityBuilding[];crossings:Crossing[]};
 const key=(x:number,z:number)=>Math.floor(x/CITY_CHUNK)+":"+Math.floor(z/CITY_CHUNK);
 const M=()=>new Map<string,Chunk>();
 const dist=(a:CityPoint,b:CityPoint)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -26,7 +27,7 @@ export function cityChunks(){
  const at=(x:number,z:number)=>{
   const k=key(x,z);
   let c=groups.get(k);
-  if(!c){c={key:k,cx:Math.floor(x/CITY_CHUNK),cz:Math.floor(z/CITY_CHUNK),roads:[],river:[],lamps:[],buildings:[]};groups.set(k,c);}
+  if(!c){c={key:k,cx:Math.floor(x/CITY_CHUNK),cz:Math.floor(z/CITY_CHUNK),roads:[],river:[],lamps:[],buildings:[],crossings:[]};groups.set(k,c);}
   return c;
  };
  // Every sampled edge is stored exactly once (the midpoint bucket).
@@ -47,6 +48,26 @@ export function cityChunks(){
     at(x,z).lamps.push({x,z,tipX:x-across.x*arm,tipZ:z-across.z*arm,heading:Math.atan2(across.x,across.z),radius:road.width>22?18:14});
    }
   }
+ }
+ // Real urban crossings belong to graph junction approaches, not the
+ // grade-separated-inspired MKAD. Build them once with the chunk index.
+ const nodeRoads=new Map<string,CityRoad[]>();
+ for(const r of CITY_MAP.roads)for(const k of [r.from,r.to]){
+   const list=nodeRoads.get(k)??[];list.push(r);nodeRoads.set(k,list);
+ }
+ for(const [id,roads] of nodeRoads){
+   if(roads.length<3||roads.some(r=>r.kind==="mkad"||r.kind==="access"))continue;
+   const setback=Math.max(...roads.map(r=>r.width/2))+6;
+   for(const r of roads){
+     const offset=r.from===id?setback:r.length-setback;
+     if(offset<10||r.length-offset<10||r.bridges.some(b=>Math.abs(b.offset-offset)<b.length/2+7))continue;
+     const q=sampleRoad(r.id,offset)!;
+     const f=r.from===id?1:-1,axis={x:f*q.tangent.x,z:f*q.tangent.z},normal={x:-axis.z,z:axis.x},half=r.width/2;
+     const sign={x:q.point.x+normal.x*(half+.8)+axis.x*2.4,z:q.point.z+normal.z*(half+.8)+axis.z*2.4};
+     if(insideDrivable(sign,.05))continue;
+     const sidewalk={x:sign.x+normal.x*.72+axis.x*8,z:sign.z+normal.z*.72+axis.z*8};
+     at(q.point.x,q.point.z).crossings.push({point:q.point,axis,normal,half,sign,...(!insideDrivable(sidewalk,.2)?{sidewalk}: {})});
+   }
  }
  const river=CITY_MAP.river.points;
  for(let i=1;i<river.length;i++){

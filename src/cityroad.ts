@@ -69,6 +69,14 @@ export function roadsInChunk(c:Chunk){
       }
     }
   }
+  for(const q of c.crossings){
+    const P=(along:number,across:number)=>({x:q.point.x+q.axis.x*along+q.normal.x*across,z:q.point.z+q.axis.z*along+q.normal.z*across});
+    // Raised only above the road paint; a full 3.4m zebra across the actual
+    // carriageway. Separate stop line just before the inbound approach.
+    for(let w=-q.half+.65;w<q.half-.8;w+=.88)
+      b.quad(P(-1.7,w),P(1.7,w),P(1.7,w+.49),P(-1.7,w+.49),.045,1);
+    b.quad(P(2.9,.13),P(3.2,.13),P(3.2,q.half-.4),P(2.9,q.half-.4),.038,1);
+  }
   return b;
 }
 export function parkingSurface(p:Landmark){
