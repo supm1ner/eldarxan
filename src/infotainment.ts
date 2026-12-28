@@ -96,7 +96,7 @@ export function mountInfotainment(actions:InfotainmentActions) {
   button.onclick=open;
   closeButton.onclick=close;
   dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
-  dialog.addEventListener("close",()=>{if(active)close();});
+  dialog.addEventListener("close",()=>{if(active&&!dialog.open)close();});
   window.addEventListener("resize",()=>{if(active)placeDialog();});
   return {
     get isOpen(){return active;},

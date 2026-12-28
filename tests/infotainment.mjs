@@ -48,6 +48,8 @@ test("Minifuse stays entirely local until explicit external-link click; modal pa
     assert.equal(prevented,1);assert.equal(resumed,1);assert.equal(body.dataset.infotainment,undefined);
     // A quick reopen before the next rendered frame should work as well.
     assert.ok(audio.handleKey(key("KeyU")));assert.equal(paused,2);
+    // Browsers can dispatch the previous dialog's close event later.
+    dialog.events.close({});assert.ok(audio.isOpen&&dialog.open);
     assert.ok(audio.handleKey(key("Escape")));assert.equal(resumed,2);
     audio.frame(camera,car,"bmw",false);assert.equal(button.hidden,true);
     assert.equal(audio.handleKey(key("KeyU")),false);
