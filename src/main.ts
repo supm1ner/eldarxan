@@ -242,8 +242,8 @@ async function init() {
     return v;
   });
   const npcfx = traffic.map((v, i) => trafficFinish(v, i, software));
-  const lastTrafficZ: number[] = traffic.map(() => NaN);
-  function clearTrafficFX() { lastTrafficZ.fill(NaN); npcfx.forEach(f => f.reset()); }
+  const lastTrafficZ: number[] = traffic.map(() => NaN), lastNpcGeneration:number[]=traffic.map(()=>-1);
+  function clearTrafficFX() { lastTrafficZ.fill(NaN);lastNpcGeneration.fill(-1); npcfx.forEach(f => f.reset()); }
   const display = new T.Group();
   scene.add(display, car, driver);
   const tracks = skids(scene);
@@ -546,29 +546,40 @@ async function init() {
       wheels.forEach(w => { const front = w.position.z > 0; w.rotation.set(race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)], front ? -race.steering : 0, 0, "YXZ"); });
   }
   function syncTrafficPose(dt:number, now:number) {
-      traffic.forEach((v, i) => {
-        const other = race.traffic[i];
-        if(activeMap==="city"||!other){v.visible=false;return;}
-        if (Math.abs(other.z - lastTrafficZ[i]) > 90)
-          npcfx[i].reset();
-        lastTrafficZ[i] = other.z;
-        npcfx[i].update(dt, !race.parking, other.speed);
-        v.visible = !race.parking && other.z > -215 && other.z < 80;
-        if (!v.visible)
-          return;
-        v.rotation.y = Math.PI - (other.heading ?? Math.atan2(other.vx ?? 0, Math.max(5, other.speed)));
-        if (stops[i])
-          stops[i].emissiveIntensity = other.brake ? 3 : .45;
-        const blink = now % 710 < 350;
-        if (signals[i].left) signals[i].left!.emissiveIntensity = blink && other.indicator === -1 ? 3.1 : 0;
-        if (signals[i].right) signals[i].right!.emissiveIntensity = blink && other.indicator === 1 ? 3.1 : 0;
-        v.position.set(other.x, 0, other.z);
+    if(race instanceof CityRace&&activeMap==="city"){
+      const focus=state==="mobility"&&ride?ride.point:state==="foot"?walk.worldPoint:race.worldPoint;
+      traffic.forEach((v,i)=>{
+        const other=race instanceof CityRace?race.cityTraffic[i]:undefined;
+        if(!other?.active){v.visible=false;return;}
+        if(lastNpcGeneration[i]!==other.generation){lastNpcGeneration[i]=other.generation;npcfx[i].reset();}
+        const z=other.z+citySceneDistance;
+        v.visible=Math.abs(z)<260&&Math.abs(other.x-focus.x)<260;
+        npcfx[i].update(dt,true,other.speed);
+        if(!v.visible)return;
+        v.position.set(other.x,0,z);v.rotation.y=Math.PI-other.yaw;
+        if(stops[i])stops[i].emissiveIntensity=other.brake?3:.45;
+        const blink=now%710<350;
+        if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?3.1:0;
+        if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?3.1:0;
       });
+      return;
+    }
+    traffic.forEach((v,i)=>{
+      const other=race.traffic[i];if(!other){v.visible=false;return;}
+      if(Math.abs(other.z-lastTrafficZ[i])>90)npcfx[i].reset();
+      lastTrafficZ[i]=other.z;npcfx[i].update(dt,!race.parking,other.speed);
+      v.visible=!race.parking&&other.z> -215&&other.z<80;if(!v.visible)return;
+      v.rotation.y=Math.PI-(other.heading??Math.atan2(other.vx??0,Math.max(5,other.speed)));
+      if(stops[i])stops[i].emissiveIntensity=other.brake?3:.45;
+      const blink=now%710<350;
+      if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?3.1:0;
+      if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?3.1:0;
+      v.position.set(other.x,0,other.z);
+    });
   }
   function change(next: Mode, at = performance.now()) {
     const prev = state;
-    if (prev === "drive")
-      advance(at);
+    if (prev === "drive"){advance(at);if(activeMap==="city")citySceneDistance=race.distance;}
     if (prev === "mobility") advanceMobility(at);
     if (next === "paused" || next === "photo") {
       freezeTime = at;
@@ -610,7 +621,7 @@ async function init() {
       traffic.forEach(v => v.visible = false);
     }
     else if (state === "drive") {
-      if(activeMap==="city"){citySceneDistance=race.distance;syncCarPose();}
+      if(activeMap==="city"){citySceneDistance=race.distance;syncCarPose();if(race instanceof CityRace)race.setTrafficFocus(null);}
       walk.hide();
       if(rideVisual)rideVisual.root.visible=false;
       if (!profile.mute)
@@ -726,7 +737,7 @@ async function init() {
   });
   function newRun() {
     activeMap=requestedMap;
-    race=activeMap==="city"?new CityRace():new Race();
+    race=activeMap==="city"?new CityRace({traffic:true}):new Race();
     if(activeMap==="highway")race.reset(true);
     citySceneDistance=activeMap==="city"?race.distance:0;
     progression.resetRun();
@@ -877,6 +888,7 @@ async function init() {
       mobilityUI.update(pose,ride.drainEvents());
     }
     if ((state === "foot"||state==="mobility") && !race.parking) {
+      if(race instanceof CityRace)race.setTrafficFocus(state==="mobility"&&ride?ride.point:walk.worldPoint);
       for (let left = dt; left > 1e-8; left -= 1 / 60)
         race.stepParkedTraffic(Math.min(left, 1 / 60));
     }

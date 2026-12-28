@@ -123,7 +123,7 @@ export function interactions(look: Look, a: InteractionActions) {
       say(headlights ? "Фары включены" : "Фары выключены");
     } else if (choice === "exit") {
       panelOpen(false);
-      if (!a.exitCar()) say("Чтобы выйти, полностью останови машину");
+      if (!a.exitCar()) say("Полностью останови машину в безопасном месте, чтобы выйти");
     }
     syncSignals();
     a.dirty();
