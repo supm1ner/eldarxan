@@ -190,20 +190,19 @@ export class Race extends Vehicle {
     }
     return {left,right,normalZ};
   }
-  private stepOnce(dt:number,keys:Set<string>){
+  protected tickRace(dt:number){
     this.simTime+=dt;
     for(const [key,r] of this.recentContacts) if(r.until<=this.simTime)this.recentContacts.delete(key);
     this.timer -= dt;
     this.impact = Math.max(0, this.impact - dt);
     this.remaining -= dt;
     if (this.remaining <= 0) this.combo = 1;
-    const old = this.distance;
-    this.roadAssist = !this.parking;
-    this.drive(dt, keys);
+  }
+  protected scoreDrift(dt:number,forwardSpeed=this.forward){
     if (
       !this.parking &&
       this.impact === 0 &&
-      this.forward > 6 &&
+      forwardSpeed > 6 &&
       this.speed > 7 &&
       Math.abs(this.slip) > 0.19 &&
       Math.abs(this.slip) < 1.0
@@ -234,6 +233,20 @@ export class Race extends Vehicle {
       }
     } else if ((this.driftGap += dt) > 0.24) this.clearDrift();
 
+  }
+  protected collisionHull(x:number,distance:number,yaw:number){
+    return hull(this.shape,x,distance,yaw);
+  }
+  protected collisionZone(nx:number,nz:number){
+    return bodyZone(this.yaw,nx,nz);
+  }
+  private stepOnce(dt:number,keys:Set<string>){
+    this.tickRace(dt);
+    const old = this.distance;
+    this.roadAssist = !this.parking;
+    this.assistHeading = 0;
+    this.drive(dt, keys);
+    this.scoreDrift(dt);
     const points=hull(this.shape,0,0,this.yaw);
     const {left,right,normalZ}=this.roadBounds(points,this.distance);
     if(this.x<left || this.x>right){

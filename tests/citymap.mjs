@@ -129,3 +129,34 @@ test("bridge extents are finite and the north-up minimap roundtrips every landma
   }
   assert.throws(()=>minimapTransform(10,10,20),RangeError);
 });
+
+test("spatial-index projections and boundary clearance agree with independent full segment scan",()=>{
+  let seed=1217;
+  const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32;};
+  for(let k=0;k<40;k++){
+    const r=CITY_MAP.roads[Math.floor(rand()*CITY_MAP.roads.length)],at=sampleRoad(r.id,r.length*rand());
+    // Include cell boundaries, both sides of a carriageway and remote points.
+    const d=(rand()-.5)*95;
+    const p={x:at.point.x-at.tangent.z*d,z:at.point.z+at.tangent.x*d};
+    let nearest=Infinity,maxClear=-Infinity;
+    for(const road of CITY_MAP.roads){
+      let local=Infinity;
+      for(let i=1;i<road.points.length;i++){
+        const a=road.points[i-1],b=road.points[i],dx=b.x-a.x,dz=b.z-a.z;
+        const t=Math.min(1,Math.max(0,((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz)));
+        local=Math.min(local,Math.hypot(p.x-a.x-t*dx,p.z-a.z-t*dz));
+      }
+      nearest=Math.min(nearest,local);
+      maxClear=Math.max(maxClear,road.width/2-local);
+    }
+    for(const poi of CITY_MAP.landmarks){
+      const dx=p.x-poi.parking.center.x,dz=p.z-poi.parking.center.z;
+      const a=Math.abs(dx*poi.parking.direction.x+dz*poi.parking.direction.z)-poi.parking.halfLength;
+      const b=Math.abs(-dx*poi.parking.direction.z+dz*poi.parking.direction.x)-poi.parking.halfWidth;
+      maxClear=Math.max(maxClear,a<=0&&b<=0?Math.min(-a,-b):-Math.hypot(Math.max(a,0),Math.max(b,0)));
+    }
+    near(projectRoad(p).distance,nearest,1e-6);
+    near(drivableClearance(p),maxClear,1e-6);
+    assert.equal(insideDrivable(p,.2),maxClear>=.2);
+  }
+});

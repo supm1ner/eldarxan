@@ -45,6 +45,7 @@ export class Vehicle {
   tuning = { power: 1, grip: 1, brakes: 1, steer: 1, response: 1, drift: 1 };
   /** High-speed steering assistance is only enabled by Race on the highway. */
   roadAssist = false;
+  assistHeading = 0;
   setTuning(t: VehicleTuning = {}) {
     this.tuning = {
       power: ratio(t.power, 0.65, 1.75),
@@ -119,7 +120,8 @@ export class Vehicle {
     const maxAngle=(.565/(1+.0078*u*u)+.009+this.slide*.090*this.tuning.drift)*this.tuning.steer;
     // On the straight procedural highway the assist guides velocity toward a
     // manageable lateral pace; parking/free manoeuvres keep full body physics.
-    const heading=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
+    const angle=this.yaw-this.assistHeading;
+    const heading=Math.atan2(Math.sin(angle),Math.cos(angle));
     const roadWeight=this.roadAssist
       ? clamp((u-6)/9,0,1)*clamp((1.9-Math.abs(heading))/.78,0,1)
       : 0;
@@ -221,8 +223,9 @@ export class Vehicle {
       fy+=mass*driftSupport;
       // Mild dynamic stability reduces lane overshoot on a caught slide. It
       // acts in road coordinates, but never moves or snaps to a chosen lane.
-      const pathCorrection=clamp((pathSpeed-this.vx)*2.5,-8,8)*roadWeight*(.38+.62*Math.max(this.slide,opposing?1:0));
-      const pathFx=mass*pathCorrection*Math.sin(this.yaw),pathFy=mass*pathCorrection*Math.cos(this.yaw);
+      const across=u*Math.sin(heading)+v*Math.cos(heading);
+      const pathCorrection=clamp((pathSpeed-across)*2.5,-8,8)*roadWeight*(.38+.62*Math.max(this.slide,opposing?1:0));
+      const pathFx=mass*pathCorrection*Math.sin(heading),pathFy=mass*pathCorrection*Math.cos(heading);
       body.applyForceToCenter(Vec2(pathFx,pathFy));
       fx+=pathFx;fy+=pathFy;
     }

@@ -255,7 +255,19 @@ function projectSegment(p:CityPoint,r:CityRoad):RoadProjection {
 /** Nearest centre line, with deterministic tie-breaking at intersections. */
 export function projectRoad(p:CityPoint):RoadProjection|null {
   if(!finite(p))return null;
-  let nearest:RoadProjection|undefined;
+  let local:RoadProjection|undefined;
+  for(const s of localSlices(p)){
+    const t=sliceT(p,s),x=s.a.x+t*s.dx,z=s.a.z+t*s.dz,distance=Math.hypot(p.x-x,p.z-z);
+    if(!local||distance<local.distance){
+      const length=Math.sqrt(s.squared),tx=s.dx/length,tz=s.dz/length;
+      local={point:point(x,z),tangent:point(tx,tz),roadId:s.roadId,
+        offset:s.start+t*length,distance,lateral:-(p.x-x)*tz+(p.z-z)*tx,halfWidth:s.halfWidth};
+    }
+  }
+  // Every centre line within the padding distance is indexed in this cell.
+  // Off-map callers still get a correct globally nearest result.
+  if(local&&local.distance<=indexPadding)return local;
+  let nearest:RoadProjection|undefined=local;
   for(const r of CITY_MAP.roads){
     if(nearest&&boxDistance(p,r.limits)>nearest.distance)continue;
     const candidate=projectSegment(p,r);
@@ -279,6 +291,14 @@ function parkingClearance(p:CityPoint,parking:Landmark["parking"]) {
 export function drivableClearance(p:CityPoint):number {
   if(!finite(p))return -Infinity;
   let clearance=-Infinity;
+  for(const s of localSlices(p)){
+    const t=sliceT(p,s),dx=p.x-s.a.x-t*s.dx,dz=p.z-s.a.z-t*s.dz;
+    clearance=Math.max(clearance,s.halfWidth-Math.hypot(dx,dz));
+  }
+  for(const poi of CITY_MAP.landmarks)clearance=Math.max(clearance,parkingClearance(p,poi.parking));
+  // The same expanded capsules guarantee exact near-boundary clearance,
+  // with a full fallback only for distant/off-map minimap interactions.
+  if(clearance>=-indexPadding)return clearance;
   for(const r of CITY_MAP.roads) {
     if(r.width/2-boxDistance(p,r.limits)<clearance)continue;
     clearance=Math.max(clearance,r.width/2-projectSegment(p,r).distance);
@@ -288,21 +308,24 @@ export function drivableClearance(p:CityPoint):number {
 }
 // Segment-level spatial index: footprint checks run at physics frequency;
 // don't rescan the entire map for each of the car's vertices.
-type RoadSlice={a:CityPoint;dx:number;dz:number;squared:number;halfWidth:number};
-const cellSize=128,cells=new Map<string,RoadSlice[]>();
+type RoadSlice={a:CityPoint;dx:number;dz:number;squared:number;halfWidth:number;roadId:string;start:number};
+const cellSize=128,indexPadding=24,cells=new Map<string,RoadSlice[]>();
 const cellKey=(x:number,z:number)=>x+":"+z;
 for(const r of CITY_MAP.roads)for(let i=1;i<r.points.length;i++){
   const a=r.points[i-1],b=r.points[i],dx=b.x-a.x,dz=b.z-a.z,halfWidth=r.width/2;
-  const segment:RoadSlice={a,dx,dz,squared:dx*dx+dz*dz,halfWidth};
-  for(let x=Math.floor((Math.min(a.x,b.x)-halfWidth)/cellSize);x<=Math.floor((Math.max(a.x,b.x)+halfWidth)/cellSize);x++){
-    for(let z=Math.floor((Math.min(a.z,b.z)-halfWidth)/cellSize);z<=Math.floor((Math.max(a.z,b.z)+halfWidth)/cellSize);z++){
+  const segment:RoadSlice={a,dx,dz,squared:dx*dx+dz*dz,halfWidth,roadId:r.id,start:r.cumulative[i-1]};
+  const extent=halfWidth+indexPadding;
+  for(let x=Math.floor((Math.min(a.x,b.x)-extent)/cellSize);x<=Math.floor((Math.max(a.x,b.x)+extent)/cellSize);x++){
+    for(let z=Math.floor((Math.min(a.z,b.z)-extent)/cellSize);z<=Math.floor((Math.max(a.z,b.z)+extent)/cellSize);z++){
       const key=cellKey(x,z),group=cells.get(key)??[];group.push(segment);cells.set(key,group);
     }
   }
 }
+const localSlices=(p:CityPoint)=>cells.get(cellKey(Math.floor(p.x/cellSize),Math.floor(p.z/cellSize)))??[];
+const sliceT=(p:CityPoint,s:RoadSlice)=>clamp(((p.x-s.a.x)*s.dx+(p.z-s.a.z)*s.dz)/s.squared,0,1);
 export function insideDrivable(p:CityPoint,margin=0):boolean {
   if(!finite(p)||!Number.isFinite(margin)||margin<0)return false;
-  for(const s of cells.get(cellKey(Math.floor(p.x/cellSize),Math.floor(p.z/cellSize)))??[]){
+  for(const s of localSlices(p)){
     const radius=s.halfWidth-margin;if(radius<0)continue;
     const dx=p.x-s.a.x,dz=p.z-s.a.z,t=clamp((dx*s.dx+dz*s.dz)/s.squared,0,1);
     if((dx-t*s.dx)**2+(dz-t*s.dz)**2<=radius*radius)return true;
