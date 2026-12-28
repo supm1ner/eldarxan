@@ -33,6 +33,11 @@ try {
   await page.waitForFunction(
     () => Number(document.querySelector("#kmh").textContent) > 0,
   );
+  await page.keyboard.up("w");
+  await page.keyboard.press("r");
+  await page.waitForFunction(
+    () => Number(document.querySelector("#kmh").textContent) === 0,
+  );
   await page.keyboard.press("Escape");
   assert.equal(await page.getAttribute("body", "data-state"), "paused");
   console.log("Offline profile, start, throttle and pause OK");

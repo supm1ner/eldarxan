@@ -23,3 +23,16 @@ test("braking, barriers and traffic recycling", () => {
   for (let i = 0; i < 800; i++) r.step(1 / 120, new Set(["KeyS"]));
   assert.equal(r.speed, 0);
 });
+test("tap, lane change and steering release at motorway speed", () => {
+  function drive(ticks) {
+    const r = new Race();
+    r.traffic = [];
+    r.speed = 35;
+    for (let i = 0; i < ticks + 40; i++)
+      r.step(1 / 120, new Set(i < ticks ? ["KeyA"] : []));
+    assert.ok(Math.abs(r.lateral) < 0.01);
+    return 2 - r.x;
+  }
+  assert.ok(drive(12) > 0.1 && drive(12) < 0.5);
+  assert.ok(Math.abs(drive(98) - 4) < 0.35);
+});

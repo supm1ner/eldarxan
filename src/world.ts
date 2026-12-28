@@ -1,3 +1,4 @@
+import { asphaltMaterial } from "./asphalt";
 import { winter } from "./winter";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -196,12 +197,12 @@ function paving(road: boolean) {
       const lane = (x + Math.sin(y * 0.012) * 1.5) % 256;
       const rut = Math.abs(Math.abs(lane - 128) - 53);
       const noise =
-        Math.sin(x * 0.15 + Math.sin(y * 0.05)) * 0.12 +
-        Math.sin(y * 0.021 + x * 0.034) * 0.11 +
-        Math.random() * 0.38;
+        Math.sin(x * 0.15 + Math.sin(y * 0.05)) * 0.016 +
+        Math.sin(y * 0.021 + x * 0.034) * 0.025 +
+        Math.random() * 0.27;
       const depth = road
         ? 0.09 +
-          0.18 * Math.min(1, rut / 27) +
+          0.075 * Math.min(1, rut / 27) +
           0.68 * Math.max(0, 1 - edge / 60)
         : 0.09 + 0.68 * Math.max(0, 1 - edge / 228);
       const a = Math.max(0, Math.min(0.95, depth + noise - 0.23));
@@ -245,10 +246,8 @@ export function world(scene: T.Scene, kit: T.Group) {
   garage.add(lot);
   const asphalt = paving(true);
   asphalt.repeat.y = 20;
-  const freeway = new T.Mesh(
-    new T.PlaneGeometry(16, 320),
-    new T.MeshBasicMaterial({ map: asphalt }),
-  );
+  const wet = asphaltMaterial(asphalt);
+  const freeway = new T.Mesh(new T.PlaneGeometry(16, 320), wet.material);
   freeway.rotation.x = -Math.PI / 2;
   freeway.position.z = -140;
   road.add(freeway);
@@ -293,23 +292,57 @@ export function world(scene: T.Scene, kit: T.Group) {
   const poles = new T.Group();
   road.add(poles);
   for (const s of [-1, 1]) {
-    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x33394d);
-    box(s * 8.2, 1.07, -140, 0.45, 0.065, 320, 0xc7d8f6);
-    box(s * 15, 0, -140, 14, 0.01, 320, 0x7286a1);
+    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x202c40);
+    box(s * 8.2, 1.07, -140, 0.45, 0.065, 320, 0x8397b3);
+    box(s * 15, 0, -140, 14, 0.01, 320, 0x465577);
     for (let i = -1; i < 12; i++) {
       const z = -i * 24;
       box(s * 8.36, 4.5, z, 0.15, 9, 0.15, 0x171a2c);
       box(s * 7, 9, z, 2.86, 0.13, 0.2, 0x444662);
       box(s * 6, 8.9, z, 1.1, 0.08, 0.23, 0xffeecc);
-      glow(poles, s * 6, 8.85, z + 0.08, 7, 5, 0xffca8a, 1);
-      ground(poles, s * 6, z, 7, 20, 0xffb066, 0.28);
+      glow(poles, s * 6, 8.85, z + 0.08, 7, 5, 0xffad59, 0.93);
+      ground(poles, s * 6, z, 5, 16, 0xffa346, 0.14);
       for (let j = 0; j < 4; j++)
         box(s * 7.97, 0.65, z - j * 6, 0.06, 0.15, 0.25, 0xff7c43);
     }
   }
   finish(poles);
-  const fog = new T.FogExp2(0x526387, 0.0095);
-  const haze = new T.FogExp2(0x536488, 0.0032);
+  const signs = new T.Group();
+  road.add(signs);
+  const c = canvas(2048, 320);
+  c.fillStyle = "#063356";
+  c.fillRect(0, 0, 2048, 320);
+  c.strokeStyle = "#c6e8fa";
+  c.lineWidth = 7;
+  c.strokeRect(9, 9, 2030, 302);
+  c.fillStyle = "#f1fbff";
+  c.textAlign = "center";
+  c.font = "bold 80px sans-serif";
+  c.fillText("МКАД", 490, 109);
+  c.fillText("МОСКВА-СИТИ", 1536, 109);
+  c.fillRect(1021, 8, 6, 304);
+  c.font = "bold 36px sans-serif";
+  c.fillText("RING ROAD", 490, 162);
+  c.fillText("MOSCOW CITY", 1536, 162);
+  c.font = "bold 109px sans-serif";
+  for (let i = 0; i < 4; i++) c.fillText("↓", 256 + i * 512, 275);
+  const panels = new T.MeshBasicMaterial({ map: texture(c) });
+  for (const z of [-35, -227]) {
+    const panel = new T.Mesh(new T.PlaneGeometry(14, 2.18), panels);
+    panel.position.set(0, 6.8, z);
+    signs.add(panel);
+    for (const side of [-1, 1])
+      box(side * 8.5, 4, z - 0.28, 0.26, 8, 0.35, 0x263346);
+    for (const h of [6.15, 7.53]) box(0, h, z - 0.22, 17, 0.21, 0.23, 0x435369);
+    box(0, 7.91, z, 14.2, 0.09, 0.38, 0xc0d0e7);
+    for (const sx of [-5.4, -1.8, 1.8, 5.4]) {
+      box(sx, 7.85, z + 0.24, 0.86, 0.06, 0.25, 0xf5faff);
+      glow(signs, sx, 7.85, z + 0.4, 2.4, 0.84, 0x87caff, 0.9);
+    }
+  }
+  finish(signs);
+  const fog = new T.FogExp2(0x283958, 0.0105);
+  const haze = new T.FogExp2(0x405073, 0.0038);
   const snowfall = winter(scene, garage, road, kit);
   return {
     resize(aspect: number) {
@@ -318,7 +351,29 @@ export function world(scene: T.Scene, kit: T.Group) {
       sky.repeat.set(w, h);
       sky.offset.set((1 - w) / 2, 0.19 - 0.5 * h);
     },
-    update(driving: boolean, distance: number, dt: number, speed: number) {
+    update(
+      driving: boolean,
+      distance: number,
+      dt: number,
+      speed: number,
+      x: number,
+      lateral: number,
+      braking: boolean,
+    ) {
+      wet.conditions.set(distance % 24, x, lateral, Number(braking));
+      const pool = 0.5 + 0.5 * Math.cos((distance * Math.PI) / 12);
+      light.intensity = driving ? 0.42 + pool * 1.6 : 1.75;
+      light.position.set(
+        driving ? 6 - x : 4,
+        7,
+        driving ? 8 * Math.sin((distance * Math.PI) / 12) : 3,
+      );
+      rim.intensity = driving ? 1.42 : 2.55;
+      scene.environmentIntensity = driving ? 0.58 + 0.23 * pool : 1.05;
+      scene.environmentRotation.y = driving
+        ? 0.23 * Math.sin(distance * 0.13) + x * 0.065
+        : 0;
+      signs.position.z = distance % 192;
       snowfall(dt, distance, speed);
       garage.visible = !driving;
       road.visible = driving;

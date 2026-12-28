@@ -66,6 +66,7 @@ async function init() {
   const car = new T.Group();
   bmw.scale.setScalar(100);
   car.add(bmw, plates);
+  const tails = new Set<T.MeshStandardMaterial>();
   const wheels: T.Group[] = [];
   bmw.updateMatrixWorld(true);
   const moving: T.Mesh[] = [];
@@ -78,7 +79,8 @@ async function init() {
     }
     if (mat.name === "red_glass") {
       mat.emissive.set(0xff0011);
-      mat.emissiveIntensity = 1.5;
+      tails.add(mat);
+      mat.emissiveIntensity = 1.15;
     }
     if (mat.name === "bmwcar_glass1") {
       mat.color.set(0x161b2c);
@@ -139,6 +141,9 @@ async function init() {
     for (const s of [-1, 1])
       glow(v, s * 0.606, 0.79, 2.3, 1.9, 1, 0xff1423, 0.73).rotation.y =
         Math.PI;
+    ground(v, 0, 0, 3.8, 7.3, 0, 0.98);
+    for (const side of [-1, 1])
+      ground(v, side * 0.6, 3, 0.94, 4, 0xff1216, 0.68);
     scene.add(v);
     return v;
   });
@@ -184,10 +189,15 @@ async function init() {
     ui();
   };
   ui();
+  let cameraX = 2,
+    renderScale = 1,
+    slowFrames = 0;
   function resize() {
     dirty = true;
     camera.aspect = innerWidth / innerHeight;
-    renderer.setPixelRatio(Math.min(1.65, devicePixelRatio));
+    renderer.setPixelRatio(
+      Math.min(1.5, devicePixelRatio, 1800 / innerWidth) * renderScale,
+    );
     renderer.setSize(innerWidth, innerHeight, false);
     city.resize(camera.aspect);
     if (state === "menu") {
@@ -210,9 +220,24 @@ async function init() {
     }
     camera.updateProjectionMatrix();
   }
+  // Integrate up to each event before changing the controls. Both edges of
+  // a tap may arrive between the same two animation frames.
+  let simulatedAt = performance.now();
+  function advance(time: number) {
+    if (state !== "drive" || time <= simulatedAt) return;
+    for (
+      let left = Math.min(0.14, (time - simulatedAt) / 1000);
+      left > 1e-8;
+      left -= 1 / 120
+    )
+      race.step(Math.min(left, 1 / 120), keys);
+    simulatedAt = time;
+  }
   function change(next: typeof state) {
+    simulatedAt = performance.now();
     keys.clear();
     state = next;
+    if (next !== "drive") engine.update(0, false, false);
     document.body.dataset.state = state;
     display.visible = driver.visible = state === "menu";
     traffic.forEach((v) => (v.visible = state !== "menu"));
@@ -228,6 +253,7 @@ async function init() {
   }
   $("start").onclick = () => {
     race = new Race();
+    cameraX = race.x;
     view = 0;
     change("drive");
   };
@@ -245,6 +271,12 @@ async function init() {
   });
   window.addEventListener("keydown", (e) => {
     if (e.repeat) return;
+    advance(e.timeStamp);
+    if (e.code === "KeyR" && state === "drive") {
+      race = new Race();
+      cameraX = race.x;
+      return;
+    }
     if (
       [
         "Space",
@@ -262,13 +294,20 @@ async function init() {
     if (e.code === "Enter" && state === "menu") $("start").click();
     if (state === "drive") keys.add(e.code);
   });
-  window.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("keyup", (e) => {
+    advance(e.timeStamp);
+    keys.delete(e.code);
+  });
   document.querySelectorAll<HTMLButtonElement>("[data-key]").forEach((btn) => {
     btn.onpointerdown = (e) => {
+      advance(e.timeStamp);
       btn.setPointerCapture(e.pointerId);
       keys.add(btn.dataset.key!);
     };
-    btn.onlostpointercapture = () => keys.delete(btn.dataset.key!);
+    btn.onlostpointercapture = (e) => {
+      advance(e.timeStamp);
+      keys.delete(btn.dataset.key!);
+    };
   });
   change("menu");
   let last = performance.now();
@@ -281,33 +320,48 @@ async function init() {
       state === "drive" && !profile.mute,
     );
     if (state === "drive") {
-      for (let left = dt; left > 0; left -= 1 / 120)
-        race.step(Math.min(left, 1 / 120), keys);
-      const yaw = -race.steering * Math.min(0.16, race.speed * 0.013);
-      car.rotation.set(0, Math.PI + yaw, yaw * 0.18);
+      advance(now);
+      const yaw = -Math.atan2(race.lateral, Math.max(18, race.speed));
+      cameraX += (race.x - cameraX) * (1 - Math.exp(-dt * 8));
+      tails.forEach(
+        (mat) => (mat.emissiveIntensity = race.braking ? 3.4 : 1.15),
+      );
+      if (dt > 0.036) slowFrames++;
+      else slowFrames = Math.max(0, slowFrames - 1);
+      if (slowFrames > 24 && renderScale > 0.68) {
+        renderScale *= 0.82;
+        slowFrames = 0;
+        resize();
+      }
+      car.rotation.set(0, Math.PI + yaw, race.roll);
       car.position.set(race.x, 0, 0);
       wheels.forEach((w) => (w.rotation.x = race.distance / 0.338));
-      traffic.forEach((v, i) =>
-        v.position.set(race.traffic[i].x, 0, race.traffic[i].z),
-      );
+      traffic.forEach((v, i) => {
+        const other = race.traffic[i];
+        v.visible = other.z > -195 && other.z < 12;
+        v.position.set(other.x, 0, other.z);
+      });
       const [y, z] = [
-        [2.16, 6.6],
-        [3.5, 9],
+        [1.88, 6.95 + race.speed * 0.009],
+        [3.18, 8.9],
         [1.16, -1.34],
       ][view];
-      const shake = race.impact * 0.14;
+      const shake = race.impact * 0.09;
       car.visible = true;
       camera.position.set(
-        race.x + Math.sin(now * 0.08) * shake,
+        (view === 2 ? race.x : cameraX) + Math.sin(now * 0.08) * shake,
         y + Math.cos(now * 0.11) * shake,
         z,
       );
       camera.lookAt(
-        race.x - yaw * 4,
-        view === 2 ? 1 : 0.6,
+        race.x - yaw * (view === 2 ? 10 : 2),
+        view === 2 ? 1 : view === 1 ? 0.62 : 0.72,
         -(view === 2 ? 19 : 8),
       );
-      camera.fov = 57 + race.speed * 0.24 + Math.max(0, 1 - camera.aspect) * 30;
+      camera.fov =
+        (view === 2 ? 64 : 49) +
+        race.speed * 0.18 +
+        Math.max(0, 1 - camera.aspect) * 30;
       camera.updateProjectionMatrix();
       $("points").textContent = race.points.toLocaleString("ru");
       $("kmh").textContent = String(Math.round(race.speed * 3.6)).padStart(
@@ -327,6 +381,9 @@ async function init() {
       race.distance,
       state === "paused" ? 0 : dt,
       state === "drive" ? race.speed : 0,
+      race.x,
+      race.lateral,
+      race.braking,
     );
     if (dirty || state !== "paused") {
       renderer.render(scene, camera);

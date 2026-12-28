@@ -57,11 +57,11 @@ export function winter(
 ) {
   const faces = [0, 1, 2].map(facade);
   const snow = new T.MeshBasicMaterial({
-    color: 0x879bc4,
+    color: 0x566e90,
     vertexColors: true,
     side: T.DoubleSide,
   });
-  const trim = new T.MeshBasicMaterial({ color: 0xa9b8da, vertexColors: true });
+  const trim = new T.MeshBasicMaterial({ color: 0x798ca6, vertexColors: true });
   const blocks: T.Group[] = [];
   function build(parent: T.Group, driving: boolean) {
     const matrices = new Map<string, T.Matrix4[]>();
@@ -222,7 +222,7 @@ export function winter(
       vec3 p=vec3(fract(position.x+time*.015)*36.-18.+sin(time+position.z*44.)*.32,
         fract(position.y-time*(.072+.09*r))*14.,
         -1.-fract(position.z-offset/55.)*55.);
-      p.x+=cameraPosition.x;
+
       p.z+=cameraPosition.z;
       vec4 mv=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
