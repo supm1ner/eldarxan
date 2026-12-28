@@ -1,0 +1,131 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CITY_MAP, cityNode, cityRoad, landmark, sampleRoad, projectRoad,
+  drivableClearance, insideDrivable, footprintInside, navigate, navigateToLandmark, minimapTransform } from "../src/citymap.ts";
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,"difference "+Math.abs(a-b));
+
+test("finite city has one connected component, four closed smooth rings and shared endpoints",()=>{
+  assert.ok(CITY_MAP.bounds.maxX-CITY_MAP.bounds.minX>6000);
+  assert.ok(CITY_MAP.bounds.maxZ-CITY_MAP.bounds.minZ>5000);
+  const adjacency=new Map(CITY_MAP.nodes.map(n=>[n.id,[]]));
+  assert.equal(adjacency.size,CITY_MAP.nodes.length);
+  assert.equal(new Set(CITY_MAP.roads.map(r=>r.id)).size,CITY_MAP.roads.length);
+  for(const r of CITY_MAP.roads){
+    adjacency.get(r.from).push(r.to);adjacency.get(r.to).push(r.from);
+    assert.ok(r.width>0 && r.lanes>=2 && r.length>0);
+    assert.deepEqual(r.points[0],cityNode(r.from).point);
+    assert.deepEqual(r.points.at(-1),cityNode(r.to).point);
+    near(r.cumulative[0],0);near(r.cumulative.at(-1),r.length);
+    for(let i=1;i<r.points.length;i++){
+      const d=distance(r.points[i-1],r.points[i]);
+      assert.ok(d>0&&d<15);
+      near(r.cumulative[i]-r.cumulative[i-1],d);
+    }
+  }
+  const queue=[CITY_MAP.nodes[0].id],seen=new Set(queue);
+  for(let n=0;n<queue.length;n++)for(const id of adjacency.get(queue[n]))if(!seen.has(id)){seen.add(id);queue.push(id);}
+  assert.equal(seen.size,CITY_MAP.nodes.length);
+  for(const ring of ["mkad","ttk","garden","boulevard"])for(let i=0;i<16;i++){
+    const a=sampleRoad(ring+":"+i,1e10),b=sampleRoad(ring+":"+((i+1)%16),0);
+    assert.deepEqual(a.point,b.point);
+    const angle=Math.acos(Math.max(-1,Math.min(1,a.tangent.x*b.tangent.x+a.tangent.z*b.tangent.z)));
+    assert.ok(angle<.1,"tangent seam "+ring+" "+i);
+  }
+});
+
+test("street centre lines intersect only at declared junction nodes",()=>{
+  const overlaps=(a,b)=>!(a.minX>b.maxX||a.maxX<b.minX||a.minZ>b.maxZ||a.maxZ<b.minZ);
+  function intersect(a,b,c,d){
+    const x=b.x-a.x,z=b.z-a.z,u=d.x-c.x,v=d.z-c.z,den=x*v-z*u;
+    if(Math.abs(den)<1e-9)return null;
+    const k=c.x-a.x,l=c.z-a.z,t=(k*v-l*u)/den,s=(k*z-l*x)/den;
+    return t>=-1e-7&&t<=1+1e-7&&s>=-1e-7&&s<=1+1e-7?{x:a.x+t*x,z:a.z+t*z}:null;
+  }
+  for(let i=0;i<CITY_MAP.roads.length;i++)for(let j=i+1;j<CITY_MAP.roads.length;j++){
+    const a=CITY_MAP.roads[i],b=CITY_MAP.roads[j];
+    if(!overlaps(a.limits,b.limits))continue;
+    const common=[a.from,a.to].filter(id=>id===b.from||id===b.to).map(id=>cityNode(id).point);
+    for(let n=1;n<a.points.length;n++)for(let m=1;m<b.points.length;m++){
+      const p=intersect(a.points[n-1],a.points[n],b.points[m-1],b.points[m]);
+      if(p)assert.ok(common.some(c=>distance(c,p)<.02),a.id+" illegally crosses "+b.id);
+    }
+  }
+});
+
+test("projection, lane-width corridor and whole vehicle footprint agree",()=>{
+  const r=cityRoad("mkad:2"),s=sampleRoad(r.id,r.length*.45);
+  const offset=m=>({x:s.point.x-s.tangent.z*m,z:s.point.z+s.tangent.x*m});
+  for(const d of [-8,0,5,18,25]){
+    const p=projectRoad(offset(d));
+    assert.equal(p.roadId,r.id);near(p.distance,Math.abs(d));near(p.offset,s.offset);
+    near(p.lateral,d);
+  }
+  near(drivableClearance(s.point),r.width/2);
+  assert.ok(insideDrivable(offset(18)));assert.ok(!insideDrivable(offset(20)));
+  assert.ok(!insideDrivable(offset(18),2));
+  const corners=p=>[[.9,2.3],[-.9,2.3],[-.9,-2.3],[.9,-2.3]].map(([w,l])=>({
+    x:p.x-s.tangent.z*w+s.tangent.x*l,z:p.z+s.tangent.x*w+s.tangent.z*l,
+  }));
+  assert.ok(footprintInside(corners(s.point),.15));
+  assert.ok(!footprintInside(corners(offset(18.6)),.15));
+  assert.equal(projectRoad({x:Infinity,z:0}),null);
+  assert.equal(sampleRoad("missing",0),null);
+});
+
+test("all cafés and department store have drivable parking and connected entrance routes",()=>{
+  assert.equal(CITY_MAP.landmarks.filter(p=>p.kind==="coffee").length,3);
+  assert.equal(CITY_MAP.landmarks.filter(p=>p.kind==="department-store").length,1);
+  for(const a of CITY_MAP.landmarks) {
+    assert.deepEqual(cityNode(a.accessNode).point,a.parking.center);
+    assert.ok(insideDrivable(a.parking.center,3));
+    assert.ok(!insideDrivable(a.building.center));assert.ok(!insideDrivable(a.building.door));
+    assert.equal(landmark(a.id),a);
+    for(const b of CITY_MAP.landmarks) {
+      const path=navigateToLandmark(a.parking.center,b.id);
+      assert.ok(path);
+      near(distance(path.points[0],a.parking.center),0);
+      near(distance(path.points.at(-1),b.parking.center),0);
+      let length=0;
+      for(let i=1;i<path.points.length;i++){
+        const d=distance(path.points[i-1],path.points[i]);
+        assert.ok(d<=15,"route must sample curves rather than teleport");
+        length+=d;assert.ok(insideDrivable(path.points[i]));
+      }
+      near(length,path.distance,1e-4);
+      near(path.legs.reduce((n,l)=>n+l.distance,0),path.distance);
+      near(path.distance,navigate(b.parking.center,a.parking.center).distance);
+    }
+  }
+});
+
+test("routing finds the shortest partial edge and rejects faraway snap requests",()=>{
+  const r=cityRoad("mkad:2"),s=sampleRoad(r.id,r.length*.21),t=sampleRoad(r.id,r.length*.72);
+  const path=navigate(s.point,t.point);
+  near(path.distance,t.offset-s.offset);
+  assert.equal(path.legs.length,1);assert.equal(path.legs[0].roadId,r.id);
+  const reverse=navigate(t.point,s.point);near(reverse.distance,path.distance);
+  assert.equal(navigate({x:10000,z:9000},s.point),null);
+  assert.equal(navigateToLandmark(s.point,"unknown"),null);
+  const centre=cityNode("city-centre").point, route=navigate(cityNode("mkad-0").point,centre);
+  assert.ok(route && route.distance>2500 && route.distance<4500);
+});
+
+test("bridge extents are finite and the north-up minimap roundtrips every landmark",()=>{
+  const bridges=CITY_MAP.roads.flatMap(r=>r.bridges.map(b=>[r,b]));
+  assert.ok(bridges.length>=8);
+  for(const [r,b] of bridges){
+    assert.ok(b.offset-b.length/2>=0 && b.offset+b.length/2<=r.length);
+    assert.ok(b.length>=CITY_MAP.river.width && b.length<=380);
+  }
+  for(const [w,h] of [[390,440],[1000,670],[1280,500]]){
+    const map=minimapTransform(w,h,20);
+    for(const n of CITY_MAP.nodes){
+      const p=map.project(n.point),q=map.unproject(p);
+      assert.ok(p.x>=20 && p.x<=w-20 && p.y>=20 && p.y<=h-20);
+      near(distance(n.point,q),0);
+    }
+    assert.ok(map.project({x:0,z:-100}).y<map.project({x:0,z:100}).y);
+  }
+  assert.throws(()=>minimapTransform(10,10,20),RangeError);
+});
