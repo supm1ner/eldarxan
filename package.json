@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
     "preview": "vite preview",
-    "test": "node --test tests/race.mjs tests/drift-traffic.mjs tests/route.mjs tests/interaction.mjs tests/camera.mjs tests/progression.mjs tests/carfx.mjs",
+    "test": "node --test tests/race.mjs tests/drift-traffic.mjs tests/route.mjs tests/interaction.mjs tests/camera.mjs tests/snow.mjs tests/progression.mjs tests/carfx.mjs",
     "offline": "npm run build && node scripts/offline.mjs"
   },
   "dependencies": {
