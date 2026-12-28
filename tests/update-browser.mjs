@@ -50,7 +50,7 @@ try {
   page.on("console",m=>{if(m.type()==="error")errors.push(m.text().slice(0,600))});
   const locator = s => page.locator(s);
   const read = key => page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
-  const mode = name => page.waitForSelector('body[data-state="'+name+'"]');
+  const mode = name => page.waitForSelector('body[data-state="'+name+'"]',{state:"attached"});
   const ready = async()=>{
     await page.waitForSelector("#start:enabled");
     assert.match(await locator("#start").innerText(),/На парковку/u);
@@ -214,6 +214,16 @@ try {
   assert.equal(png.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
   assert.ok(png.readUInt32BE(16)>100 && png.readUInt32BE(20)>100,"Photo contains a rendered canvas");
   assert.ok(png.length>1000,"Photo is not an empty 1 px image");
+  const colorsInPhoto=await page.evaluate(async data=>{
+    const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+    const image=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+    const c=new OffscreenCanvas(32,32),ctx=c.getContext("2d");
+    ctx.drawImage(image,0,0,32,32); image.close();
+    const samples=ctx.getImageData(0,0,32,32).data, colors=new Set();
+    for(let i=0;i<samples.length;i+=4)colors.add(samples[i]+","+samples[i+1]+","+samples[i+2]);
+    return colors.size;
+  },png.toString("base64"));
+  assert.ok(colorsInPhoto>20,"Export has a non-uniform rendered scene");
   if(output)await download.saveAs(join(output,"08-exported-photo.png"));
   await press("Escape");
   await mode("drive");
