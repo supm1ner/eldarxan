@@ -7,7 +7,7 @@ const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // Photo-based walls, distinct apartment, office, brick and industrial
 // typologies. Interiors are baked luminous details, not floodlit whole blocks.
-function facade(kind:number,software:boolean,assets?:UrbanAssets){
+export function facade(kind:number,software:boolean,assets?:UrbanAssets){
   const c=document.createElement("canvas");
   const scale=software?.5:.8;c.width=Math.floor(1024*scale);c.height=Math.floor(2048*scale);
   const ctx=c.getContext("2d")!;ctx.scale(c.width/1024,c.height/2048);

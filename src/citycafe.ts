@@ -1,0 +1,92 @@
+// Three actual walk-in cafés. Local +Z faces parking; door is (0,0,0),
+// interior extends 14m along -Z, matching cityCafeAccess and walk collision.
+import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { type Landmark } from "./citymap.ts";
+import { cityCafeAccess } from "./citygeometry.ts";
+import { type UrbanAssets, repeatTexture,urbanProp } from "./urbanassets.ts";
+import { ground } from "./world.ts";
+export function cityCafe(poi:Landmark,assets:UrbanAssets) {
+ const g=new T.Group(),door=cityCafeAccess(poi).door;
+ g.name=poi.name;g.position.set(door.x,0,door.z);g.rotation.y=poi.building.yaw;
+ const pool=new Map<number,T.BufferGeometry[]>();
+ function primitive(c:number,b:T.BufferGeometry){const a=pool.get(c)??[];a.push(b);pool.set(c,a);}
+ function box(x:number,y:number,z:number,w:number,h:number,d:number,c:number){primitive(c,new T.BoxGeometry(w,h,d).translate(x,y,z));}
+ function cylinder(x:number,y:number,z:number,r:number,h:number,c:number){primitive(c,new T.CylinderGeometry(r,r*.94,h,16).translate(x,y,z));}
+ const walnut=0x956951,steel=0x313b43,cream=0xcbb896,gold=0xffcf93,roof=0x535f6d;
+ const stone=repeatTexture(assets.pavement,24/1.8,14/1.8),brick=repeatTexture(assets.brick,14/1.9,4.18/1.9);
+ const panel=(w:number,h:number,mat:T.Material,x:number,y:number,z:number,ry=0,rx=0)=>{
+  const m=new T.Mesh(new T.PlaneGeometry(w,h),mat);m.position.set(x,y,z);m.rotation.set(rx,ry,0);g.add(m);return m;
+ };
+ const wallMat=new T.MeshBasicMaterial({map:brick,color:0x8c8179,side:T.DoubleSide});
+ box(0,.025,-7,24,.13,14,0x8b8271);
+ panel(24,14,new T.MeshBasicMaterial({map:stone,color:0xb4a38b,side:T.DoubleSide}),0,.094,-7,0,-Math.PI/2);
+ box(0,4.13,-7,24.35,.24,14.35,roof);box(0,4.30,-7,24.5,.14,14.5,0x909caa);
+ box(0,2,-13.91,24,4,.18,walnut);
+ for(const s of [-1,1]){
+   box(s*11.91,2,-7,.18,4,14,walnut);
+   panel(14,4.04,wallMat,s*12.01,2,-7,s*Math.PI/2);
+   panel(14,4.04,wallMat,s*11.80,2,-7,-s*Math.PI/2);
+   // Open 2.9 m door: two glazed front bays on either side and a full lintel.
+   box(s*6.72,.43,-.04,10.54,.84,.16,steel);
+   box(s*6.72,3.64,-.04,10.54,.71,.16,steel);
+   for(const x of [1.46,4.95,8.47,11.92])box(s*x,2.03,.01,.115,3.94,.16,steel);
+   const glass=new T.MeshBasicMaterial({transparent:true,opacity:.14,depthWrite:false,color:0xa8d1e3,side:T.DoubleSide});
+   panel(10.4,2.48,glass,s*6.72,2.1,.025);
+   // Seating is deliberately kept outside the central 9 m wide clear aisle.
+   for(const z of [-3.2,-7.2,-11.2]){
+     box(s*9.95,.52,z,2.35,.45,2.85,0x665a55);box(s*11,.82,z,.12,.55,2.85,walnut);
+     box(s*8.25,.82,z,1.8,.1,1.4,cream);cylinder(s*8.25,.43,z,.10,.75,steel);
+     for(const f of [-1,1])box(s*6.64,.49,z+f*.68,.74,.55,.75,0x846657);
+   }
+ }
+ const backMat=new T.MeshBasicMaterial({map:repeatTexture(assets.brick,24/1.9,4.1/1.9),color:0x8c8179,side:T.DoubleSide});
+ panel(24,4.04,backMat,0,2,-14.012,Math.PI);
+ panel(24,4.04,new T.MeshBasicMaterial({map:repeatTexture(assets.brick,24/1.9,4.1/1.9),color:0xc7ae92,side:T.DoubleSide}),0,2,-13.794);
+ box(0,3.48,.03,2.91,1.0,.13,walnut);
+ box(0,3.93,.30,24.2,.14,1.1,steel);
+ box(0,3.82,.84,23.5,.075,.06,gold);
+ // Coffee service: center of the real counter matches cityCafeAccess.counter.
+ box(0,.62,-10.4,6.8,1.04,1.20,walnut);box(0,1.18,-10.4,6.95,.12,1.33,cream);
+ // Ribbed walnut bar, dark shadow line and brass strip are individual depth details.
+ box(0,.13,-9.787,6.8,.16,.045,steel);
+ for(let i=0;i<40;i++)box(-3.32+i*.17,.65,-9.775,.112,.855,.046,0x78513b);
+ box(0,1.084,-9.745,6.8,.025,.03,gold);
+ box(0,1.5,-10.62,1.47,.55,.62,steel);box(0,1.43,-10.28,1.4,.08,.10,0xc2c6c5);
+ box(0,1.79,-10.62,1.53,.035,.66,0xc2c6c5);
+ box(0,1.255,-10.23,1.43,.04,.33,0x586267);
+ for(const x of [-.5,.5]){box(x,1.53,-10.285,.22,.18,.02,0x99a6af);box(x,1.39,-10.09,.07,.055,.28,0x273039);}
+ for(const s of [-1,1]){cylinder(s*.42,1.36,-10.19,.09,.18,gold);cylinder(s*.42,1.26,-10.05,.096,.12,0xfff0d6);}
+ for(let i=-3;i<=3;i++)cylinder(i*.28,1.27,-10.96,.075,.17,0xffecd6);
+ box(0,.87,-13.42,9,.12,.9,steel);
+ for(let i=-3;i<=3;i++)cylinder(i*.82,1.11,-13.18,.14,.38,0x8d583c);
+ for(const x of [-2.1,0,2.1]){
+   box(x,2.36,-13.76,1.8,.98,.13,steel);
+   
+ }
+ // One menu atlas, three labelled boards, no font/network dependencies.
+ const menu=document.createElement("canvas");menu.width=1024;menu.height=240;const mc=menu.getContext("2d")!;
+ mc.fillStyle="#25282a";mc.fillRect(0,0,1024,240);
+ const lines=[["КОФЕ","Эспрессо","Капучино","Латте"],["НАПИТКИ","Чай","Какао","Флэт уайт"],["ДЕСЕРТЫ","Круассан","Чизкейк","Тирамису"]];
+ for(let i=0;i<3;i++){const x=i*342+24;mc.fillStyle="#ecd0a4";mc.font="bold 30px sans-serif";mc.fillText(lines[i][0],x,40);mc.fillRect(x,57,294,2);mc.font="22px sans-serif";for(let j=1;j<4;j++)mc.fillText(lines[i][j],x,57+j*39);}
+ const mm=new T.CanvasTexture(menu);mm.colorSpace=T.SRGBColorSpace;
+ panel(6.01,.94,new T.MeshBasicMaterial({map:mm}),0,2.36,-13.65);
+ for(const x of [-7,0,7])for(const z of [-4.5,-9]){
+   cylinder(x,3.75,z,.035,.64,steel);cylinder(x,3.41,z,.36,.21,steel);cylinder(x,3.30,z,.31,.06,gold);
+   const p=ground(g,x,z,5.5,5.5,0xffbe82,.19);p.position.y=.102;
+ }
+ for(const [c,parts] of pool){
+   const geo=mergeGeometries(parts);const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}));g.add(m);
+   for(const b of parts)b.dispose();
+ }
+ // Render actual selected shop label, not generic scaffolding.
+ const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=160;
+ const ctx=canvas.getContext("2d")!;ctx.fillStyle="#402e25";ctx.fillRect(0,0,1024,160);
+ ctx.fillStyle="#ffe0a7";ctx.textAlign="center";ctx.font="bold 82px sans-serif";ctx.fillText("КОФЕМАНИЯ",512,86);
+ ctx.font="bold 27px sans-serif";ctx.fillText(poi.name.split("·")[1]?.trim().toUpperCase()+"  •  24 ЧАСА",512,128);
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+ panel(12.3,1.24,new T.MeshBasicMaterial({map}),0,4.06,.48);
+ g.add(urbanProp(assets.bench,-7.8,.90,0,1.25,.07,.94));
+ g.add(urbanProp(assets.utility,11.08,-13.2,Math.PI/2,1.1,.08,.83));
+ return g;
+}

@@ -45,7 +45,7 @@ export function environment() {
   t.mapping = T.EquirectangularReflectionMapping;
   return t;
 }
-function nightSky() {
+export function nightSky() {
   // World-space dome. The background used to be a camera-aligned 2D image.
   const dome = new T.Mesh(
     new T.SphereGeometry(290, 48, 32),
