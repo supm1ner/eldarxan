@@ -66,7 +66,7 @@ export function mountProgression(onTuneChanged:()=>void=()=>{}) {
   panel.addEventListener("close",()=>{flush();lastFocus?.focus();lastFocus=null});
   function wallet(){
     const header=html("div","eg-wallet"), left=html("div"), right=html("div","eg-wallet-best");
-    left.append(html("span","eg-micro","БАЛАНС"),html("strong","","₿ "+format(state.coins)),html("p","","Биткоины за игровые манёвры"));
+    left.append(html("span","eg-micro","БАЛАНС"),html("strong","","₿ "+format(state.coins)),html("p","","Игровые биткоины · не криптовалюта"));
     right.append(html("span","eg-micro","РЕКОРД СЕРИИ"),html("b","",format(state.bestSeries)));
     header.append(left,right);return header;
   }
