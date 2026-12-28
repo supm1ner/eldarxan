@@ -22,6 +22,8 @@ import { mountCityMapUI } from "./citymap-ui";
 import { MobilityRide, MOBILITY_SPECS, type MobilityId } from "./mobility";
 import { createMobilityVisual } from "./mobility-visual";
 import { mountMobilityUI } from "./mobility-ui";
+import { mobilityAvoidsVehicle, type MobilityObstacle } from "./mobility-collisions";
+import type { CityPoint } from "./citymap";
 import { Race } from "./race";
 import { Engine } from "./audio";
 const $ = (id: string) => document.getElementById(id)!;
@@ -695,17 +697,32 @@ async function init() {
     },
     onDestinationChange:()=>{dirty=true;}
   });
+  function avoidsTraffic(from:CityPoint,to:CityPoint,radius:number){
+    if(!(race instanceof CityRace))return false;
+    const parked:MobilityObstacle={...race.worldPoint,yaw:race.yaw,
+      halfWidth:profile.car==="civic"?.88:profile.car==="van"?.99:.95,
+      halfLength:profile.car==="civic"?2.05:profile.car==="bmw"?2.36:2.30};
+    if(!mobilityAvoidsVehicle(from,to,radius,parked))return false;
+    // Only close moving NPCs matter; their positions remain graph-derived.
+    for(const npc of race.cityTraffic){
+      if(!npc.active||Math.abs(npc.x-from.x)>8||Math.abs(npc.z-from.z)>8)continue;
+      if(!mobilityAvoidsVehicle(from,to,radius,{...npc,halfWidth:npc.id%7===0?.99:.94,halfLength:2.30}))return false;
+    }
+    return true;
+  }
+  const canMobilityMove=(from:CityPoint,to:CityPoint,radius:number)=>
+    canRideCity(from,to,radius)&&avoidsTraffic(from,to,radius);
   function advanceMobility(time:number){
     if(state!=="mobility"||!ride||time<=simulatedAt)return;
     const delta=Math.min(.14,(time-simulatedAt)/1000);simulatedAt=time;
-    for(let left=delta;left>1e-8;left-=1/120)ride.step(Math.min(left,1/120),keys,canRideCity);
+    for(let left=delta;left>1e-8;left-=1/120)ride.step(Math.min(left,1/120),keys,canMobilityMove);
   }
   const mobilityUI=mountMobilityUI({
     getMode:()=>cityActive()?"city":"highway",
     canSelect:()=>cityActive()&&state==="foot",
     onSelect(id:MobilityId){
       const p=walk.worldPoint,radius=MOBILITY_SPECS[id].radius;
-      if(!cityActive()||state!=="foot"||!canRideCity(p,p,radius)||!walkableCityExterior(p,radius))return false;
+      if(!cityActive()||state!=="foot"||!canMobilityMove(p,p,radius)||!walkableCityExterior(p,radius))return false;
       clearRide();ride=new MobilityRide(id,{...p,yaw:Math.PI-driver.rotation.y});
       rideVisual=createMobilityVisual(id);scene.add(rideVisual.root);
       citySceneDistance=-p.z;syncCarPose();
@@ -714,7 +731,9 @@ async function init() {
     },
     onDismount(){
       if(state!=="mobility"||!ride||ride.airborne||Math.abs(ride.speed)>.4)return false;
-      const pose=ride.pose(),p=findCityDismount(pose,.28,ride.spec.radius+.38);
+      const pose=ride.pose();
+      const candidates=[findCityDismount(pose,.28,ride.spec.radius+.38,-1),findCityDismount(pose,.28,ride.spec.radius+.38,1)];
+      const p=candidates.find(p=>p&&avoidsTraffic(p,p,.25));
       if(!p||!walk.spawnCityAt(citySceneDistance,cityWalkContext,p,pose.yaw))return false;
       clearRide();change("foot");return true;
     },
@@ -963,7 +982,7 @@ async function init() {
     }else {scene.environmentIntensity=1;maps.update(null);}
     mobilityUI.sync();
     speedfx.update({
-      mode:state, speed:Math.max(0,race.forward), slip:race.slip, dt,
+      mode:state, speed:Math.max(0,race instanceof CityRace?race.speed:race.forward), slip:race.slip, dt,
       parking:race.parking, cockpit:seatedCockpit, rearLook
     });
     infotainment.frame(camera, car, carfx.selected, seatedCockpit);
