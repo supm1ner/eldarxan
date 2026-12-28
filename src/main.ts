@@ -190,7 +190,7 @@ async function init() {
     const v = (i % 7 === 0 ? van : i % 3 === 0 ? wagon : sedan).clone();
     v.rotation.y = Math.PI;
     signals.push([-1, 1].map((side) => {
-      const indicator = glow(v, side * 0.82, 0.79, 2.35, 0.86, 0.54, 0xff9200, 1);
+      const indicator = glow(v, side * 0.82, 0.79, -2.35, 0.86, 0.54, 0xff9200, 1);
       indicator.rotation.y = Math.PI;
       return indicator;
     }));
@@ -208,11 +208,11 @@ async function init() {
       }
     });
     for (const s of [-1, 1])
-      glow(v, s * 0.606, 0.79, 2.3, 1.9, 1, 0xff1423, 0.73).rotation.y =
+      glow(v, s * 0.606, 0.79, -2.3, 1.9, 1, 0xff1423, 0.73).rotation.y =
         Math.PI;
     ground(v, 0, 0, 3.8, 7.3, 0, 0.98);
     for (const side of [-1, 1])
-      ground(v, side * 0.6, 3, 0.94, 4, 0xff1216, 0.68);
+      ground(v, side * 0.6, -3, 0.94, 4, 0xff1216, 0.68);
     scene.add(v);
     return v;
   });
@@ -468,12 +468,37 @@ async function init() {
       engine.update(0, false, false);
     controls.modeChanged();
   }
+  function syncCarPose() {
+    const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
+      car.rotation.set(race.pitch, Math.PI - yaw, race.roll, "YXZ");
+      car.position.set(race.x, 0, cz);
+      wheels.forEach(w => { const front = w.position.z > 0; w.rotation.set(race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)], front ? -race.steering : 0, 0, "YXZ"); });
+  }
+  function syncTrafficPose(dt:number, now:number) {
+      traffic.forEach((v, i) => {
+        const other = race.traffic[i];
+        if (Math.abs(other.z - lastTrafficZ[i]) > 90)
+          npcfx[i].reset();
+        lastTrafficZ[i] = other.z;
+        npcfx[i].update(dt, !race.parking, other.speed);
+        v.visible = !race.parking && other.z > -215 && other.z < 80;
+        if (!v.visible)
+          return;
+        v.rotation.y = Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
+        if (stops[i])
+          stops[i].emissiveIntensity = other.brake ? 3 : .45;
+        signals[i].forEach((m, j) => m.visible = other.indicator === (j ? -1 : 1) && now % 710 < 350);
+        v.position.set(other.x, 0, other.z);
+      });
+  }
   function change(next: Mode, at = performance.now()) {
     const prev = state;
     if (prev === "drive")
       advance(at);
-    if (next === "paused" || next === "photo")
+    if (next === "paused" || next === "photo") {
       freezeTime = at;
+      if(prev==="drive"){syncCarPose();syncTrafficPose(0,at);}
+    }
     state = next;
     syncMode();
     if (prev === "photo" || state === "photo")
@@ -549,6 +574,7 @@ async function init() {
       if (state !== "drive" && state !== "foot" && state !== "walk")
         return;
       photoFrom = state;
+      if(state==="drive"){ advance(performance.now());syncCarPose(); }
       controls.beginPhoto(camera, state === "foot" ? driver.position : car.position);
       change("photo");
     },
@@ -679,21 +705,7 @@ async function init() {
         race.stepParkedTraffic(Math.min(left, 1 / 60));
     }
     if (state === "drive" || state === "foot") {
-      traffic.forEach((v, i) => {
-        const other = race.traffic[i];
-        if (Math.abs(other.z - lastTrafficZ[i]) > 90)
-          npcfx[i].reset();
-        lastTrafficZ[i] = other.z;
-        npcfx[i].update(dt, !race.parking, other.speed);
-        v.visible = !race.parking && other.z > -215 && other.z < 80;
-        if (!v.visible)
-          return;
-        v.rotation.y = Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
-        if (stops[i])
-          stops[i].emissiveIntensity = other.brake ? 3 : .45;
-        signals[i].forEach((m, j) => m.visible = other.indicator === (j ? -1 : 1) && now % 710 < 350);
-        v.position.set(other.x, 0, other.z);
-      });
+      syncTrafficPose(dt,now);
     }
     const rev = engine.update(race.magnitude, keys.has("KeyW") || keys.has("ArrowUp"), state === "drive" && !profile.mute, race.handbrake ? 1 : Math.abs(race.slip) * 2.5);
     const staticFrame = state === "photo" || state === "paused";
@@ -708,9 +720,7 @@ async function init() {
     headlights.visible = beams.visible = state !== "menu" && signalsNow.headlights;
     if (state === "drive") {
       const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
-      car.rotation.set(race.pitch, Math.PI - yaw, race.roll, "YXZ");
-      car.position.set(race.x, 0, cz);
-      wheels.forEach(w => { const front = w.position.z > 0; w.rotation.set(race.wheels[(front ? 0 : 2) + (w.position.x > 0 ? 0 : 1)], front ? -race.steering : 0, 0, "YXZ"); });
+      syncCarPose();
       const shake = race.impact * .09;
       if (view === 2) {
         carfx.placeDriverCamera(camera, look.yaw, look.pitch, shake);
