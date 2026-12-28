@@ -1,4 +1,5 @@
 import * as T from "three";
+import { cafeOffset } from "./route.ts";
 
 let seed = 777;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -273,13 +274,14 @@ export function* winterStages(
     offset: { value: 0 },
     speed: { value: 0 },
     height: { value: 0 },
+    shelterZ: { value: 0 },
   };
   const shader = new T.ShaderMaterial({
     uniforms,
     transparent: true,
     depthWrite: false,
     vertexShader: `
-    uniform float time, offset, speed, height;
+    uniform float time, offset, speed, height, shelterZ;
     varying float alpha;
     void main(){
       float r=fract(position.x*431.);
@@ -292,6 +294,11 @@ export function* winterStages(
       vec4 mv=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
       gl_PointSize=clamp(height*(.016+.04*r)/max(1.,-mv.z),1.2,10.);
+      // An actual shelter volume, not a camera toggle: the snow remains
+      // visible through the café windows, but no particles spawn indoors.
+      if (p.x>21.92 && p.x<30.1 && abs(p.z-shelterZ)<4.24 && p.y<3.84) {
+        gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; alpha=0.;return;
+      }
       alpha=(.35+.64*r)*smoothstep(1.,4.,-mv.z)*(1.-smoothstep(20.,55.,-mv.z))*(1.-speed*.003);
     }`,
     fragmentShader: `
@@ -317,5 +324,6 @@ export function* winterStages(
     uniforms.height.value = innerHeight * Math.min(devicePixelRatio, 1.65);
     uniforms.speed.value = speed;
     uniforms.offset.value = distance % 55;
+    uniforms.shelterZ.value=cafeOffset(distance);
   };
 }

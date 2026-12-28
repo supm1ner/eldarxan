@@ -189,17 +189,59 @@ function lettering(text:string, bg:string, ink:string, w:number, h:number, sub='
 function coffeeStop(parent:T.Group) {
   const g=new T.Group();parent.add(g);
   const groups=new Map<number,T.BufferGeometry[]>();
-  function box(x:number,y:number,z:number,w:number,h:number,d:number,colour:number) {
+  function add(colour:number,geom:T.BufferGeometry) {
     if(!groups.has(colour))groups.set(colour,[]);
-    groups.get(colour)!.push(new T.BoxGeometry(w,h,d).translate(x,y,z));
+    groups.get(colour)!.push(geom);
   }
+  function box(x:number,y:number,z:number,w:number,h:number,d:number,colour:number) {
+    add(colour,new T.BoxGeometry(w,h,d).translate(x,y,z));
+  }
+  function cylinder(x:number,y:number,z:number,top:number,bottom:number,h:number,colour:number,rx=0,rz=0) {
+    add(colour,new T.CylinderGeometry(top,bottom,h,18,1).rotateX(rx).rotateZ(rz).translate(x,y,z));
+  }
+  function panel(x:number,y:number,z:number,w:number,h:number,rotation:number,map:T.Texture) {
+    const m=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map}));
+    m.position.set(x,y,z);m.rotation.y=rotation;g.add(m);
+  }
+  // Bake the warmth of low pendants into small seamless textures; no additional
+  // dynamic lights or per-window shaders on the already busy highway.
+  const varnish=canvas(512,256),grain=varnish.createImageData(512,256);
+  let rng=33817;
+  for(let y=0;y<256;y++)for(let x=0;x<512;x++){
+    rng=(Math.imul(rng,1664525)+1013904223)>>>0;
+    const grainX=x+3*Math.sin(y*.036)+7*Math.sin(y*.011+x*.023);
+    const v=13*Math.sin(grainX*.41)+7*Math.sin(grainX*.94)+((rng>>>24)-127)*.055;
+    const light=21*Math.exp(-Math.pow((y-22)/140,2));
+    const q=(y*512+x)*4;
+    grain.data[q]=111+v+light;grain.data[q+1]=73+v*.72+light*.72;grain.data[q+2]=48+v*.39+light*.4;grain.data[q+3]=255;
+  }
+  varnish.putImageData(grain,0,0);
+  varnish.fillStyle="#231b17";for(let j=0;j<512;j+=64)varnish.fillRect(j,0,1,256);
+  const grainMap=texture(varnish);
+  const ceramic=canvas(384,256);
+  ceramic.fillStyle="#b6ab95";ceramic.fillRect(0,0,384,256);
+  for(let y=0;y<256;y+=32)for(let x=0;x<384;x+=64){
+    ceramic.fillStyle=["#bcb6a2","#cac0a9","#c7bea9","#b8b29d"][((y/32+x/64*7)%4+4)%4];
+    ceramic.fillRect(x+(y%64?32:0)-32,y+1,62,30);
+  }
+  const backTile=texture(ceramic);
   const wood=0xae7653, steel=0x333b42, gold=0xffcf91, tile=0xb7a38b, snow=0xb3c4cc;
   // Raised footpath is free of parked cars. The front has an actual open
   // 2.8 m entrance rather than a texture of a door.
   box(25.35,-.025,0,11.6,.18,12,0x657486);
   box(26,.11,0,8,.12,8.4,tile);box(29.92,1.77,0,.18,3.5,8.4,wood);
+  panel(29.818,1.8,0,8.2,3.36,-Math.PI/2,grainMap);
+  panel(29.804,1.19,0,7.9,1.6,-Math.PI/2,backTile);
+  // Long tile joints, aligned with the side bench bays.
+  for(let x=22.15;x<29.9;x+=.83)box(x,.173,0,.015,.004,8.2,0x928c7d);
+  for(let z=-3.82;z<4;z+=.88)box(26,.175,z,7.8,.004,.015,0x928c7d);
   for(const side of [-1,1]) {
     box(26,1.77,side*4.13,8,3.5,.18,0x84634f);
+    panel(26,1.62,side*4.032,7.88,2.91,side>0?Math.PI:0,grainMap);
+    box(25.97,1.37,side*4.005,7.83,.045,.035,gold);
+    for(let i=0;i<7;i++)box(23.85+i*.39,.71,side*3.63,.015,.04,.57,0x968575);
+    const art=lettering("АРАБИКА","#39352d","#e3cc96",1.1,.55,"КОФЕ  •  СВЕЖАЯ ОБЖАРКА");
+    art.position.set(24.9,1.95,side*4.018);art.rotation.y=side>0?Math.PI:0;g.add(art);
     box(22.02,.43,side*2.77,.15,.82,2.72,steel);
     box(22.02,1.73,side*3.98,.17,3.45,.17,steel);
     box(22.02,1.73,side*1.43,.17,3.45,.14,steel);
@@ -215,16 +257,49 @@ function coffeeStop(parent:T.Group) {
   box(25.4,3.83,0,10.08,.11,9.5,snow);
   box(20.54,3.43,0,.11,.08,8.97,gold);
   box(22.02,3.12,0,.16,.78,2.85,wood);
-  // Counter, espresso group, brass steam wand, stacked cups and menu panels.
-  box(27.75,.55,0,1,1.05,4,wood);box(27.75,1.11,0,1.14,.1,4.12,tile);
-  box(27.8,1.42,.65,.55,.55,.95,steel);box(27.47,1.45,.65,.09,.14,.81,0xa7afab);
-  box(27.48,1.34,.37,.04,.21,.04,gold);
-  for(let i=0;i<4;i++)box(27.45,1.22,-.55-i*.24,.13,.16,.13,0xffebd2);
-  for(let i=-1;i<=1;i++){box(29.78,2.18,i*1.22,.11,.91,.94,steel);
-    for(let j=0;j<4;j++)box(29.71,2.42-j*.12,i*1.22,.025,.025,.53-j*.06,tile);}
+  // Counter: vertical walnut front, chamfered-looking layered stone edge,
+  // two chromed espresso groupheads and cylindrical paper cups on saucers.
+  box(27.75,.55,0,1,1.05,4,wood);
+  panel(27.238,.59,0,3.94,.94,-Math.PI/2,grainMap);
+  box(27.75,.23,0,1.035,.12,4.05,steel);
+  box(27.75,1.11,0,1.14,.10,4.12,tile);box(27.17,1.104,0,.04,.052,4.14,gold);
+  box(27.84,1.43,.66,.61,.55,1.08,steel);
+  box(27.51,1.58,.66,.085,.16,1.06,0xc3c8c5);
+  box(27.52,1.22,.66,.09,.10,.98,0x9a9d96);
+  for(const z of [.43,.89]){
+    cylinder(27.41,1.49,z,.087,.087,.09,0xced1ca,0,Math.PI/2);
+    cylinder(27.40,1.37,z,.052,.05,.15,0xa9ada6);
+    box(27.30,1.46,z,.15,.045,.04,steel);
+    cylinder(27.38,1.223,z,.081,.057,.125,0xffebd2);
+  }
+  box(27.46,1.34,1.13,.043,.22,.04,gold);
+  for(let i=0;i<4;i++){
+    const z=-.56-i*.275;
+    cylinder(27.45,1.175,z,.102,.085,.024,tile);
+    cylinder(27.45,1.26,z,.077,.053,.15,0xffebd2);
+    cylinder(27.45,1.337,z,.069,.069,.009,0x573a2d);
+  }
+  // Back bar display shelves and a chalk menu drawn as small native textures.
+  box(29.38,.99,0,.82,.11,7.2,steel);
+  for(const side of [-1,1]){
+    box(29.51,1.71,side*2.93,.62,.06,1.42,wood);
+    for(let j=0;j<3;j++) {
+      cylinder(29.38,1.90,side*(2.52+j*.32),.108,.103,.33,0x6f4d32);
+      cylinder(29.38,2.079,side*(2.52+j*.32),.116,.116,.024,0xb0aca0);
+    }
+  }
+  const menuItems=["ЭСПРЕССО","КАПУЧИНО","ЛАТТЕ"];
+  for(let i=-1;i<=1;i++){
+    box(29.78,2.18,i*1.29,.09,.94,1.19,steel);
+    const menu=lettering(menuItems[i+1],"#28312d","#ffdfb1",1.13,.87,"100% АРАБИКА");
+    menu.position.set(29.725,2.18,i*1.29);menu.rotation.y=-Math.PI/2;g.add(menu);
+  }
   for(let z=-2;z<=2;z+=2){
-    box(26.65,3.28,z,.035,.55,.035,steel);
-    box(26.65,2.97,z,.58,.12,.55,gold);
+    cylinder(26.65,3.28,z,.022,.022,.55,steel);
+    cylinder(26.65,3.02,z,.19,.34,.23,steel);
+    cylinder(26.65,2.895,z,.30,.30,.035,gold);
+    const pool=ground(g,26.4,z,2.65,2.65,0xffb06a,.16);
+    pool.position.y=.184;
   }
   // Four open parking bays, separate pedestrian crossing, wayfinding before
   // the taper and a double-sided illuminated pylon for the return trip.
