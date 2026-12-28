@@ -20,6 +20,10 @@ test("absolute coordinates round trip and rotated cafe wall only admits its real
  assert.ok(!cityFootStepClear(point(5,13),point(5,11),local),"side wall blocks");
  assert.ok(cityFootStepClear(point(1,0),point(8.75),local));
  assert.ok(!cityFootStepClear(point(8),point(11),local),"counter is solid");
+ assert.ok(!cityFootClear(point(3.2,9.95),local),"actual booth is solid");
+ assert.ok(!cityFootClear(point(7.2,8.25),local),"actual table is solid");
+ assert.ok(!cityFootClear(point(11.88,6.64),local),"actual café chair is solid");
+ assert.ok(cityFootClear(point(7.2,4),local),"wide central aisle remains accessible");
  assert.ok(cityCoffeeReach(point(8.75),currentCityCafe(point(8.75),local)));
  assert.ok(!cityCoffeeReach(point(4),local.cafes[0]));
  const coord=cafeCoordinates(point(8.75,2),local.cafes[0]);

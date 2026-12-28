@@ -86,7 +86,15 @@ function cafeWallClear(p:FootPoint,cafe:CityFootCafe,r:number){
   if(along<=r && side>=cafe.doorHalfWidth-r)return false;
   // The authored counter spans ±3.4m at inward 9.8..11.0. Side seating is
   // kept out of the aisle; no collision is added to the empty central floor.
-  if(along>=9.8-r&&along<=11.0+r&&side<=3.4+r)return false;
+  if(along>=9.735-r&&along<=11.065+r&&side<=3.475+r)return false;
+  // Match citycafe.ts actual booths, tabletops, chairs and rear worktop,
+  // not a blanket restriction on the whole seating area.
+  for(const row of [3.2,7.2,11.2]){
+    if(side>=8.775-r&&side<=11.125+r&&Math.abs(along-row)<=1.425+r)return false;
+    if(side>=7.35-r&&side<=9.15+r&&Math.abs(along-row)<=.70+r)return false;
+    if(side>=6.27-r&&side<=7.01+r&&Math.abs(Math.abs(along-row)-.68)<=.375+r)return false;
+  }
+  if(side<=4.50+r&&Math.abs(along-13.42)<=.45+r)return false;
   return true;
 }
 function segmentDistance(p:FootPoint,a:FootPoint,b:FootPoint){
