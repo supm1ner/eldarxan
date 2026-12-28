@@ -46,13 +46,11 @@ export function mountSpeedFX():SpeedFXController {
     w=canvas.width=size.width;h=canvas.height=size.height;
     if(!ctx)return;
     // Elliptical vignette, computed on resize only. Road center is transparent.
-    ctx.save();ctx.scale(w,h);
     vignette=ctx.createRadialGradient(.5,.46,.28,.5,.46,.76);
     vignette.addColorStop(0,"rgba(1,7,16,0)");
     vignette.addColorStop(.36,"rgba(1,7,16,0)");
     vignette.addColorStop(.72,"rgba(1,7,16,.28)");
     vignette.addColorStop(1,"rgba(1,7,16,.65)");
-    ctx.restore();
   }
   function setEnabled(value:boolean){
     enabled=!!value;
@@ -68,7 +66,12 @@ export function mountSpeedFX():SpeedFXController {
   function render(){
     if(!ctx)return;
     ctx.clearRect(0,0,w,h);
-    if(vignette){ctx.globalAlpha=.33*state.intensity;ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h)}
+    if(vignette){
+      // Canvas gradients use the current transform when rasterized. Draw this
+      // one in normalized coordinates so its clear center is the actual road.
+      ctx.save();ctx.scale(w,h);ctx.globalAlpha=.33*state.intensity;
+      ctx.fillStyle=vignette;ctx.fillRect(0,0,1,1);ctx.restore();
+    }
     // Neutral icy white at speed. Slightly warm when sliding, cool when a real
     // boost is active. Luminance has a bounded envelope, no screen flashes.
     const warm=state.drift*.6, cool=state.boost*.65;
