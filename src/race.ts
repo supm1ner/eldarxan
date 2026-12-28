@@ -7,10 +7,19 @@ import {
   type Driver,
 } from "./traffic.ts";
 import { laneCentersAt, roadLimitsAt } from "./route.ts";
+export type ImpactZone = "front" | "side" | "rear";
 export type RaceEvent =
   | { type: "pass"; close: boolean; speed: number }
   | { type: "drift"; seconds: number; angle: number }
-  | { type: "impact"; severity: number; side: number };
+  | {
+      type: "impact";
+      severity: number;
+      side: number;
+      zone: ImpactZone;
+      trafficIndex?: number;
+      trafficZone?: ImpactZone;
+      trafficSide?: number;
+    };
 
 export class Race extends Vehicle {
   points = 0;
@@ -48,13 +57,37 @@ export class Race extends Vehicle {
     this.message = message;
     this.timer = 1.6;
   }
-  hit(message: string, closing = 1.5, side = 0) {
+  // Convert road-space contact direction to the struck region of the
+  // player's body. Road +X is right, +longitudinal is forward.
+  private impactZone(
+    nx: number,
+    nz: number,
+  ): { zone: ImpactZone; side: number } {
+    const front = nx * Math.sin(this.yaw) + nz * Math.cos(this.yaw);
+    const lateral = nx * Math.cos(this.yaw) - nz * Math.sin(this.yaw);
+    return Math.abs(front) > Math.abs(lateral)
+      ? { zone: front >= 0 ? "front" : "rear", side: 0 }
+      : { zone: "side", side: Math.sign(lateral) || 1 };
+  }
+  hit(
+    message: string,
+    closing = 1.5,
+    side = 0,
+    zone: ImpactZone = side ? "side" : "front",
+    trafficIndex?: number,
+    trafficZone?: ImpactZone,
+    trafficSide?: number,
+  ) {
     if (this.impact > 0) return;
     this.clearDrift();
     this.emit({
       type: "impact",
       severity: clamp((Math.abs(closing) - 0.6) / 21, 0, 1),
       side,
+      zone,
+      trafficIndex,
+      trafficZone,
+      trafficSide,
     });
     this.combo = 1;
     this.remaining = 0;
@@ -120,7 +153,10 @@ export class Race extends Vehicle {
       const side = this.x < left ? -1 : 1;
       this.x = clamp(this.x, left, right);
       const closing = this.vx * side;
-      if (closing > 1.3) this.hit("Касание отбойника", closing, side);
+      if (closing > 1.3) {
+        const contact = this.impactZone(side, 0);
+        this.hit("Касание отбойника", closing, contact.side, contact.zone);
+      }
       this.rebound(-side, 0);
     }
     if (this.parking) {
@@ -177,7 +213,7 @@ export class Race extends Vehicle {
       this.planning = 0.2;
     }
     moveTraffic(this.traffic, dt, this.x, playerSpeed, old);
-    for (const v of this.traffic) {
+    for (const [trafficIndex, v] of this.traffic.entries()) {
       const before = v.z;
       v.z += this.distance - old - v.speed * dt;
       const gap = Math.abs(v.x - this.x);
@@ -194,11 +230,21 @@ export class Race extends Vehicle {
         const closing = lateralHit
           ? Math.abs(this.vx - (v.vx ?? 0))
           : Math.abs(this.forward - v.speed);
+        const nx = lateralHit ? Math.sign(v.x - this.x) || 1 : 0;
+        const nz = lateralHit ? 0 : v.z <= 0 ? 1 : -1;
+        const contact = this.impactZone(nx, nz);
+        // NPCs' rear/front is opposite the road-space contact normal, not
+        // opposite the player's body zone (the player can be in a slide).
         this.hit(
           "Столкновение · серия сброшена",
           closing,
-          lateralHit ? Math.sign(v.x - this.x) || 1 : 0,
+          contact.side,
+          contact.zone,
+          trafficIndex,
+          nx ? "side" : nz > 0 ? "rear" : "front",
+          -nx,
         );
+
         if (overlapX < overlapZ) {
           const side = Math.sign(this.x - v.x) || 1;
           this.x = clamp(this.x + side * overlapX, left, right);

@@ -76,6 +76,9 @@ test("pass requires crossing the player's longitudinal position; crash emits sev
   assert.equal(hits[0].type, "impact");
   assert.ok(hits[0].severity > 0.8 && hits[0].severity <= 1);
   assert.equal(hits[0].side, 0);
+  assert.equal(hits[0].zone, "front");
+  assert.equal(hits[0].trafficIndex, 0);
+  assert.equal(hits[0].trafficZone, "rear");
   assert.equal(r.combo, 1);
 });
 test("tuning applies relative to stock once and survives a reset", () => {
@@ -167,4 +170,25 @@ test("the road stays alive on foot without moving the parked car or awarding coi
   assert.equal(r.x, 2);
   assert.ok(Math.abs(r.traffic[0].z + 28) < 1e-7);
   assert.deepEqual(r.drainEvents(), []);
+});
+
+test("rear and oblique wall impacts identify struck body region without an NPC index", () => {
+  const r = new Race();
+  r.traffic = [{ x: 2, z: 4.3, speed: 28, passed: false }];
+  step(r, 1);
+  const e = r.drainEvents()[0];
+  assert.equal(e.type, "impact");
+  assert.equal(e.zone, "rear");
+  assert.equal(e.trafficIndex, 0);
+  assert.equal(e.trafficZone, "front");
+  const wall = new Race();
+  wall.yaw = Math.PI / 2;
+  wall.x = 7;
+  wall.speed = 12;
+  wall.traffic = [];
+  step(wall, 1);
+  const w = wall.drainEvents()[0];
+  assert.equal(w.type, "impact");
+  assert.equal(w.zone, "front");
+  assert.equal(w.trafficIndex, undefined);
 });
