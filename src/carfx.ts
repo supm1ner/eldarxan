@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { cabin } from './cabin.ts';
 import { roadVehicle } from './roadcar.ts';
+import { civicModel } from './civic.ts';
 import { coat, snowStep } from './snowfx.ts';
 export { snowStep } from './snowfx.ts';
 import { crush, repair, damageState, installWear, type Panel, type DamageState, type ImpactZone } from './damagefx.ts';
-import { bmwSignalSurface } from './vehiclelamps.ts';
+import { bmwSignalSurface, civicSignalSurface } from './vehiclelamps.ts';
 export type { ImpactZone } from './damagefx.ts';
 
 export const CAR_CATALOG = [
@@ -12,16 +13,17 @@ export const CAR_CATALOG = [
   { id:'sedan', name:'Север S', subtitle:'Городской седан · лёгкий кузов' },
   { id:'wagon', name:'Полюс Touring', subtitle:'Зимний универсал · длинная база' },
   { id:'van', name:'Курьер 4.6', subtitle:'Грузовой фургон · высокая посадка' },
+  { id:'civic', name:'Honda Civic EG', subtitle:'Оригинальная модель · лёгкий хэтчбек' },
 ] as const;
 export type CarId = (typeof CAR_CATALOG)[number]['id'];
 export type Indicator='off'|'left'|'right'|'hazard';
 type Finish = T.MeshStandardMaterial|T.MeshPhongMaterial;
-interface Input { car:T.Group;bmw:T.Group;plates:T.Group;wheels:T.Group[];sedan:T.Group;wagon:T.Group;van:T.Group;software?:boolean }
+interface Input { car:T.Group;bmw:T.Group;plates:T.Group;wheels:T.Group[];sedan:T.Group;wagon:T.Group;van:T.Group;civic:T.Group;software?:boolean }
 interface FXState { speed:number;steer:number; winter:boolean;headlights:boolean;indicator:Indicator;cockpit:boolean;braking:boolean }
 const cap=(v:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const paintPanel=(n:string)=>/body1|hood1|bodykit1|^Paint$/i.test(n);
 const windowPane=(n:string)=>/bmwcar_glass1|^Window$/i.test(n);
-const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|bmwcar_emissive1|D_glass|^(Tail|Ink|Plate|Head|Alloy|Lens|SignalLeft|SignalRight)$/i.test(n);
+const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|bmwcar_emissive1|D_glass|^(Tail|Ink|Plate|Head|Alloy|Lens|SignalLeft|SignalRight|Indicator|Trim|Seam|Chrome|HeadRibs|Dark)$/i.test(n);
 
 function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   if(!cheap) return old.clone();
@@ -31,14 +33,14 @@ function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   p.name=old.name;return p;
 }
 
-export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=false}:Input) {
+export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,software=false}:Input) {
   const rig=cabin();
   type Kit={root:T.Object3D;hubs:T.Group[];meshes:T.Mesh[];colors:Finish[];tails:Finish[];heads:Finish[];panels:Panel[];damage:DamageState;tone:string;snow:{value:number};turn:{value:T.Vector2};signals:Record<'left'|'right',Finish[]>};
   const mannequin={} as Record<CarId,Kit>;
-  const originalColors={bmw:'#bd2747',sedan:'#748c9d',wagon:'#536867',van:'#d5cbb2'};
+  const originalColors={bmw:'#bd2747',sedan:'#748c9d',wagon:'#536867',van:'#d5cbb2',civic:'#344238'};
   car.updateWorldMatrix(true,true);
   for(const {id} of CAR_CATALOG){
-    const isBMW=id==='bmw',generated=isBMW?null:roadVehicle(id);
+    const isBMW=id==='bmw',generated=isBMW?null:id==='civic'?civicModel(civic):roadVehicle(id);
     const host=generated?.model??bmw;
     if(generated)car.add(host);
     const hubs=generated?.hubs??wheels;
@@ -57,13 +59,15 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
       const coating=(glass||paintPanel(name))&&!mesh.userData.carFxWheel;
       const deform=targets(name)&&!mesh.userData.carFxWheel;
       const lampSurface=isBMW&&/^(red_glass|bmwcar_emissive1|glass_light)$/.test(name);
-      const k=orig.uuid+':'+(coating||deform||lampSurface?frame.elements.map(n=>n.toFixed(5)).join(','):'plain');
+      const civicLamp=id==='civic'&&name==='Indicator';
+      const k=orig.uuid+':'+(coating||deform||lampSurface||civicLamp?frame.elements.map(n=>n.toFixed(5)).join(','):'plain');
       let mat=paints.get(k);
       if(!mat){
         mat=finish(orig,software);paints.set(k,mat);
         if(coating) coat(mat,frame,snow,glass);
         if(deform)installWear(mat,frame,damage,paintPanel(name)?'paint':glass||/glass|Head|Tail|Signal/.test(name)?'glass':'trim');
         if(lampSurface)bmwSignalSurface(mat,frame,turn,name==='red_glass');
+        if(civicLamp)civicSignalSurface(mat,frame,turn);
         if(paintPanel(name)){
           mat.color.set(originalColors[id]);colors.push(mat);
           if(mat instanceof T.MeshStandardMaterial){mat.roughness=.25;mat.metalness=.53;}
@@ -114,7 +118,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     }
     plates.visible=active==='bmw';rig.root.visible=interior&&active!=='bmw';
     setBMWGlazing(interior&&active==='bmw');
-    rig.root.position.y=active==='van'?.23:active==='wagon'?.045:0;
+    rig.root.position.y=active==='van'?.23:active==='wagon'?.045:active==='civic'?-.08:0;
     rig.hood.color.set(mannequin[active].tone);
   }
   function select(id:string){
@@ -156,7 +160,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     for(const mat of kit.signals.left)mat.emissiveIntensity=left?2.1:0;
     for(const mat of kit.signals.right)mat.emissiveIntensity=right?2.1:0;
     if(active!=='bmw'){
-      rolling=(rolling+f.speed*dt/.345)%(Math.PI*2);
+      rolling=(rolling+f.speed*dt/(active==='civic'?.291:.345))%(Math.PI*2);
       for(const h of kit.hubs)h.rotation.set(rolling,h.position.z>0?-f.steer:0,0,'YXZ');
     }
     if(interior&&active!=='bmw')rig.update(dt,f.speed,f.steer,kit.snow.value);

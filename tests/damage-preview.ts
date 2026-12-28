@@ -16,14 +16,14 @@ const scene=new T.Scene(),studio=new T.Group();scene.add(studio);showroom(studio
 scene.environment=software?null:environment();
 const car=new T.Group();scene.add(car);
 const load=async(name:string)=>(await new GLTFLoader().loadAsync('/models/'+name+'.glb')).scene;
-const [bmw,plates,sedan,wagon,van]=await Promise.all(['2025_bmw_330i_xdrive','plates','traffic','wagon','van'].map(load));
+const [bmw,plates,sedan,wagon,van,civic]=await Promise.all(['2025_bmw_330i_xdrive','plates','traffic','wagon','van','honda-civic-eg'].map(load));
 bmw.scale.setScalar(100);car.add(bmw,plates);
 bmw.traverse(m=>{
  if(!(m instanceof T.Mesh))return;
  const mat=m.material as T.MeshStandardMaterial;
  if(mat.name==='bmwcar_glass1'){mat.opacity=.85;mat.color.set(0x161b2c);}
 });
-const fx=createCarFX({car,bmw,plates,sedan,wagon,van,wheels:[],software});
+const fx=createCarFX({car,bmw,plates,sedan,wagon,van,civic,wheels:[],software});
 fx.select(id);fx.paint('#a93447');
 if(after){
  if(view==='rear'||view==='chase')fx.impact(1,.87,'rear');

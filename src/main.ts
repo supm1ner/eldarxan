@@ -103,7 +103,7 @@ async function load(name: string) {
   return (await loader.parseAsync(bytes.buffer as ArrayBuffer, "")).scene;
 }
 async function init() {
-  const [bmw, plates, driver, sedan, kit, wagon, van] = await Promise.all([
+  const [bmw, plates, driver, sedan, kit, wagon, van, civic] = await Promise.all([
     "2025_bmw_330i_xdrive",
     "plates",
     "player",
@@ -111,6 +111,7 @@ async function init() {
     "winter",
     "wagon",
     "van",
+    "honda-civic-eg",
   ].map(load));
   const gl = renderer.getContext();
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
@@ -224,7 +225,7 @@ async function init() {
   const display = new T.Group();
   scene.add(display, car, driver);
   const tracks = skids(scene);
-  const carfx = createCarFX({ car, bmw, plates, wheels, sedan, wagon, van, software });
+  const carfx = createCarFX({ car, bmw, plates, wheels, sedan, wagon, van, civic, software });
   const walk = parking(scene, driver, car, bmw, look);
   const hinge = car.getObjectByName("bmw-door-hinge");
   const progression = mountProgression(() => applyTuning());
@@ -341,14 +342,14 @@ async function init() {
     number,
     number
   ]> = {
-    bmw: [1, 1, 1], sedan: [.94, 1.05, 1.02], wagon: [.98, .96, 1.04], van: [.80, .92, 1.07]
+    bmw: [1, 1, 1], sedan: [.94, 1.05, 1.02], wagon: [.98, .96, 1.04], van: [.80, .92, 1.07], civic: [.88, 1.08, 1.02]
   };
   function applyTuning() {
-    race.setCarModel(profile.car);
+    race.setCarModel(profile.car, profile.car === "civic" ? {halfWidth:.88,halfLength:2.05} : undefined);
     const t = progression.getTune(), base = baseTune[profile.car] ?? [1, 1, 1];
     race.setTuning({ power: t.engine * base[0], grip: t.handling * base[1], brakes: t.brakes * base[2] });
   }
-  const defaults: Record<string, string> = { bmw: "#2858ad", sedan: "#8e1e38", wagon: "#c3cbd4", van: "#344238" };
+  const defaults: Record<string, string> = { bmw: "#2858ad", sedan: "#8e1e38", wagon: "#c3cbd4", van: "#344238", civic: "#344238" };
   const paintInput = $("paint-picker") as HTMLInputElement;
   function paint(color: string, persist = true) {
     if (!/^#[0-9a-f]{6}$/i.test(color))
@@ -367,6 +368,8 @@ async function init() {
     const idx = CAR_CATALOG.findIndex(c => c.id === id), spec = CAR_CATALOG[Math.max(0, idx)];
     profile.car = spec.id;
     carfx.select(spec.id);
+    headlights.position.z = beams.position.z = spec.id === "civic" ? -.25 : 0;
+    tailSpill.position.z = spec.id === "civic" ? .25 : 0;
     if (hinge)
       hinge.visible = spec.id === "bmw";
     paint(profile.paints[spec.id] || defaults[spec.id] || "#2858ad", false);
@@ -737,7 +740,7 @@ async function init() {
       syncCarPose();
       const cameraPose = driverView.step(camera, dt, {
         x: race.x, z: cz, yaw: race.yaw, speed: race.speed, lateral: race.lateral,
-        parking: race.parking, view, rear: rearLook, height: carfx.selected === "van" ? 2.1 : 1.57,
+        parking: race.parking, view, rear: rearLook, height: carfx.selected === "van" ? 2.1 : carfx.selected === "civic" ? 1.34 : 1.57,
         compactHud: innerHeight < 530 && (innerWidth <= 760 || matchMedia("(pointer: coarse)").matches),
         lookYaw: look.yaw, lookPitch: look.pitch, zoom: look.zoom
       });

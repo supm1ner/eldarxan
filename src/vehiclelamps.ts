@@ -22,3 +22,24 @@ export function bmwSignalSurface(mat:Finish,frame:T.Matrix4,lights:{value:T.Vect
  mat.customProgramCacheKey=()=>key+'/bmw-turn/'+(tail?'tail':'head');
  mat.needsUpdate=true;
 }
+
+// The original Civic has all amber lenses merged into one authored material.
+// Use car-space left/right position to flash that exact surface, not new meshes.
+export function civicSignalSurface(mat:Finish,frame:T.Matrix4,lights:{value:T.Vector2}){
+  const prior=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.onBeforeCompile=function(shader,renderer){
+    prior.call(this,shader,renderer);
+    shader.uniforms.civicLensFrame={value:frame};
+    shader.uniforms.civicLensTurn=lights;
+    shader.vertexShader='uniform mat4 civicLensFrame; varying float civicLensX;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncivicLensX=(civicLensFrame*vec4(transformed,1.)).x;');
+    shader.fragmentShader='uniform vec2 civicLensTurn; varying float civicLensX;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float civicSignal=civicLensX>0.?civicLensTurn.x:civicLensTurn.y;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.98,.31,.012),civicSignal);`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(1.65,.35,.003)*civicSignal;');
+  };
+  mat.emissiveIntensity=0;
+  mat.customProgramCacheKey=()=>key+'/civic-turn';
+  mat.needsUpdate=true;
+}

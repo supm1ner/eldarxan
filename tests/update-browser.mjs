@@ -74,13 +74,15 @@ try {
   const first=s.car, firstName=await locator("#garage-name").innerText();
   if(!s.mute)await click("#sound");
   const ids=new Set([first]),names=new Set([firstName]);
-  for(let i=0;i<3;i++){
+  for(let i=0;i<4;i++){
     await click("#car-next");
     ids.add((await read(PROFILE)).car);
     names.add(await locator("#garage-name").innerText());
+    if((await read(PROFILE)).car==="civic") await screenshot("00-original-civic");
   }
-  assert.equal(ids.size,4,"Four distinct cars");
-  assert.equal(names.size,4,"Four distinct names");
+  assert.equal(ids.size,5,"Five distinct cars");
+  assert.ok(ids.has("civic")&&names.has("Honda Civic EG"));
+  assert.equal(names.size,5,"Five distinct names");
   await click("#car-next");
   assert.equal((await read(PROFILE)).car,first,"Car carousel wraps");
   await click('[data-paint="#8e1e38"]');
@@ -255,7 +257,7 @@ try {
 
   assert.deepEqual(network,[],"No network dependencies during offline play");
   assert.deepEqual(errors,[],"No uncaught or console errors");
-  console.log("Offline garage, 4 car models, per-car paint/tuning, persistence, safe chart cap, inversion, road controls, parking exit, cockpit, real PNG photo download, highway walk/re-entry, pause and mobile workshop OK");
+  console.log("Offline garage, 5 car models, per-car paint/tuning, persistence, safe chart cap, inversion, road controls, parking exit, cockpit, real PNG photo download, highway walk/re-entry, pause and mobile workshop OK");
   await context.close();
 } finally {
   await browser.close();

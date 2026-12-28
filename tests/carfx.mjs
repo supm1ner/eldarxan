@@ -18,11 +18,11 @@ test('snow accumulates on stopped cars, sheds under airflow, never jumps in and 
  const underRoof=snowStep(parked,1/60,0,false);assert.ok(underRoof<parked&&underRoof>parked-.002);
 });
 test('actual vehicle GLBs: fleet swaps, paint isolation, working four-axle rim pairs, repair and driver camera',async()=>{
- const [sedan,wagon,van]=await Promise.all(['traffic','wagon','van'].map(sample));
+ const [sedan,wagon,van,civic]=await Promise.all(['traffic','wagon','van','honda-civic-eg'].map(sample));
  const bmw=sedan.clone();const body=findM(bmw,'Paint');body.material=body.material.clone();body.material.name='bmwcar_body1';
  const car=new T.Group(),plates=new T.Group();car.add(bmw,plates);
- const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van});
- assert.equal(CAR_CATALOG.length,4);
+ const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van,civic});
+ assert.equal(CAR_CATALOG.length,5);
  assert.equal(fx.select('special'),false);assert.equal(fx.selected,'bmw');assert.equal(fx.paint('unset'),false);
  assert.equal(fx.paint('#1e59bd'),true);assert.equal(body.material.color.getHexString(),'1e59bd');
  const npcPaint=findM(wagon,'Paint').material.color.getHexString();
@@ -46,6 +46,15 @@ test('actual vehicle GLBs: fleet swaps, paint isolation, working four-axle rim p
  assert.ok(Math.abs(cam.position.x+3.385)<.005&&direction.z<-.98);
  fx.select('van');fx.update(1/60,{...state,cockpit:true});fx.placeDriverCamera(cam);assert.ok(cam.position.y>1.45);
  fx.reset();assert.equal(panel.geometry,before);assert.equal(fx.snow,0);assert.equal(body.material.color.getHexString(),'1e59bd');
+ assert.ok(fx.select('civic')); const authentic=car.getObjectByName('Honda Civic EG');
+ assert.ok(authentic?.visible&&authentic.getObjectByName('civic-eg'));
+ const civicPaint=findM(authentic,'Paint'), originalPaint=findM(civic,'Paint').material.color.getHexString();
+ fx.paint('#743152'); assert.equal(civicPaint.material.color.getHexString(),'743152');
+ assert.equal(findM(civic,'Paint').material.color.getHexString(),originalPaint);
+ fx.update(1/60,{...state,cockpit:false});
+ assert.ok(authentic.children.filter(c=>c.name.startsWith('civic-wheel-')).every(h=>Math.abs(h.rotation.x)>.1));
+ const indicator=findM(authentic,'Indicator');assert.ok(indicator?.material.customProgramCacheKey().includes('civic-turn'));
+ fx.select('bmw');assert.equal(authentic.visible,false);
 });
 test('NPC dents isolate shared source, keep tail controller and reset on recycle',async()=>{
  const source=await sample('traffic'),a=source.clone(),b=source.clone();
@@ -75,9 +84,9 @@ async function geometryOnlyBMW(){
  return (await new GLTFLoader().parseAsync(patched.buffer.slice(patched.byteOffset,patched.byteOffset+patched.byteLength),'')).scene;
 }
 test('BMW high-detail shell dents at the struck corner; detached driver door switches with car',async()=>{
- const [bmw,sedan,wagon,van]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van')]);
+ const [bmw,sedan,wagon,van,civic]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van'),sample('honda-civic-eg')]);
  bmw.scale.setScalar(100);const car=new T.Group(),plates=new T.Group();car.add(bmw,plates);
- const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van});
+ const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van,civic});
  const shell=findM(bmw,'bmwcar_body1'),base=shell.geometry;
  let door;bmw.traverse(o=>{if(!door&&o.isMesh&&/left_door/i.test(o.name))door=o;});
  assert.ok(door);const hinge=new T.Group();car.add(hinge);hinge.attach(door);
@@ -160,13 +169,13 @@ test('secondary indicators are actual left/right lenses in front and tail, isola
 });
 
 test('BMW driver view uses actual model cockpit and clear reversible glazing',async()=>{
- const [bmw,sedan,wagon,van]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van')]);
+ const [bmw,sedan,wagon,van,civic]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van'),sample('honda-civic-eg')]);
  bmw.scale.setScalar(100);const car=new T.Group(),plates=new T.Group();car.add(bmw,plates);
  const nativeInterior=findM(bmw,'bmwcar_interior1'),glass=findM(bmw,'bmwcar_glass1'),trim=findM(bmw,'bmwcar_plast1');
  assert.ok(nativeInterior&&glass&&trim);
  const originalGeometry=nativeInterior.geometry;
  glass.material.opacity=.85;
- const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van});
+ const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van,civic});
  fx.update(1/60,{...state,cockpit:true});
  assert.ok(bmw.visible&&nativeInterior.visible&&trim.visible);
  assert.equal(nativeInterior.geometry,originalGeometry);
