@@ -78,3 +78,47 @@ test("walk through cafe doorway, drink a coffee, and stop at solid counter",()=>
     f.step(90,"KeyA");assert.ok(f.driver.position.x<25);
   }finally{f.restore();}
 });
+
+test("signal timing, actions and photo camera survive switching modes", async()=>{
+  const cssHook=registerHooks({resolve(spec,ctx,next){if(spec.endsWith("interaction.css"))return {url:"data:text/javascript,export default undefined",shortCircuit:true};return next(spec,ctx);}});
+  const {interactions}=await import("../src/interaction.ts");cssHook.deregister();
+  class TinyNode {
+    constructor(){this.dataset={};this.items=new Map();this.attributes=new Map();this.hidden=false;}
+    querySelector(k){if(!this.items.has(k))this.items.set(k,new TinyNode());return this.items.get(k);}
+    querySelectorAll(k){
+      if(k==="[data-rt]")return ["left","right","hazard","headlights","exit","photo"].map(v=>{const n=this.querySelector(v);n.dataset.rt=v;return n;});
+      if(k==="[data-axis]")return ["x","y"].map(v=>{const n=this.querySelector(v);n.dataset.axis=v;return n;});
+      if(k==="[data-shot]")return ["minus","plus","lower","raise","lens","save","close"].map(v=>{const n=this.querySelector(v);n.dataset.shot=v;return n;});
+      return [];
+    }
+    setAttribute(k,v){this.attributes.set(k,v);}
+    append(){} addEventListener(){}
+  }
+  const oldDoc=globalThis.document,oldWindow=globalThis.window,doc=new TinyNode();
+  doc.createElement=()=>new TinyNode();doc.body=new TinyNode();
+  globalThis.document=doc;globalThis.window={setTimeout:()=>0};
+  try {
+    let mode="drive",captures=0, exits=0, toggles=0;
+    const look={yaw:.41,pitch:.12,zoom:1.2,reset(){this.yaw=this.pitch=0;this.zoom=1;}};
+    const controls=interactions(look,{getMode:()=>mode,exitCar(){exits++;return false;}, togglePhoto(){toggles++;},snapshot(){captures++;return{toBlob(){}};},dirty(){}});
+    assert.equal(controls.lights(0).headlights,true);
+    controls.handleKey("KeyF");assert.equal(controls.lights(0).headlights,false);
+    controls.handleKey("KeyZ");const t=performance.now();
+    assert.ok(controls.lights(t).left);assert.ok(!controls.lights(t).right);assert.ok(!controls.lights(t+440).left);
+    controls.handleKey("KeyB");assert.ok(controls.lights(performance.now()).left&&controls.lights(performance.now()).right);
+    controls.handleKey("KeyB");assert.ok(controls.lights(performance.now()).left&&!controls.lights(performance.now()).right);
+    controls.handleKey("KeyE");assert.equal(exits,1);
+    assert.equal(controls.handleKey("KeyW"),false);
+    const cam=new T.PerspectiveCamera();cam.position.set(2,2,7);const target=new T.Vector3(1,0,0);
+    const before=[look.yaw,look.pitch,look.zoom]; controls.beginPhoto(cam,target);mode="photo";controls.modeChanged();
+    controls.framePhoto(cam,1/60,new Set());const p0=cam.position.clone();look.yaw+=0.4;
+    controls.framePhoto(cam,1/60,new Set(["KeyW"]));assert.ok(cam.position.distanceTo(p0)>1);
+    controls.handleKey("Enter");assert.equal(captures,1);controls.handleKey("Escape");assert.equal(toggles,1);
+    controls.endPhoto();assert.deepEqual([look.yaw,look.pitch,look.zoom],before);
+    mode="menu";controls.modeChanged();assert.ok(!controls.lights(performance.now()).left);
+    assert.ok(!controls.handleKey("KeyE"));assert.equal(exits,1);
+  }finally {
+    if(oldDoc)globalThis.document=oldDoc;else delete globalThis.document;
+    if(oldWindow)globalThis.window=oldWindow;else delete globalThis.window;
+  }
+});
