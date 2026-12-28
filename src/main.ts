@@ -624,7 +624,7 @@ async function init() {
   window.addEventListener("keydown", e => {
     if (e.repeat || progression.isOpen || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
       return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
+    if (e.code !== "Escape" && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement))
       return;
     const focused = e.target instanceof HTMLButtonElement && e.target.offsetParent !== null && ["Space", "Enter"].includes(e.code);
     if (focused && (state === "menu" || state === "paused" || state === "photo"))

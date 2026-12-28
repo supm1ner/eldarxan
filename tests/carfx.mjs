@@ -158,3 +158,30 @@ test('secondary indicators are actual left/right lenses in front and tail, isola
    }
  }
 });
+
+test('BMW driver view uses actual model cockpit and clear reversible glazing',async()=>{
+ const [bmw,sedan,wagon,van]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van')]);
+ bmw.scale.setScalar(100);const car=new T.Group(),plates=new T.Group();car.add(bmw,plates);
+ const nativeInterior=findM(bmw,'bmwcar_interior1'),glass=findM(bmw,'bmwcar_glass1'),trim=findM(bmw,'bmwcar_plast1');
+ assert.ok(nativeInterior&&glass&&trim);
+ const originalGeometry=nativeInterior.geometry;
+ glass.material.opacity=.85;
+ const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van});
+ fx.update(1/60,{...state,cockpit:true});
+ assert.ok(bmw.visible&&nativeInterior.visible&&trim.visible);
+ assert.equal(nativeInterior.geometry,originalGeometry);
+ assert.equal(glass.material.opacity,.09);
+ assert.equal(glass.material.depthWrite,false);
+ const camera=new T.PerspectiveCamera(),direction=new T.Vector3();
+ car.rotation.y=Math.PI;fx.placeDriverCamera(camera);camera.getWorldDirection(direction);
+ assert.ok(camera.position.x<-.32&&camera.position.x>-.45&&camera.position.y>1.15&&camera.position.y<1.38);
+ assert.ok(direction.z<-.99&&Math.abs(direction.x)<.01);
+ car.updateWorldMatrix(true,true);
+ // Sightline through native geometry: a forward ray must not hit opaque
+ // trim/interior/hood within the cabin. Glazing remains visible but clear.
+ const ray=new T.Raycaster(camera.position,direction,0,1.10);
+ const block=ray.intersectObjects([nativeInterior,trim,findM(bmw,'bmwcar_body1')],false);
+ assert.equal(block.length,0,'BMW driver gaze must clear dashboard, headrest and roof');
+ fx.update(1/60,{...state,cockpit:false}); assert.equal(glass.material.opacity,.85);assert.equal(bmw.visible,true);
+ fx.select('wagon');fx.update(1/60,{...state,cockpit:true}); assert.equal(bmw.visible,false);
+});

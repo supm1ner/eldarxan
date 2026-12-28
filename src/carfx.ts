@@ -85,15 +85,35 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
   let active:CarId='bmw',interior=false,rolling=0,elapsed=0;
   const hoodPanel:Panel={mesh:rig.hoodMesh,frame:new T.Matrix4()};
   const restoreHood=()=>repair(hoodPanel);
-  const carPoint=new T.Vector3(),carLook=new T.Vector3(),up=new T.Vector3();
+  const carPoint=new T.Vector3(),carLook=new T.Vector3();
+  // The local BMW asset already has a detailed textured cockpit,
+  // steering wheel, screens, seats and door trim. Use it instead of the
+  // simplified shared fallback cabin. Only reduce tint on the native glazing.
+  const bmwWindowMaterials = new Map<Finish,{ opacity:number; depthWrite:boolean; transmission:number|undefined }>();
+  for(const mesh of mannequin.bmw.meshes){
+    const mat = mesh.material as Finish;
+    if(mat.name === 'bmwcar_glass1') bmwWindowMaterials.set(mat,{opacity:mat.opacity,depthWrite:mat.depthWrite,
+      transmission:mat instanceof T.MeshPhysicalMaterial?mat.transmission:undefined});
+  }
+  function setBMWGlazing(clear:boolean){
+    for(const [material,original] of bmwWindowMaterials){
+      material.opacity=clear?.09:original.opacity;
+      material.depthWrite=clear?false:original.depthWrite;
+      if(material instanceof T.MeshPhysicalMaterial && original.transmission!==undefined){
+        const transmission=clear?0:original.transmission;
+        if(material.transmission!==transmission){material.transmission=transmission; material.needsUpdate=true;}
+      }
+    }
+  }
   function visibility(){
     for(const {id} of CAR_CATALOG){
-      const on=id===active&&!interior,kit=mannequin[id];kit.root.visible=on;
+      const on=id===active&&(!interior||id==="bmw"),kit=mannequin[id];kit.root.visible=on;
       for(const h of kit.hubs)h.visible=on;
       // parking() re-parents the BMW door to a distinct scene hinge; include its meshes here.
       if(id==='bmw')for(const mesh of kit.meshes)mesh.visible=on;
     }
-    plates.visible=active==='bmw'&&!interior;rig.root.visible=interior;
+    plates.visible=active==='bmw';rig.root.visible=interior&&active!=='bmw';
+    setBMWGlazing(interior&&active==='bmw');
     rig.root.position.y=active==='van'?.23:active==='wagon'?.045:0;
     rig.hood.color.set(mannequin[active].tone);
   }
@@ -139,14 +159,17 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
       rolling=(rolling+f.speed*dt/.345)%(Math.PI*2);
       for(const h of kit.hubs)h.rotation.set(rolling,h.position.z>0?-f.steer:0,0,'YXZ');
     }
-    if(interior)rig.update(dt,f.speed,f.steer,kit.snow.value);
+    if(interior&&active!=='bmw')rig.update(dt,f.speed,f.steer,kit.snow.value);
   }
   function placeDriverCamera(camera:T.PerspectiveCamera,lookYaw=0,lookPitch=0,_shake=0){
     // A stable head, rather than a camera bolted to suspension pitch/roll.
     // Driver is offset left in local coordinates; positive look yaw looks right.
-    const y=1.255+rig.root.position.y, yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+.065;
+    const native=active==='bmw';
+    const y=native?1.245:1.255+rig.root.position.y,
+      yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(native?.04:.065);
+    const eyeX=.385, eyeZ=native?-.267:-.225;
     const bodyYaw=car.rotation.y, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
-    carPoint.set(car.position.x+.385*c-.225*s, car.position.y+y, car.position.z-.385*s-.225*c);
+    carPoint.set(car.position.x+eyeX*c+eyeZ*s, car.position.y+y, car.position.z-eyeX*s+eyeZ*c);
     const direction= Math.PI-bodyYaw+yaw;
     carLook.set(carPoint.x+Math.sin(direction)*Math.cos(pitch)*9,carPoint.y-Math.sin(pitch)*9,carPoint.z-Math.cos(direction)*Math.cos(pitch)*9);
     camera.position.copy(carPoint);camera.up.set(0,1,0);camera.lookAt(carLook);
