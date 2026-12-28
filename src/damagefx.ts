@@ -56,7 +56,8 @@ export function crushPoint(x:number,y:number,z:number,hits:readonly Hit[],out:T.
      const end=hit.zone==='front'?1:-1,center=side*.48;
      const w=side===0?1.34:1.09;
      const q=((x-center)/w)**2+((y-.69)/1.03)**2+((z-2.22*end)/1.31)**2;
-     const f=falloff(q);
+     const wheelEdge=falloff(((Math.abs(x)-.90)/.35)**2+((Math.abs(z)-1.45)/.62)**2+((y-.49)/.52)**2);
+     const f=falloff(q)*(1-.80*wheelEdge);
      // Front/rear compression on the bumper and bonnet; the folded metal ridge
      // rises near the edge of the strike instead of oscillating across the car.
      dz-=end*.435*crush*f;
@@ -150,6 +151,8 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwearPoint=(damageFrame*vec4(transformed,1.)).xyz;');
    shader.fragmentShader=`uniform float damageCount; uniform vec4 damageMarks[8]; varying vec3 wearPoint;
       float wearHash(vec2 p){return fract(sin(dot(p,vec2(81.17,207.73)))*43758.55);}
+      float wearNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(wearHash(i),wearHash(i+vec2(1,0)),f.x),mix(wearHash(i+vec2(0,1)),wearHash(i+vec2(1,1)),f.x),f.y);}
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    float abrasion=0.; float gouge=0.; float stress=0.;
@@ -164,21 +167,24 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
         vec2 extent=fl?vec2(.83,.42):vec2(1.13,.35);
         float center=length(uv/extent);
         float mask=(1.-smoothstep(.40,1.,center))*(1.-smoothstep(.32,.83,dep));
-        vec2 grid=uv*vec2(10.,125.);
-        float row=floor(grid.y+.37*sin(grid.x*1.2));
-        float scratch=wearHash(vec2(row,float(i)));
-        float stripe=1.-smoothstep(.10,.30,abs(fract(grid.y+.37*sin(grid.x*1.2))-.5));
-        float taper=1.-smoothstep(.22,.58,abs(uv.x+(scratch-.5)*.4));
-        float chip=wearHash(floor(uv*vec2(102.,145.))+float(i)*14.);
-        float gritty=smoothstep(.68,.94,chip);
-        float a=smoothstep(.22,.82,mask*m.w*(.7+.6*wearHash(floor(uv*18.))));
-        abrasion=max(abrasion,a*(.55+.45*gritty));
-        gouge=max(gouge,mask*stripe*taper*smoothstep(.38,.88,scratch)*smoothstep(.03,.50,m.w));
+        // Contact marks are a handful of interrupted, mostly parallel scores.
+        // Irregular pressure and staggered lengths prevent a grid / stipple look.
+        vec2 track=uv;
+        track.y+=.095*track.x+.012*sin(track.x*9.+float(i)*1.7);
+        float row=floor(track.y*24.);
+        float seed=wearHash(vec2(row,float(i)));
+        float stripe=1.-smoothstep(.032+.028*seed,.105+.05*seed,abs(fract(track.y*24.)-(.29+.42*seed)));
+        float taper=1.-smoothstep(.15,.48,abs(track.x+(seed-.5)*.78));
+        float draw=smoothstep(.25,.57,wearNoise(vec2(track.x*9.,row*.42+float(i)*4.)));
+        float rough=wearNoise(uv*vec2(5.5,16.)+float(i));
+        float a=smoothstep(.26,.75,mask*m.w*(.60+.58*rough));
+        abrasion=max(abrasion,a*(.54+.46*rough));
+        gouge=max(gouge,mask*stripe*taper*draw*smoothstep(.33,.76,seed)*smoothstep(.025,.4,m.w));
         stress=max(stress,mask*smoothstep(.36,.93,m.w));
       }
    }
    ${kind==='paint'?`diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.080,.081,.079),abrasion*.72);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.48,.42),clamp(gouge*.94+abrasion*.24,0.,.82));`
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.36,.32),clamp(gouge*.88+abrasion*.17,0.,.74));`
       :kind==='glass'?`float crack=stress*(1.-smoothstep(.095,.45,abs(fract(6.4*atan(wearPoint.y-.71,wearPoint.x-.45)+wearPoint.z*7.)-.5)));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.43,.45),clamp(crack*.77+gouge*.82,0.,.76));diffuseColor.a=max(diffuseColor.a,crack*.89);`
       : 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.058,.06),abrasion*.55);'}
