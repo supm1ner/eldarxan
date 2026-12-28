@@ -4,7 +4,7 @@ let seed = 777;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // Sixteen floors per atlas, with individually illuminated rooms and blinds.
-function facade(kind: number) {
+function facade(kind: number, software: boolean) {
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 2048;
@@ -46,7 +46,27 @@ function facade(kind: number) {
   map.wrapS = map.wrapT = T.RepeatWrapping;
   map.anisotropy = 4;
   map.colorSpace = T.SRGBColorSpace;
-  return new T.MeshBasicMaterial({ map });
+  // Separate lit interiors from concrete, mullions and cool reflective glass.
+  if (software) return new T.MeshBasicMaterial({ map });
+  const mat = new T.MeshStandardMaterial({
+    map,
+    roughness: 0.48,
+    metalness: 0.22,
+    emissiveMap: map,
+    emissive: 0xffffff,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `
+      #include <emissivemap_fragment>
+      float lit=smoothstep(.15,.46,max(totalEmissiveRadiance.r,totalEmissiveRadiance.b));
+      totalEmissiveRadiance*=lit*1.55;
+      diffuseColor.rgb*=.49-lit*.34;
+    `,
+    );
+  };
+  return mat;
 }
 
 export function winter(
@@ -54,14 +74,19 @@ export function winter(
   garage: T.Group,
   road: T.Group,
   kit: T.Group,
+  software: boolean,
 ) {
-  const faces = [0, 1, 2].map(facade);
+  const faces = [0, 1, 2].map((k) => facade(k, software));
   const snow = new T.MeshBasicMaterial({
     color: 0x566e90,
     vertexColors: true,
     side: T.DoubleSide,
   });
-  const trim = new T.MeshBasicMaterial({ color: 0x798ca6, vertexColors: true });
+  const trim = new T.MeshStandardMaterial({
+    color: 0x7787a7,
+    vertexColors: true,
+    roughness: 0.72,
+  });
   const blocks: T.Group[] = [];
   function build(parent: T.Group, driving: boolean) {
     const matrices = new Map<string, T.Matrix4[]>();
@@ -122,9 +147,9 @@ export function winter(
             -8,
             6 - i * 32,
             1,
-            0.48 + random() * 0.46,
-            1.13,
-            0,
+            0.68 + random() * 0.45,
+            1.04,
+            random() * 0.32 - 0.16,
           );
           tower(
             (kind + 1) % 3,
@@ -139,22 +164,56 @@ export function winter(
         }
       }
     } else {
-      add("Bank", 0, 0, -6.47, 1, 1.3, 1, Math.PI / 2);
+      add("Bank", 0, 0, 24, 1, 1.3, 1, Math.PI / 2);
       for (const s of [-1, 1]) {
         for (let i = 0; i < 6; i++) {
           const scale = 0.54 + random() * 0.66;
           add(
             "Spruce",
-            s * (6 + i * 1.52),
+            s * (34 + random() * 2),
             -0.46,
-            -9 - random() * 5,
+            20 - i * 12,
             scale,
             scale,
             scale,
             random() * 6,
           );
         }
-        add("Bank", s * 5.5, 0, -3, 0.97, 1.33, 1);
+        add("Bank", s * 32, 0, -3, 0.97, 1.33, 1);
+      }
+      for (let j = 0; j < 7; j++) {
+        for (const side of [-1, 1])
+          tower(
+            j % 3,
+            side * 56,
+            -5,
+            j * 32 - 100,
+            1,
+            0.6 + random() * 0.55,
+            1,
+            0.15,
+          );
+        tower(
+          (j + 2) % 3,
+          j * 31 - 93,
+          -7,
+          68,
+          1,
+          0.56 + random() * 0.4,
+          1,
+          0.07,
+        );
+        if (j !== 3)
+          tower(
+            (j + 1) % 3,
+            j * 31 - 93,
+            -6,
+            -82,
+            1,
+            0.55 + random() * 0.5,
+            1,
+            0.06,
+          );
       }
       for (let i = -5; i <= 5; i++) {
         const k = (i + 6) % 3;
@@ -201,7 +260,7 @@ export function winter(
     road.add(block);
   }
   const particles = new T.BufferGeometry();
-  const coords = new Float32Array(6400 * 3);
+  const coords = new Float32Array((software ? 2200 : 6400) * 3);
   for (let i = 0; i < coords.length; i++) coords[i] = random();
   particles.setAttribute("position", new T.BufferAttribute(coords, 3));
   const uniforms = {
@@ -223,7 +282,7 @@ export function winter(
         fract(position.y-time*(.072+.09*r))*14.,
         -1.-fract(position.z-offset/55.)*55.);
 
-      p.z+=cameraPosition.z;
+      p.z+=cameraPosition.z; p.x+=cameraPosition.x;
       vec4 mv=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
       gl_PointSize=clamp(height*(.016+.04*r)/max(1.,-mv.z),1.2,10.);
@@ -239,6 +298,7 @@ export function winter(
   const flakes = new T.Points(particles, shader);
   flakes.frustumCulled = false;
   flakes.renderOrder = 10;
+  flakes.layers.set(0);
   scene.add(flakes);
   return (dt: number, distance: number, speed: number) => {
     blocks.forEach(

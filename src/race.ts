@@ -1,123 +1,107 @@
-export type Vehicle = { x: number; z: number; speed: number; passed: boolean };
-const lanes = [-6, -2, 2, 6];
-export class Race {
-  speed = 0;
-  steering = 0;
-  lateral = 0;
-  roll = 0;
-  braking = false;
-  private rubbing = false;
-  private held = 0;
-  private previous = 0;
-  private throttle = 0;
-  x = 2;
-  distance = 0;
+import { Vehicle, clamp } from "./vehicle.ts";
+import { population, plan, moveTraffic, type Driver } from "./traffic.ts";
+export class Race extends Vehicle {
   points = 0;
   combo = 1;
   remaining = 0;
   message = "";
   timer = 0;
   impact = 0;
-  traffic: Vehicle[] = [];
-  constructor() {
-    for (let i = 0; i < 16; i++) {
-      const lane = i % 4;
-      this.traffic.push({
-        x: lanes[lane],
-        z: -24 - i * 17,
-        speed: [23, 19, 17, 14][lane],
-        passed: false,
-      });
-    }
-  }
+  traffic: Driver[] = population();
+  planning = 0;
+  parking = false;
+  drift = 0;
   event(message: string) {
     this.message = message;
     this.timer = 1.6;
   }
-  hit() {
-    this.speed *= 0.44;
+  hit(message: string) {
+    if (this.impact > 0) return;
     this.combo = 1;
     this.remaining = 0;
-    this.impact = 0.5;
-    this.event("Столкновение · серия сброшена");
+    this.impact = 0.38;
+    this.event(message);
+  }
+  reset(parking = this.parking) {
+    const fresh = new Race();
+    fresh.parking = parking;
+    Object.assign(this, fresh);
   }
   step(dt: number, keys: Set<string>) {
-    const gas = keys.has("KeyW") || keys.has("ArrowUp");
-    const brake =
-      keys.has("KeyS") || keys.has("ArrowDown") || keys.has("Space");
-    const steer =
-      Number(keys.has("KeyD") || keys.has("ArrowRight")) -
-      Number(keys.has("KeyA") || keys.has("ArrowLeft"));
-    this.remaining -= dt;
     this.timer -= dt;
     this.impact = Math.max(0, this.impact - dt);
+    this.remaining -= dt;
     if (this.remaining <= 0) this.combo = 1;
-    this.braking = brake;
-    this.throttle +=
-      (Number(gas && !brake) - this.throttle) * (1 - Math.exp(-dt * 14));
-    const drag = 0.48 + 0.0011 * this.speed ** 2;
-    const power = this.throttle * (7.4 - 0.023 * this.speed);
-    this.speed = Math.max(0, this.speed + dt * ((brake ? -12 : power) - drag));
-
-    // A short tap is a correction. A held key progressively opens up the turn.
-    this.held = steer && steer === this.previous ? this.held + dt : 0;
-    this.previous = steer;
-    const demand = steer * (0.48 + 0.52 * Math.min(1, this.held / 0.32));
-    const response = steer === 0 ? 21 : this.lateral * steer < 0 ? 19 : 12;
-    this.steering += (demand - this.steering) * (1 - Math.exp(-dt * response));
-    const limit = Math.min(this.speed * 0.34, 6.6 - 0.024 * this.speed);
-    const before = this.lateral;
-    this.lateral = this.steering * limit;
-    this.x += (before + this.lateral) * dt * 0.5;
-    const tilt = Math.max(
-      -0.043,
-      Math.min(0.043, ((this.lateral - before) / dt) * 0.002),
-    );
-    this.roll += (tilt - this.roll) * (1 - Math.exp(-dt * 9));
-    if (Math.abs(this.x) >= 7) {
-      this.x = Math.sign(this.x) * 7;
-      if (!this.rubbing && Math.abs(this.lateral) > 1.3) {
-        this.speed *= 0.85;
-        this.combo = 1;
-        this.remaining = 0;
-        this.impact = 0.22;
-        this.event("Касание отбойника");
+    const old = this.distance;
+    this.drive(dt, keys);
+    if (this.magnitude > 7 && Math.abs(this.slip) > 0.21) {
+      this.drift += Math.abs(this.slip) * this.magnitude * dt * 9;
+      this.event(
+        "Занос  " + Math.round((Math.abs(this.slip) * 180) / Math.PI) + "°",
+      );
+      if (this.drift > 1) {
+        this.points += Math.floor(this.drift);
+        this.drift %= 1;
       }
-      this.rubbing = true;
-      this.lateral = 0;
-      this.steering = 0;
-    } else this.rubbing = false;
-    this.distance += this.speed * dt;
-    for (const v of this.traffic) {
-      v.z += (this.speed - v.speed) * dt;
-      const gap = Math.abs(v.x - this.x);
+    }
+    const width =
+      0.94 * Math.abs(Math.cos(this.yaw)) + 2.32 * Math.abs(Math.sin(this.yaw));
+    const length =
+      0.94 * Math.abs(Math.sin(this.yaw)) + 2.32 * Math.abs(Math.cos(this.yaw));
+    const wall = (this.parking ? 32 : 8) - width;
+    if (Math.abs(this.x) > wall) {
+      this.x = Math.sign(this.x) * wall;
+      if (Math.abs(this.vx) > 1.3) this.hit("Касание отбойника");
+      this.rebound(-Math.sign(this.x), 0);
+    }
+    if (this.parking) {
       if (
-        Math.abs(v.z) < 4.5 &&
-        gap < 1.86 &&
-        (v.z > 0 || Math.abs(v.z) < 4.2)
+        this.distance > 43 &&
+        Math.abs(this.x) < 7 &&
+        Math.cos(this.yaw) > 0.86
       ) {
-        // Resolve a side scrape without teleporting the other car ahead.
-        const side = Math.sign(this.x - v.x) || 1;
-        this.x = Math.max(-7, Math.min(7, v.x + side * 1.87));
-        this.lateral = 0;
-        this.steering = 0;
-        if (!this.impact) {
-          this.speed *= 0.87;
-          this.impact = 0.32;
-          this.combo = 1;
-          this.remaining = 0;
-          this.event("Боковой контакт");
+        this.parking = false;
+        this.distance = 0;
+        this.yaw = this.rate = this.lateral = 0;
+        this.event("МКАД · внешний круг");
+      } else if (this.distance > 46 - length || this.distance < -24 + length) {
+        this.distance = clamp(this.distance, -24 + length, 46 - length);
+        this.rebound(0, this.distance > 0 ? -1 : 1);
+      }
+      return;
+    }
+    this.planning -= dt;
+    if (this.planning <= 0) {
+      plan(this.traffic, this.x, this.forward);
+      this.planning = 0.2;
+    }
+    moveTraffic(this.traffic, dt, this.x, this.forward);
+    for (const v of this.traffic) {
+      v.z += this.distance - old - v.speed * dt;
+      const gap = Math.abs(v.x - this.x);
+      const overlapX = width + 0.91 - gap,
+        overlapZ = length + 2.18 - Math.abs(v.z);
+      if (overlapX > 0 && overlapZ > 0) {
+        this.hit("Столкновение · серия сброшена");
+        if (overlapX < overlapZ) {
+          const side = Math.sign(this.x - v.x) || 1;
+          this.x = clamp(this.x + side * overlapX, -wall, wall);
+          this.rebound(side, 0);
+          v.goal = clamp(Math.round((v.x + 6) / 4) * 4 - 6, -6, 6);
+        } else {
+          const dir = v.z <= 0 ? -1 : 1;
+          v.z += dir * overlapZ;
+          const delta = (v.speed - this.forward) * 1.12;
+          if (delta * dir > 0) {
+            this.speed += delta * Math.cos(this.yaw);
+            this.lateral -= delta * Math.sin(this.yaw);
+          }
         }
         v.passed = true;
-      } else if (Math.abs(v.z) < 4.5 && gap < 1.86 && v.z <= 0) {
-        this.hit();
-        v.passed = false;
-        this.speed = Math.min(this.speed, v.speed * 0.8);
-        v.z = -4.55;
       }
       if (v.z > 0 && !v.passed) {
         v.passed = true;
-        if (this.speed > v.speed + 2) {
+        if (this.forward > v.speed + 2) {
           const close = gap < 3.6;
           const gain = (close ? 250 : 50) * this.combo;
           this.points += gain;
@@ -128,15 +112,28 @@ export class Race {
           this.event((close ? "Впритирку" : "Обгон") + "  +" + gain);
         }
       }
-      if (v.passed && v.z < -15) v.passed = false;
-      // Four cars per lane, spaced 68 m apart on a repeating track.
-      if (v.z > 24) {
-        v.z -= 272;
-        v.passed = false;
-      }
-      if (v.z < -292) {
-        v.z += 272;
-        v.passed = false;
+      if (v.z < -15) v.passed = false;
+      if (v.z > 55 || v.z < -390) {
+        const behind = v.z < 0;
+        const z = behind ? 46 : -315;
+        const lane = [-6, -2, 2, 6]
+          .sort((a, b) => Math.abs(a - v.x) - Math.abs(b - v.x))
+          .find((l) =>
+            this.traffic.every(
+              (o) =>
+                o === v ||
+                Math.abs(o.z - z) > 26 ||
+                Math.min(Math.abs(o.x - l), Math.abs((o.goal ?? o.x) - l)) > 2,
+            ),
+          );
+        if (lane !== undefined) {
+          v.x = v.goal = lane;
+          v.z = z;
+          v.passed = behind;
+          v.indicator = 0;
+          v.speed = v.desired ?? 22;
+          v.wait = 2;
+        }
       }
     }
   }

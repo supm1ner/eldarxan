@@ -47,7 +47,7 @@
     </svg>
     <header>
       <div class="brand"><i></i>ELDARHANKA</div>
-      <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.1.1</small>
+      <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.2</small>
       <div id="best">
         <svg><use href="#cup" /></svg><b id="record">0</b>
       </div>
@@ -79,6 +79,15 @@
       </div>
       <button id="start" disabled>Загрузка…</button>
     </footer>
+    <div class="drive" id="place"></div>
+    <div id="walk">
+      <button id="enter" disabled>Подойди к машине</button
+      ><span>WASD · Идти　 Shift · Бег　 Esc · Назад</span>
+      <div>
+        <button data-key="KeyA">←</button><button data-key="KeyW">↑</button
+        ><button data-key="KeyS">↓</button><button data-key="KeyD">→</button>
+      </div>
+    </div>
     <div class="drive" id="score">
       <small>ОЧКИ</small><strong id="points">0</strong><b id="combo">×1</b>
       <div id="event"></div>
@@ -88,10 +97,11 @@
       <div><i id="rpm"></i></div>
     </div>
     <div class="drive" id="keys">
-      W / S　 Газ и тормоз　　 A / D　 Руль　　 C　 Камера　　 R　 Заново　　 Esc　 Пауза
+      W S · Газ и тормоз　 A D · Руль　 Пробел · Ручник　 C · Камера　 R · Сброс
     </div>
     <div class="drive" id="touch">
       <button data-key="KeyA">‹</button><button data-key="KeyD">›</button
+      ><button data-key="Space">Ручник</button
       ><button data-key="KeyS">Тормоз</button
       ><button data-key="KeyW">Газ</button>
     </div>

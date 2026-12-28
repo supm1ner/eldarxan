@@ -58,6 +58,32 @@ for i in range(3):
     box(0,0,z+2.4,9.24,7.24,.19,roof)
     box(2,1,z+2.5,.19,.19,6,(.09,.13,.18))
     box(2,1,z+8.5,.48,.48,.52,(1,.015,.008))
+    # Projecting loggias, glazed curtain wall fins and limestone pilasters.
+    stone=(.22,.25,.32)
+    for sign in (-1,1):
+        if i==0:
+            for a in [-9,-3,3,9]:
+                for level in range(1,16):
+                    x=sign*12.62
+                    box(x,a,level*3,1.35,3.8,.14,roof)
+                    box(sign*13.21,a,level*3+.14,.12,3.8,.81,(.055,.084,.137))
+                    box(sign*13.21,a,level*3+.95,.12,3.8,.07,roof)
+                    box(x,a-1.82,level*3,1.32,.15,3,stone)
+        if i==1:
+            for w,d,z0,h in [(24,22,0,30),(19,18,30,18),(14,14,48,12)]:
+                for j in range(9):
+                    box(sign*w/2,d*(j/8-.5),z0,.52,.33,h,stone)
+                    box(w*(j/8-.5),sign*d/2,z0,.33,.52,h,stone)
+            for j in range(4):
+                box(0,0,60+j*2,11-2*j,11-2*j,2,stone)
+            box(0,0,68,.64,.64,13,roof)
+        if i==2:
+            for j in range(17):
+                box(sign*11.53,19*(j/16-.5),0,.29,.12,69,(.09,.16,.23))
+                box(23*(j/16-.5),sign*9.51,0,.14,.29,69,(.09,.16,.23))
+            for j in range(1,24):
+                box(0,0,j*3-.08,23.27,19.27,.1,(.2,.3,.38))
+        box(0,sign*10,0,24,1,4,stone)
     finish('Roof'+str(i))
 reset()
 box(0,0,0,.24,.24,2,(.062,.044,.032))

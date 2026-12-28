@@ -7,13 +7,15 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
-  page.on("pageerror", console.error);
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
   page.on("console", (m) => {
-    if (m.type() === "error") console.log(m.text().slice(0, 200));
+    if (m.type() === "error") errors.push(m.text().slice(0, 500));
   });
+  const ready = () => page.waitForSelector("#start:enabled");
   await page.goto(pathToFileURL("dist/ELDARHANKA.html").href);
-  await page.waitForSelector("#start:enabled");
-  assert.equal(await page.textContent("#start"), "Начать заезд");
+  await ready();
+  assert.equal(await page.textContent("#start"), "На парковку");
   const key = "eldarhanka-01";
   const get = () =>
     page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
@@ -26,9 +28,16 @@ try {
   assert.notEqual(profile.shirt, next.shirt);
   assert.notEqual(profile.name, next.name);
   await page.reload();
-  await page.waitForSelector("#start:enabled");
+  await ready();
   assert.deepEqual(next, await get());
   await page.evaluate(() => document.querySelector("#start").click());
+  assert.equal(await page.getAttribute("body", "data-state"), "walk");
+  await page.keyboard.down("w");
+  await page.waitForSelector("#enter:enabled", { timeout: 120000 });
+  await page.keyboard.up("w");
+  await page.keyboard.press("e");
+  await page.waitForSelector("#kmh", { timeout: 120000 });
+  assert.equal(await page.getAttribute("body", "data-state"), "drive");
   await page.keyboard.down("w");
   await page.waitForFunction(
     () => Number(document.querySelector("#kmh").textContent) > 0,
@@ -38,9 +47,10 @@ try {
   await page.waitForFunction(
     () => Number(document.querySelector("#kmh").textContent) === 0,
   );
+  assert.deepEqual(errors, []);
   await page.keyboard.press("Escape");
   assert.equal(await page.getAttribute("body", "data-state"), "paused");
-  console.log("Offline profile, start, throttle and pause OK");
+  console.log("Profile, walking, entry, throttle, restart and pause OK");
 } finally {
   await browser.close();
 }

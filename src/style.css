@@ -360,3 +360,55 @@ p {
     margin: 2px;
   }
 }
+#walk {
+  display: none;
+  position: absolute;
+  bottom: 6%;
+  width: 100%;
+  text-align: center;
+}
+body[data-state="walk"] #walk {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+#enter {
+  padding: 0 24px;
+  background: var(--accent);
+  color: black;
+  font-size: 17px;
+}
+#enter:disabled {
+  background: #0b1528cc;
+  color: white;
+}
+#walk div {
+  display: none;
+}
+#place {
+  position: absolute;
+  left: var(--pad);
+  bottom: 14%;
+  font: 600 12px var(--display);
+  color: var(--accent);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #walk div {
+    display: flex;
+    gap: 6px;
+  }
+  #walk button[data-key] {
+    width: 19vw;
+    height: 57px;
+  }
+  #walk span {
+    display: none;
+  }
+  #place {
+    bottom: 26%;
+    font-size: 10px;
+  }
+  #touch button {
+    font-size: 12px;
+  }
+}

@@ -1,4 +1,4 @@
-import { asphaltMaterial } from "./asphalt";
+import { pavement } from "./asphalt";
 import { winter } from "./winter";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -216,7 +216,7 @@ function paving(road: boolean) {
   t.anisotropy = 8;
   return t;
 }
-export function world(scene: T.Scene, kit: T.Group) {
+export function world(scene: T.Scene, kit: T.Group, software: boolean) {
   scene.environment = environment();
   scene.environmentIntensity = 1.15;
   const sky = skyline();
@@ -229,28 +229,15 @@ export function world(scene: T.Scene, kit: T.Group) {
   const rim = new T.DirectionalLight(0x9cadff, 2.8);
   rim.position.set(-5, 3, -3);
   scene.add(light, rim, new T.HemisphereLight(0xfffaff, 0x927c91, 1.1));
-  const under = new T.Mesh(
-    new T.PlaneGeometry(90, 90),
-    new T.MeshBasicMaterial({ color: 0x040411 }),
-  );
-  under.rotation.x = -Math.PI / 2;
-  under.position.y = -4;
-  garage.add(under);
-  const floor = paving(false);
-  floor.repeat.set(3, 3);
-  const lot = new T.Mesh(
-    new T.PlaneGeometry(36, 36),
-    new T.MeshBasicMaterial({ map: floor, transparent: true, opacity: 0.82 }),
-  );
-  lot.rotation.x = -Math.PI / 2;
-  garage.add(lot);
-  const asphalt = paving(true);
-  asphalt.repeat.y = 20;
-  const wet = asphaltMaterial(asphalt);
-  const freeway = new T.Mesh(new T.PlaneGeometry(16, 320), wet.material);
-  freeway.rotation.x = -Math.PI / 2;
-  freeway.position.z = -140;
-  road.add(freeway);
+  const lot = pavement(paving(false), true, software),
+    wet = pavement(paving(true), false, software);
+  garage.add(lot.plane);
+  road.add(wet.plane);
+  const lamp = new T.PointLight(0xffc48a, 105, 19, 2);
+  const blue = new T.PointLight(0x78baff, 90, 17, 2);
+  lamp.position.set(-4, 5, 1);
+  blue.position.set(6, 4, -3);
+  garage.add(lamp, blue);
   const parts = new Map<number, T.BufferGeometry[]>();
   function box(
     x: number,
@@ -271,28 +258,41 @@ export function world(scene: T.Scene, kit: T.Group) {
       );
     parts.clear();
   }
-  box(0, 0.27, -7, 34, 0.54, 0.35, 0x3f5069);
-  box(0, 0.565, -7, 34, 0.064, 0.43, 0xbbccea);
-  for (let i = -16; i < 17; i++) {
-    box(i, 0.75, -7, 0.042, 0.7, 0.04, 0x181830);
-    if (i % 3 === 0) {
-      box(i, 0.29, -6.8, 0.34, 0.04, 0.05, 0xffd5a4);
-      glow(garage, i, 0.3, -6.76, 1.65, 0.8, 0xffac55, 0.8);
-      ground(garage, i, -5.7, 1.5, 6, 0xff9752, 0.45);
+  const exit = canvas(1024, 176);
+  exit.fillStyle = "#063959";
+  exit.fillRect(0, 0, 1024, 176);
+  exit.strokeStyle = "white";
+  exit.lineWidth = 7;
+  exit.strokeRect(6, 6, 1012, 164);
+  exit.fillStyle = "white";
+  exit.font = "bold 92px sans-serif";
+  exit.textAlign = "center";
+  exit.fillText("↑   ВЫЕЗД   МКАД   ↑", 512, 121);
+  const sign = new T.Mesh(
+    new T.PlaneGeometry(14, 2.4),
+    new T.MeshBasicMaterial({ map: texture(exit) }),
+  );
+  sign.position.set(0, 5.6, -44);
+  garage.add(sign);
+  for (const s of [-1, 1]) {
+    box(s * 19.7, 0.58, -46, 24.6, 1.16, 0.5, 0x354261);
+    box(s * 19.7, 1.19, -46, 24.6, 0.09, 0.55, 0xbbd8e6);
+    box(s * 7.1, 3, -44, 0.26, 6, 0.22, 0x344764);
+    box(s * 32, 0.56, -11, 0.5, 1.12, 70, 0x384867);
+    for (let i = 0; i < 5; i++) {
+      const z = 21 - i * 16;
+      box(s * 32, 4, z, 0.18, 8, 0.18, 0x161b2c);
+      box(s * 31.4, 8, z, 1.4, 0.15, 0.24, 0xffeee0);
+      glow(garage, s * 31.4, 8, z + 0.1, 7, 5, 0xffc47a, 0.96);
+      ground(garage, s * 29, z, 13, 16, 0xffbf76, 0.31);
     }
   }
-  for (const y of [0.64, 0.86, 1.09]) box(0, y, -7, 35, 0.035, 0.04, 0x191b32);
-  for (const s of [-1, 1]) {
-    box(s * 5.5, 2, -5, 0.073, 4, 0.08, 0x17192d);
-    box(s * 5.5, 3.99, -5, 1.9, 0.05, 0.11, 0xf3eeff);
-    glow(garage, s * 5.5, 3.98, -4.95, 4, 1.6, 0xa0baff, 0.88);
-    ground(garage, s * 4, -1, 4, 11, 0x769fff, 0.74);
-  }
+  box(0, 0.58, 24, 64, 1.16, 0.45, 0x314265);
   finish(garage);
   const poles = new T.Group();
   road.add(poles);
   for (const s of [-1, 1]) {
-    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x202c40);
+    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x2b3549);
     box(s * 8.2, 1.07, -140, 0.45, 0.065, 320, 0x8397b3);
     box(s * 15, 0, -140, 14, 0.01, 320, 0x465577);
     for (let i = -1; i < 12; i++) {
@@ -342,8 +342,8 @@ export function world(scene: T.Scene, kit: T.Group) {
   }
   finish(signs);
   const fog = new T.FogExp2(0x283958, 0.0105);
-  const haze = new T.FogExp2(0x405073, 0.0038);
-  const snowfall = winter(scene, garage, road, kit);
+  const haze = new T.FogExp2(0x34436a, 0.0058);
+  const snowfall = winter(scene, garage, road, kit, software);
   return {
     resize(aspect: number) {
       const w = Math.min(1, aspect / 2),
@@ -357,10 +357,11 @@ export function world(scene: T.Scene, kit: T.Group) {
       dt: number,
       speed: number,
       x: number,
-      lateral: number,
-      braking: boolean,
+      yaw: number,
+      running: boolean,
     ) {
-      wet.conditions.set(distance % 24, x, lateral, Number(braking));
+      wet.update(x, 0, yaw, distance, running);
+      lot.update(x, -distance, yaw, 0, running);
       const pool = 0.5 + 0.5 * Math.cos((distance * Math.PI) / 12);
       light.intensity = driving ? 0.42 + pool * 1.6 : 1.75;
       light.position.set(
@@ -374,12 +375,11 @@ export function world(scene: T.Scene, kit: T.Group) {
         ? 0.23 * Math.sin(distance * 0.13) + x * 0.065
         : 0;
       signs.position.z = distance % 192;
-      snowfall(dt, distance, speed);
+      snowfall(dt, driving ? distance : 0, speed);
       garage.visible = !driving;
       road.visible = driving;
       scene.fog = driving ? fog : haze;
       poles.position.z = distance % 24;
-      asphalt.offset.y = (distance / 16) % 1;
     },
   };
 }
