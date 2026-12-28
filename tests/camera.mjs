@@ -72,3 +72,10 @@ test("right-drag and optional free look, manual input holds and center can be di
     canvas.onpointermove({pointerType:"mouse",pointerId:7,movementX:10,movementY:0});assert.ok(look.yaw>locked);
   }finally{if(old)Object.defineProperty(globalThis,"localStorage",old);else delete globalThis.localStorage;}
 });
+
+test("compact landscape keeps car above touch controls",()=>{
+ const a=cam(),b=cam();a.aspect=b.aspect=1.6;
+ new DriverView().step(a,1/60,make());
+ new DriverView().step(b,1/60,make({compactHud:true}));
+ assert.ok(project(b,2,0,2.25).y>project(a,2,0,2.25).y+.12);
+});

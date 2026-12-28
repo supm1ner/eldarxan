@@ -738,6 +738,7 @@ async function init() {
       const cameraPose = driverView.step(camera, dt, {
         x: race.x, z: cz, yaw: race.yaw, speed: race.speed, lateral: race.lateral,
         parking: race.parking, view, rear: rearLook, height: carfx.selected === "van" ? 2.1 : 1.57,
+        compactHud: innerHeight < 530 && (innerWidth <= 760 || matchMedia("(pointer: coarse)").matches),
         lookYaw: look.yaw, lookPitch: look.pitch, zoom: look.zoom
       });
       if (cameraPose.cockpit) carfx.placeDriverCamera(camera, cameraPose.yaw, cameraPose.pitch, 0);

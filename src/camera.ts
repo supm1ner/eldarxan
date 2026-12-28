@@ -20,7 +20,7 @@ export function gameplayFov(view: number, aspect: number, speed: number) {
 type DriveCameraFrame = {
   x: number; z: number; yaw: number; speed: number; lateral: number;
   parking: boolean; view: number; rear: boolean;
-  height: number;
+  height: number; compactHud?: boolean;
   lookYaw: number; lookPitch: number; zoom: number;
 };
 export class DriverView {
@@ -63,7 +63,7 @@ export class DriverView {
     this.orbitYaw=snap?yaw:dampAngle(this.orbitYaw,yaw,dt,f.rear?17:15);
     const rest=high?.44:.27;
     const angle=clamp(rest+(f.rear?0:f.lookPitch),high?.26:.10,1.02);
-    const dist=(high?9.4:6.9)+tall + Math.min(1.1,Math.abs(f.speed)*.018);
+    const dist=(high?9.4:6.9)+tall + Math.min(1.1,Math.abs(f.speed)*.018)+(f.compactHud?.55:0);
     const radius=Math.max(high?7.4:5.1,dist*f.zoom);
     this.elevation=snap?angle:damp(this.elevation,angle,dt,14);
     this.radius=snap?radius:damp(this.radius,radius,dt,12);
@@ -72,7 +72,7 @@ export class DriverView {
     // The center remains visible at every orbit angle, unlike a forward-only
     // look target. The small bias gives ample road ahead without losing the car.
     const focusY=1.03+tall*.30;
-    const ahead=(high?3.1:3.75)*clamp(Math.cos(this.elevation)*1.2,.25,1)*clamp((this.radius-4)/2.6,.38,1);
+    const ahead=(high?3.1:3.75)*(f.compactHud?.40:1)*clamp(Math.cos(this.elevation)*1.2,.25,1)*clamp((this.radius-4)/2.6,.38,1);
     this.aim.set(this.anchorX+fx*ahead,focusY,this.anchorZ-fz*ahead);
     camera.position.set(this.anchorX-fx*groundRadius,
       Math.max(f.height+.30, focusY+this.radius*Math.sin(this.elevation)),
