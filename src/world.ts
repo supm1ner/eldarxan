@@ -1,5 +1,6 @@
 import { pavement } from "./asphalt";
-import { winter } from "./winter";
+import { winterStages } from "./winter";
+import { cafeOffset, driveRightAt } from "./route.ts";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -118,73 +119,162 @@ export function ground(
   if (!color) mesh.material.blending = T.NormalBlending;
   return mesh;
 }
-function paving(road: boolean) {
-  const c = canvas(1024, 1024);
-  c.fillStyle = "#21253b";
-  c.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 11000; i++) {
-    c.fillStyle = Math.random() > 0.5 ? "#9099c529" : "#04071759";
-    c.fillRect(
-      Math.random() * 1024,
-      Math.random() * 1024,
-      Math.random() * 8,
-      1 + Math.random(),
-    );
+// Material and mesh count do not grow with distance; absolute stations drive all
+// placement. Batches prevent hundreds of individual lamp/reflection draw calls.
+function highwayFurniture(parent: T.Group) {
+  const slots=50, span=12, dummy=new T.Object3D(), cube=new T.BoxGeometry(1,1,1);
+  function batch(n:number, geom:T.BufferGeometry, mat:T.Material) {
+    const b=new T.InstancedMesh(geom,mat,n); b.frustumCulled=false;
+    b.instanceMatrix.setUsage(T.DynamicDrawUsage); parent.add(b); return b;
   }
-  for (let i = 0; i < 4; i++) {
-    const x = road ? 128 + i * 256 : 64 + i * 288;
-    const g = c.createLinearGradient(x - 105, 0, x + 105, 0);
-    g.addColorStop(0, "#7489c200");
-    g.addColorStop(0.5, "#91aeff3a");
-    g.addColorStop(1, "#7489c200");
-    c.fillStyle = g;
-    c.fillRect(x - 105, 0, 210, 1024);
-    if (road && i > 0) {
-      c.fillStyle = "#dadcee";
-      c.fillRect(i * 256 - 4, 0, 8, 194);
-      c.fillRect(i * 256 - 4, 512, 8, 194);
-    }
-    if (!road) {
-      c.fillStyle = "#ababbd99";
-      c.fillRect(i * 288 + 64, 0, 6, 412);
-    }
+  const solid=(color:number)=>new T.MeshBasicMaterial({color});
+  const guard=batch(slots*2,cube,solid(0x77899a)), cap=batch(slots*2,cube,solid(0xaebdc7));
+  const post=batch(slots*2,cube,solid(0x434e5e)), reflect=batch(slots*2,cube,solid(0xfbae52));
+  const pole=batch(slots*2,cube,solid(0x424c61)), arm=batch(slots*2,cube,solid(0x68788a));
+  const bulb=batch(slots*2,cube,solid(0xffe7c2));
+  const glowMat=(op:number)=>new T.MeshBasicMaterial({map:halo,color:0xffb678,transparent:true,depthWrite:false,opacity:op,blending:T.AdditiveBlending});
+  const pool=batch(slots*2,plane,glowMat(.19)), bloom=batch(slots*2,plane,glowMat(.76));
+  // Triangular section of ploughed, dirty snow at the outer shoulder.
+  const ridgeGeom=new T.BufferGeometry();
+  ridgeGeom.setAttribute("position",new T.Float32BufferAttribute([
+    -.5,0,-.5,0,1,-.5,0,1,.5, -.5,0,-.5,0,1,.5,-.5,0,.5,
+    0,1,-.5,.5,0,-.5,.5,0,.5, 0,1,-.5,.5,0,.5,0,1,.5],3));
+  const ridge=batch(slots*2,ridgeGeom,new T.MeshBasicMaterial({color:0x8494a7,side:T.DoubleSide}));
+  const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge];
+  function put(b:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,ry=0,rx=0) {
+    dummy.position.set(x,y,z); dummy.rotation.set(rx,ry,0); dummy.scale.set(w,h,d);
+    dummy.updateMatrix(); b.setMatrixAt(b.count++,dummy.matrix);
   }
-  if (road) {
-    c.fillStyle = "#ffce78";
-    c.fillRect(6, 0, 7, 1024);
-    c.fillRect(1011, 0, 7, 1024);
-  }
-  // Accumulation thins towards the tyre tracks.
-  const pixels = c.getImageData(0, 0, 1024, 1024);
-  for (let y = 0; y < 1024; y += 2)
-    for (let x = 0; x < 1024; x += 2) {
-      const edge = Math.min(x, 1024 - x);
-      const lane = (x + Math.sin(y * 0.012) * 1.5) % 256;
-      const rut = Math.abs(Math.abs(lane - 128) - 53);
-      const noise =
-        Math.sin(x * 0.15 + Math.sin(y * 0.05)) * 0.016 +
-        Math.sin(y * 0.021 + x * 0.034) * 0.025 +
-        Math.random() * 0.27;
-      const depth = road
-        ? 0.09 +
-          0.075 * Math.min(1, rut / 27) +
-          0.68 * Math.max(0, 1 - edge / 60)
-        : 0.09 + 0.68 * Math.max(0, 1 - edge / 228);
-      const a = Math.max(0, Math.min(0.95, depth + noise - 0.23));
-      const offset = (y * 1024 + x) * 4;
-      for (const delta of [0, 4, 4096, 4100])
-        for (let k = 0; k < 3; k++) {
-          const idx = offset + delta + k;
-          pixels.data[idx] += (164 + k * 22 - pixels.data[idx]) * a;
+  const group=new T.Group(); parent.add(group); for(const b of all)group.add(b);
+  let previous=Infinity;
+  return (distance:number)=>{
+    const base=Math.floor(distance/span);
+    group.position.z=distance-base*span;
+    if(base===previous)return;
+    previous=base; all.forEach(b=>b.count=0);
+    for(let i=-slots/2;i<slots/2;i++) {
+      const s=(base+i)*span, z=-i*span, apron=Math.abs(cafeOffset(s));
+      for(const side of [-1,1]) {
+        const edge=(d:number)=>side<0?-8.35:driveRightAt(d)+.35;
+        const a=edge(s), b=edge(s+span), spanX=b-a, mid=(a+b)/2;
+        if(side<0 || apron>86) {
+          put(ridge,mid+side*.56,-.045,z-span*.5,1.28,.19+.06*Math.cos(s*.11),Math.hypot(spanX,span)+.02,-Math.atan2(spanX,span));
+          const yaw=-Math.atan2(spanX,span), len=Math.hypot(spanX,span)+.04;
+          put(guard,mid,.63,z-span*.5,.14,.32,len,yaw);
+          put(cap,mid,.81,z-span*.5,.18,.05,len,yaw);
+          put(post,a,.38,z,.13,.76,.18);
+          put(reflect,a-side*.1,.69,z,.08,.12,.25);
         }
+        if((base+i)%2===0 && (side<0||apron>27)) {
+          const x=a+side*.45, tip=x-side*2.45;
+          put(pole,x,4.35,z,.16,8.7,.17);
+          put(arm,x-side*1.22,8.65,z,2.6,.12,.18);
+          put(bulb,tip,8.52,z,1.05,.12,.34);
+          put(pool,tip,.014,z,6,17,1,0,-Math.PI/2);
+          put(bloom,tip,8.51,z+.2,5.2,3.4,1);
+        }
+      }
     }
-  c.putImageData(pixels, 0, 0);
-  const t = texture(c);
-  t.wrapT = t.wrapS = T.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
+    all.forEach(b=>b.instanceMatrix.needsUpdate=true);
+  };
 }
-export function world(scene: T.Scene, kit: T.Group, software: boolean) {
+function lettering(text:string, bg:string, ink:string, w:number, h:number, sub='') {
+  const c=canvas(768,160); c.fillStyle=bg; c.fillRect(0,0,768,160);
+  c.strokeStyle=ink; c.lineWidth=3; c.strokeRect(7,7,754,146);
+  c.fillStyle=ink; c.textAlign="center"; c.font='bold '+(sub?68:78)+'px sans-serif';
+  c.fillText(text,384,sub?86:105,730);
+  if(sub){ c.font='27px sans-serif';c.fillText(sub,384,129,725); }
+  return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:texture(c)}));
+}
+function coffeeStop(parent:T.Group) {
+  const g=new T.Group();parent.add(g);
+  const groups=new Map<number,T.BufferGeometry[]>();
+  function box(x:number,y:number,z:number,w:number,h:number,d:number,colour:number) {
+    if(!groups.has(colour))groups.set(colour,[]);
+    groups.get(colour)!.push(new T.BoxGeometry(w,h,d).translate(x,y,z));
+  }
+  const wood=0xae7653, steel=0x333b42, gold=0xffcf91, tile=0xb7a38b, snow=0xb3c4cc;
+  // Raised footpath is free of parked cars. The front has an actual open
+  // 2.8 m entrance rather than a texture of a door.
+  box(25.35,-.025,0,11.6,.18,12,0x657486);
+  box(26,.11,0,8,.12,8.4,tile);box(29.92,1.77,0,.18,3.5,8.4,wood);
+  for(const side of [-1,1]) {
+    box(26,1.77,side*4.13,8,3.5,.18,0x84634f);
+    box(22.02,.43,side*2.77,.15,.82,2.72,steel);
+    box(22.02,1.73,side*3.98,.17,3.45,.17,steel);
+    box(22.02,1.73,side*1.43,.17,3.45,.14,steel);
+    box(22.02,2.92,side*2.74,.19,.12,2.7,steel);
+    // Banquettes at the edges; the entrance-to-counter sightline stays open.
+    box(25.05,.48,side*3.64,2.9,.42,.64,0x79706a);
+    box(25.05,.9,side*3.93,2.9,.55,.13,0xa87854);
+    box(25.05,.72,side*3.02,1.6,.09,.54,0xd6ad81);
+    box(25.05,.37,side*3.02,.18,.7,.2,steel);
+  }
+  // Continuous soffit, lit pelmet, snow cap and open underside.
+  box(25.4,3.64,0,10,.3,9.4,steel);
+  box(25.4,3.83,0,10.08,.11,9.5,snow);
+  box(20.54,3.43,0,.11,.08,8.97,gold);
+  box(22.02,3.12,0,.16,.78,2.85,wood);
+  // Counter, espresso group, brass steam wand, stacked cups and menu panels.
+  box(27.75,.55,0,1,1.05,4,wood);box(27.75,1.11,0,1.14,.1,4.12,tile);
+  box(27.8,1.42,.65,.55,.55,.95,steel);box(27.47,1.45,.65,.09,.14,.81,0xa7afab);
+  box(27.48,1.34,.37,.04,.21,.04,gold);
+  for(let i=0;i<4;i++)box(27.45,1.22,-.55-i*.24,.13,.16,.13,0xffebd2);
+  for(let i=-1;i<=1;i++){box(29.78,2.18,i*1.22,.11,.91,.94,steel);
+    for(let j=0;j<4;j++)box(29.71,2.42-j*.12,i*1.22,.025,.025,.53-j*.06,tile);}
+  for(let z=-2;z<=2;z+=2){
+    box(26.65,3.28,z,.035,.55,.035,steel);
+    box(26.65,2.97,z,.58,.12,.55,gold);
+  }
+  // Four open parking bays, separate pedestrian crossing, wayfinding before
+  // the taper and a double-sided illuminated pylon for the return trip.
+  for(const z of [-15,-9,-3,3,9,15])box(16,.026,z,5.4,.022,.095,0xd9d1bc);
+  for(let i=0;i<6;i++)box(17.8+i*.68,.032,0,.32,.024,1.68,tile);
+  for(const z of [-12,12]) {
+    box(20.15,.43,z,.22,.86,.22,steel);box(20.15,.85,z,.26,.1,.26,gold);
+  }
+  box(19.3,2.9,21,.33,5.8,.34,wood);
+  box(19.3,4.75,21,4.5,1.38,.25,steel);
+  for(const dir of [-1,1]) {
+    const m=lettering("P   /   КОФЕ","#21343b","#ffe8c4",4.48,1.34,"СЪЕЗД  •  24 ЧАСА");
+    m.position.set(19.3,4.75,21+dir*.132);m.rotation.y=dir===-1?Math.PI:0;g.add(m);
+  }
+  const fascia=lettering("КОФЕМАНИЯ","#433129","#ffe2a9",7.2,.99,"ЭСПРЕССО-БАР   /   24 ЧАСА");
+  fascia.position.set(20.38,3.45,0);fascia.rotation.y=-Math.PI/2;g.add(fascia);
+  const approach=lettering("P   КОФЕМАНИЯ  ↗","#153a49","#e3f3ef",5.8,1.75,"150 м   •   ПАРКОВКА");
+  approach.position.set(13.1,3.3,150);g.add(approach);
+  box(13.1,1.3,150,.18,2.6,.18,steel);
+  for(const [color,parts] of groups){ const merged=mergeGeometries(parts);
+    g.add(new T.Mesh(merged,new T.MeshBasicMaterial({color})));
+    for(const p of parts)p.dispose(); }
+  const glass=new T.MeshBasicMaterial({color:0xafd5ed,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide});
+  for(const dir of [-1,1]){const window=new T.Mesh(new T.PlaneGeometry(2.46,1.97),glass);
+    window.position.set(22.02,1.86,dir*2.72);window.rotation.y=-Math.PI/2;g.add(window);}
+  ground(g,21.8,0,6.5,10,0xffa754,.28);
+  return (distance:number)=>{
+    const relative=cafeOffset(distance);g.position.z=relative;g.visible=Math.abs(relative)<510;
+  };
+}
+
+function paving(road: boolean) {
+  const n=256, c=canvas(n,n), img=c.createImageData(n,n);
+  let seed=road?51384:74421;
+  // One short seeded lane tile, including de-iced wheel tracks. Markings are
+  // painted in world metres by the road shader and never stretch in a merge.
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const drift=Math.sin(y*Math.PI/32)*1.4+Math.sin(y*Math.PI/64)*1.6;
+    const rut=Math.min(Math.abs(x-79-drift),Math.abs(x-177-drift));
+    const dry=road ? Math.min(1,rut/26) : .76;
+    const ridge=road ? .08*Math.cos(x*Math.PI/32)+.18*Math.cos(x*Math.PI/128) : .11*Math.sin(x*Math.PI/64);
+    const dust=dry*(13+ridge*18)+((seed>>>24)-127)*.098;
+    const i=(y*n+x)*4;img.data[i]=30+dust;img.data[i+1]=33+dust;img.data[i+2]=47+dust;img.data[i+3]=255;
+  }
+  c.putImageData(img,0,0);
+  if(!road){ c.fillStyle="#b7bdc19e";c.fillRect(12,0,2,n*.56);c.fillRect(12,0,25,2); }
+  const map=texture(c);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;return map;
+}
+function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   scene.environmentIntensity = 1.15;
   scene.add(nightSky());
   const garage = new T.Group(),
@@ -199,6 +289,7 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
     wet = pavement(paving(true), false, software);
   garage.add(lot.plane);
   road.add(wet.plane);
+  yield;
   const lamp = new T.PointLight(0xffc48a, 105, 19, 2);
   const blue = new T.PointLight(0x78baff, 90, 17, 2);
   lamp.position.set(-4, 5, 1);
@@ -255,24 +346,10 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
   }
   box(0, 0.58, 24, 64, 1.16, 0.45, 0x314265);
   finish(garage);
-  const poles = new T.Group();
-  road.add(poles);
-  for (const s of [-1, 1]) {
-    box(s * 8.2, 0.52, -140, 0.42, 1.04, 320, 0x2b3549);
-    box(s * 8.2, 1.07, -140, 0.45, 0.065, 320, 0x8397b3);
-    box(s * 15, 0, -140, 14, 0.01, 320, 0x465577);
-    for (let i = -1; i < 12; i++) {
-      const z = -i * 24;
-      box(s * 8.36, 4.5, z, 0.15, 9, 0.15, 0x171a2c);
-      box(s * 7, 9, z, 2.86, 0.13, 0.2, 0x444662);
-      box(s * 6, 8.9, z, 1.1, 0.08, 0.23, 0xffeecc);
-      glow(poles, s * 6, 8.85, z + 0.08, 7, 5, 0xffad59, 0.93);
-      ground(poles, s * 6, z, 5, 16, 0xffa346, 0.14);
-      for (let j = 0; j < 4; j++)
-        box(s * 7.97, 0.65, z - j * 6, 0.06, 0.15, 0.25, 0xff7c43);
-    }
-  }
-  finish(poles);
+  yield;
+  const field=new T.Mesh(new T.PlaneGeometry(225,740),new T.MeshBasicMaterial({color:0x64748a}));
+  field.rotation.x=-Math.PI/2;field.position.y=-.075;road.add(field);
+  const furniture=highwayFurniture(road), cafe=coffeeStop(road);yield;
   const signs = new T.Group();
   road.add(signs);
   const c = canvas(2048, 320);
@@ -291,15 +368,15 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
   c.fillText("RING ROAD", 490, 162);
   c.fillText("MOSCOW CITY", 1536, 162);
   c.font = "bold 109px sans-serif";
-  for (let i = 0; i < 4; i++) c.fillText("↓", 256 + i * 512, 275);
+  for (const x of [490,1536]) c.fillText("↓", x, 275);
   const panels = new T.MeshBasicMaterial({ map: texture(c) });
-  for (const z of [-35, -227]) {
+  for (const z of [-440,-40,360]) {
     const panel = new T.Mesh(new T.PlaneGeometry(14, 2.18), panels);
     panel.position.set(0, 6.8, z);
     signs.add(panel);
     for (const side of [-1, 1])
-      box(side * 8.5, 4, z - 0.28, 0.26, 8, 0.35, 0x263346);
-    for (const h of [6.15, 7.53]) box(0, h, z - 0.22, 17, 0.21, 0.23, 0x435369);
+      box(side < 0 ? -9.1 : 21.5, 4, z - 0.28, 0.26, 8, 0.35, 0x263346);
+    for (const h of [6.15, 7.53]) box(6.2, h, z - 0.22, 30.9, 0.21, 0.23, 0x435369);
     box(0, 7.91, z, 14.2, 0.09, 0.38, 0xc0d0e7);
     for (const sx of [-5.4, -1.8, 1.8, 5.4]) {
       box(sx, 7.85, z + 0.24, 0.86, 0.06, 0.25, 0xf5faff);
@@ -307,10 +384,41 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
     }
   }
   finish(signs);
+  const mergeSign=new T.Group(), face=lettering("ПРАВЫЙ РЯД  ↖","#183948","#f5e7bf",5.2,1.4,"СУЖЕНИЕ   /   100 м");
+  face.position.y=3.1;mergeSign.add(face);
+  for(const side of [-1,1]) box(side*1.8,1.42,-.07,.12,2.84,.12,0x68798a);
+  finish(mergeSign);road.add(mergeSign);
   const fog = new T.FogExp2(0x283958, 0.0105);
   const haze = new T.FogExp2(0x34436a, 0.0058);
-  const snowfall = winter(scene, garage, road, kit, software);
+  const snowfall = yield* winterStages(scene, garage, road, kit, software);
+  // Default snapshot is parking. Staging buffers get valid positions even
+  // before the first real highway tick.
+  furniture(0); cafe(0);wet.update(0,0,0,0,false);road.visible=false;
+  const warmFrame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   return {
+    async prewarm(renderer:T.WebGLRenderer, _camera:T.Camera) {
+      // First actual draws upload the reflector targets/instance buffers and
+      // prime the exact lamp-count shader variants before Start is available.
+      const cam=new T.PerspectiveCamera(64,1,.12,380);
+      cam.position.set(1.4,2.1,7);cam.lookAt(0,2,-45);
+      const target=new T.WebGLRenderTarget(48,32,{depthBuffer:true,stencilBuffer:false});
+      const wasGarage=garage.visible, wasRoad=road.visible, wasScene=scene.visible, wasFog=scene.fog;
+      const env=scene.environment, stage=scene.parent instanceof T.Scene?scene.parent:null;
+      try {
+        for(const onRoad of [false,true]) {
+          await warmFrame();
+          const previous=renderer.getRenderTarget(), face=renderer.getActiveCubeFace(), lod=renderer.getActiveMipmapLevel();
+          // No await while the scene/renderer carries a temporary render state.
+          try {
+            scene.environment=stage?.environment??env;scene.visible=true; garage.visible=!onRoad;road.visible=onRoad;scene.fog=onRoad?fog:haze;
+            renderer.setRenderTarget(target);renderer.render(scene,cam);
+          } finally {
+            renderer.setRenderTarget(previous,face,lod); garage.visible=wasGarage;road.visible=wasRoad;
+            scene.visible=wasScene;scene.fog=wasFog;scene.environment=env;
+          }
+        }
+      } finally {target.dispose();}
+    },
     update(
       driving: boolean,
       distance: number,
@@ -331,12 +439,33 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
       );
       rim.intensity = driving ? 1.42 : 2.55;
       scene.environmentIntensity = driving ? 0.58 + 0.23 * pool : 1.05;
-      signs.position.z = distance % 192;
+      signs.position.z = ((distance%400)+400)%400;
       snowfall(dt, driving ? distance : 0, speed);
       garage.visible = !driving;
       road.visible = driving;
       scene.fog = driving ? fog : haze;
-      poles.position.z = distance % 24;
+      if(driving){
+        furniture(distance); cafe(distance);
+        const k=Math.floor(distance/2640), a=905+k*2640,b=1650+k*2640;
+        const station=Math.abs(distance-a)<Math.abs(distance-b)?a:b;
+        mergeSign.position.set(driveRightAt(station)+3.3,0,distance-station);mergeSign.visible=Math.abs(distance-station)<310;
+      }
     },
   };
+}
+
+/** Legacy synchronous factory for embedders; use prepareWorld during the menu. */
+export function world(scene:T.Scene, kit:T.Group, software:boolean) {
+  const g=buildWorld(scene,kit,software);
+  for(;;) { const next=g.next(); if(next.done) return next.value; }
+}
+export async function prepareWorld(scene:T.Scene,kit:T.Group,software:boolean):Promise<ReturnType<typeof world>> {
+  const g=buildWorld(scene,kit,software);
+  for(;;) {
+    await new Promise<void>(resolve=>{
+      if("requestIdleCallback" in window) window.requestIdleCallback(()=>resolve(),{timeout:80});
+      else setTimeout(resolve,0);
+    });
+    const next=g.next();if(next.done) return next.value;
+  }
 }

@@ -6,9 +6,12 @@ const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 // Sixteen floors per atlas, with individually illuminated rooms and blinds.
 function facade(kind: number, software: boolean) {
   const c = document.createElement("canvas");
-  c.width = 1024;
-  c.height = 2048;
+  // Render the same facade design at half resolution on CPU renderers.
+  const scale = software ? .5 : 1;
+  c.width = 1024*scale;
+  c.height = 2048*scale;
   const ctx = c.getContext("2d")!;
+  ctx.scale(scale, scale);
   const rect = (color: string, x: number, y: number, w: number, h: number) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
@@ -69,14 +72,15 @@ function facade(kind: number, software: boolean) {
   return mat;
 }
 
-export function winter(
+export function* winterStages(
   scene: T.Scene,
   garage: T.Group,
   road: T.Group,
   kit: T.Group,
   software: boolean,
 ) {
-  const faces = [0, 1, 2].map((k) => facade(k, software));
+  const faces: T.Material[] = [];
+  for (const kind of [0,1,2]) { faces.push(facade(kind,software)); yield; }
   const snow = new T.MeshBasicMaterial({
     color: 0x566e90,
     vertexColors: true,
@@ -124,12 +128,13 @@ export function winter(
     if (driving) {
       for (const s of [-1, 1]) {
         for (let i = 0; i < 4; i++) {
-          add("Bank", s * 8.01, 0.003, -i * 24, 0.69, 1.04, 1);
+          // Keep the eastern cut clear for the tapering service lanes and café.
+          if(s<0) add("Bank", -8.65, 0.003, -i * 24, 0.69, 1.04, 1);
           for (let j = 0; j < 4; j++) {
             const k = 0.74 + 0.65 * random();
             add(
               "Spruce",
-              s * (11 + random() * 5),
+              s * ((s>0 ? 34 : 11) + random()*5),
               -0.18,
               10 - i * 24 - j * 6,
               k,
@@ -143,7 +148,7 @@ export function winter(
           const kind = Math.floor(random() * 3);
           tower(
             kind,
-            s * (34 + random() * 9),
+            s * ((s>0 ? 56 : 34) + random()*9),
             -8,
             6 - i * 32,
             1,
@@ -252,12 +257,12 @@ export function winter(
       parent.add(mesh);
     }
   }
-  build(garage, false);
-  for (let i = 0; i < 4; i++) {
+  build(garage, false); yield;
+  for (let i = 0; i < 6; i++) {
     const block = new T.Group();
     build(block, true);
     blocks.push(block);
-    road.add(block);
+    road.add(block); yield;
   }
   const particles = new T.BufferGeometry();
   const coords = new Float32Array((software ? 2200 : 6400) * 3);
@@ -303,7 +308,7 @@ export function winter(
   scene.add(flakes);
   return (dt: number, distance: number, speed: number) => {
     blocks.forEach(
-      (group, i) => (group.position.z = ((distance + i * 96) % 384) - 270),
+      (group, i) => (group.position.z = (((distance + i*96) % 576 + 576) % 576) - 240),
     );
     uniforms.time.value += dt;
     uniforms.height.value = innerHeight * Math.min(devicePixelRatio, 1.65);

@@ -1,10 +1,22 @@
 import * as T from "three";
+import { roadRightAt, driveRightAt } from "./route.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 // A clipped second camera captures the actual scene below the contact plane.
 export function pavement(map: T.Texture, parking = false, software = false) {
+  // Keep both horizons paved. Vertices are sampled at immutable 4 m stations
+  // and reused as the origin moves; even a sudden reverse/photo turn is safe.
+  const half = 360, step = 4;
+  const geometry = new T.PlaneGeometry(parking ? 68 : 28, parking ? 74 : half*2, 1, parking ? 1 : half*2/step);
+  const laneEdge = new T.BufferAttribute(new Float32Array(geometry.attributes.position.count*2), 2);
+  geometry.setAttribute("laneEdge", laneEdge);
+  if (!parking) {
+    laneEdge.setUsage(T.DynamicDrawUsage);
+    (geometry.attributes.position as T.BufferAttribute).setUsage(T.DynamicDrawUsage);
+    geometry.boundingSphere = new T.Sphere(new T.Vector3(6,0,0), half+2);
+  }
   const plane = new Reflector(
-    new T.PlaneGeometry(parking ? 68 : 16, parking ? 74 : 320),
+    geometry,
     {
       textureWidth: software ? 224 : 640,
       textureHeight: software ? 126 : 360,
@@ -21,10 +33,13 @@ export function pavement(map: T.Texture, parking = false, software = false) {
     varying vec4 projected;
     varying vec3 point;
     varying vec2 coord;
+    varying vec2 section;
+    attribute vec2 laneEdge;
     void main(){
       projected=textureMatrix*vec4(position,1.);
       point=(modelMatrix*vec4(position,1.)).xyz;
       coord=uv;
+      section=laneEdge;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
     }`,
         fragmentShader: `
@@ -34,9 +49,25 @@ export function pavement(map: T.Texture, parking = false, software = false) {
     varying vec4 projected;
     varying vec3 point;
     varying vec2 coord;
+    varying vec2 section;
     void main(){
-      vec2 uv=lot>.5 ? coord*vec2(4.,4.) : vec2(coord.x,coord.y*20.+offset/16.);
+      vec2 uv=lot>.5 ? coord*vec2(4.,4.) : vec2((point.x+8.)/4.,(offset-point.z)/16.);
       vec3 base=texture2D(surface,uv).rgb;
+      if(lot<.5) {
+        float x=point.x, fade=max(.025,fwidth(x)*.8);
+        float division=abs(mod(x+2.,4.)-2.);
+        float cycle=mod(offset-point.z,12.);
+        float dash=smoothstep(0.,.32,cycle)*(1.-smoothstep(4.,4.32,cycle));
+        float stripe=(1.-smoothstep(.055,.055+fade,division))*dash;
+        stripe*=smoothstep(-7.7,-7.3,x)*(1.-smoothstep(section.x-.62,section.x-.2,x));
+        float left=1.-smoothstep(.065,.065+fade,abs(x+7.82));
+        float edge=1.-smoothstep(.065,.065+fade,abs(x-(section.x-.18)));
+        float apron=smoothstep(.15,.7,section.y-section.x);
+        float outer=1.-smoothstep(.075,.075+fade,abs(x-(section.y-.1)));
+        base=mix(base,vec3(.095,.108,.132),smoothstep(section.x-.05,section.x+.15,x)*.48);
+        base=mix(base,vec3(.66,.69,.64),max(stripe,edge*mix(1.,dash,apron))*.86);
+        base=mix(base,vec3(.92,.62,.29),max(left,outer*apron)*.82);
+      }
       vec2 noise=vec2(texture2D(surface,uv*vec2(.21,1.4)).r,texture2D(surface,uv.yx*vec2(.33,1.7)).b);
       vec2 screen=projected.xy/projected.w;
       screen+=clamp(noise-vec2(.03,.065),-.06,.06)*vec2(.052,.15);
@@ -71,15 +102,30 @@ export function pavement(map: T.Texture, parking = false, software = false) {
     };
   }
   plane.rotation.x = -Math.PI / 2;
-  plane.position.z = parking ? -11 : -140;
+  plane.position.z = parking ? -11 : 0;
   const u = (plane.material as T.ShaderMaterial).uniforms;
   u.surface = { value: map };
   u.car = { value: new T.Vector4() };
   u.offset = { value: 0 };
   u.lot = { value: Number(parking) };
+  let station = Infinity;
   return {
     plane,
     update(x: number, z: number, yaw: number, offset: number, on: boolean) {
+      if (!parking) {
+        const base = Math.floor(offset / step) * step;
+        plane.position.z = offset - base;
+        if (base !== station) {
+          station=base;
+          const pos=geometry.attributes.position;
+          for (let row=0; row<=half*2/step; row++) {
+            const at=base+half-row*step, right=roadRightAt(at), shoulder=driveRightAt(at);
+            pos.setX(row*2,-8); pos.setX(row*2+1,shoulder);
+            laneEdge.setXY(row*2,right,shoulder); laneEdge.setXY(row*2+1,right,shoulder);
+          }
+          pos.needsUpdate=laneEdge.needsUpdate=true;
+        }
+      }
       u.car.value.set(x, z, yaw, Number(on));
       u.offset.value = offset % 48;
     },
