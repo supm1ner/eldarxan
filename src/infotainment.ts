@@ -29,6 +29,7 @@ export type InfotainmentActions = {
   dirty():void;
 };
 const icon='<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 20v-8m5 12V8m5 20V4m5 20V8m5 12v-8"/></svg>';
+const arrow='<svg class="mf-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M9 6h9v9"/></svg>';
 
 export function mountInfotainment(actions:InfotainmentActions) {
   const button=document.createElement("button");
@@ -39,7 +40,7 @@ export function mountInfotainment(actions:InfotainmentActions) {
   button.setAttribute("aria-haspopup","dialog");
   button.setAttribute("aria-controls","minifuse-panel");
   button.title="Minifuse (U)";
-  button.innerHTML=icon+'<b>minifuse</b><span aria-hidden="true">↗</span>';
+  button.innerHTML=icon+'<b>minifuse</b>'+arrow;
   document.body.append(button);
 
   const dialog=document.createElement("dialog");
@@ -52,7 +53,7 @@ export function mountInfotainment(actions:InfotainmentActions) {
       <button type="button" class="mf-close" aria-label="Закрыть Minifuse" title="Закрыть (Esc)">×</button>
     </div>
     <p id="minifuse-note">Minifuse открывается в отдельной вкладке: сервис не разрешает показывать себя внутри игры.</p>
-    <a href="${MINIFUSE_URL}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="mf-open">Открыть Minifuse <b aria-hidden="true">↗</b></a>
+    <a href="${MINIFUSE_URL}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="mf-open">Открыть Minifuse ${arrow}</a>
     <small class="mf-foot"><span aria-hidden="true"></span> Игра на паузе · Esc — вернуться</small>`;
   document.body.append(dialog);
   const closeButton=dialog.querySelector<HTMLButtonElement>(".mf-close")!;
@@ -67,7 +68,7 @@ export function mountInfotainment(actions:InfotainmentActions) {
     const x=last?.x??w*.78,y=last?.y??h*.62;
     // Align the paused sheet to the selected infotainment location; clamp on
     // short/narrow screens to keep the close button and link reachable.
-    dialog.style.setProperty("--mf-left",Math.round(T.MathUtils.clamp(x-panelWidth*.75,13,w-panelWidth-13))+"px");
+    dialog.style.setProperty("--mf-left",Math.round(T.MathUtils.clamp(x-panelWidth*.38,13,w-panelWidth-13))+"px");
     dialog.style.setProperty("--mf-top",Math.round(T.MathUtils.clamp(y-approxHeight*.55,12,h-approxHeight-12))+"px");
   }
   function open(){
