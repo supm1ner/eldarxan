@@ -1,76 +1,65 @@
 import * as T from "three";
 import { cafeOffset } from "./route.ts";
+import { urbanProp, type UrbanAssets } from "./urbanassets";
 
 let seed = 777;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-// Sixteen floors per atlas, with individually illuminated rooms and blinds.
-function facade(kind: number, software: boolean) {
-  const c = document.createElement("canvas");
-  // Render the same facade design at half resolution on CPU renderers.
-  const scale = software ? .5 : 1;
-  c.width = 1024*scale;
-  c.height = 2048*scale;
-  const ctx = c.getContext("2d")!;
-  ctx.scale(scale, scale);
-  const rect = (color: string, x: number, y: number, w: number, h: number) => {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-  };
-  rect(["#34394b", "#202c45", "#112239"][kind], 0, 0, 1024, 2048);
-  const width = kind === 2 ? 64 : 128;
-  for (let y = 0; y < 2048; y += 128) {
-    const rowLit = random();
-    for (let x = 0; x < 1024; x += width) {
-      const on = random() < (kind === 2 ? rowLit * 0.72 : 0.38);
-      const inset = kind === 2 ? 3 : 21;
-      const w = width - 2 * inset;
-      const tint = ["#ffaf5e", "#ffda94", "#ffdeb1", "#acdaff", "#89b4ea"][
-        Math.floor(random() * 5)
-      ];
-      rect("#10172c", x + inset - 3, y + 12, w + 6, 91);
-      const gradient = ctx.createLinearGradient(x, y, x, y + 100);
-      gradient.addColorStop(0, on ? tint : "#334566");
-      gradient.addColorStop(1, on ? tint + "63" : "#0b1326");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(x + inset, y + 16, w, 82);
-      if (on) {
-        rect("#0b152248", x + inset, y + 16, w * random(), 82);
-        rect("#111a2aba", x + inset, y + 16, w, random() * 36);
-        if (random() > 0.6) rect("#fff4d7", x + inset + 6, y + 28, w * 0.6, 5);
-        if (random() > 0.5) rect("#19172280", x + inset, y + 72, w * 0.48, 26);
-      }
-      rect("#111930", x + width / 2, y + 15, 4, 84);
-      rect("#77839a", x + inset - 2, y + 101, w + 4, 3);
-      rect("#131927", x, y + 121, width, 6);
-      rect("#12182d80", x, y, 4, 128);
-    }
+// Photo-based walls, distinct apartment, office, brick and industrial
+// typologies. Interiors are baked luminous details, not floodlit whole blocks.
+function facade(kind:number,software:boolean,assets?:UrbanAssets){
+  const c=document.createElement("canvas");
+  const scale=software?.5:.8;c.width=Math.floor(1024*scale);c.height=Math.floor(2048*scale);
+  const ctx=c.getContext("2d")!;ctx.scale(c.width/1024,c.height/2048);
+  const rect=(col:string,x:number,y:number,w:number,h:number)=>{ctx.fillStyle=col;ctx.fillRect(x,y,w,h);};
+  const tall=kind<3, office=kind===2||kind===4, industrial=kind===5,brick=kind===3||kind===5;
+  const floors=tall?16:industrial?3:kind===3?7:8, cols=tall?(office?16:8):industrial?5:kind===3?7:10;
+  const pitch=2048/floors,width=1024/cols;
+  rect(brick?"#51423c":office?"#25303b":"#4a4a49",0,0,1024,2048);
+  if(assets&&kind!==2){
+    const image=brick?assets.brick:assets.facade;
+    for(let y=0;y<2048;y+=128)for(let x=0;x<1024;x+=128)ctx.drawImage(image,x,y,128,128);
+    rect(brick?"#261e1dae":"#252b31ad",0,0,1024,2048);
   }
-  const map = new T.CanvasTexture(c);
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.anisotropy = 4;
-  map.colorSpace = T.SRGBColorSpace;
-  // Separate lit interiors from concrete, mullions and cool reflective glass.
-  if (software) return new T.MeshBasicMaterial({ map });
-  const mat = new T.MeshStandardMaterial({
-    map,
-    roughness: 0.48,
-    metalness: 0.22,
-    emissiveMap: map,
-    emissive: 0xffffff,
-  });
-  mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <emissivemap_fragment>",
-      `
-      #include <emissivemap_fragment>
-      float lit=smoothstep(.15,.46,max(totalEmissiveRadiance.r,totalEmissiveRadiance.b));
-      totalEmissiveRadiance*=lit*1.55;
-      diffuseColor.rgb*=.49-lit*.34;
-    `,
-    );
-  };
-  return mat;
+  const litPalette=["#d6a979","#c9b696","#e9c8a0","#7fabc4","#b0bac2"];
+  for(let row=0;row<floors;row++){
+    const y=row*pitch,rowLit=random(), groundFloor=!tall&&row===floors-1;
+    // Long bands of windows, separate sills and realistic dark mullions.
+    for(let col=0;col<cols;col++){
+      const x=col*width, on=random()<(groundFloor?.56:office?rowLit*.4:.22);
+      const inset=width*(kind===2?.045:kind===4?.13:industrial?.15:.19),ww=width-2*inset;
+      const y0=y+pitch*(groundFloor?.08:.15),h=pitch*(groundFloor?.75:kind===2?.78:.60);
+      const tint=litPalette[Math.floor(random()*litPalette.length)];
+      rect("#101419",x+inset-4,y0-4,ww+8,h+8);
+      const grad=ctx.createLinearGradient(x,y0,x,y0+h);
+      grad.addColorStop(0,on?tint:"#17212b");grad.addColorStop(1,on?"#73583f":"#090e17");
+      ctx.fillStyle=grad;ctx.fillRect(x+inset,y0,ww,h);
+      if(on){
+        const blinds=random();
+        rect("#2320247d",x+inset,y0,ww,h*blinds*.55);
+        if(random()>.36)rect("#eacfaa",x+inset+ww*.12,y0+h*.18,ww*.66,Math.max(2,h*.014));
+        rect("#22212c7d",x+inset+ww*.08,y0+h*.70,ww*.34,h*.26);
+        if(groundFloor){
+          rect("#2b221e",x+inset+ww*.06,y0+h*.61,ww*.88,h*.06);
+          rect("#d0b08e",x+inset+ww*.08,y0+h*.71,ww*.16,h*.16);
+        }
+      }
+      rect("#0b1016",x+width*.5-2,y0,4,h);
+      if(office)rect("#1a2129",x+inset,y0+h*.54,ww,3);
+      rect("#77706455",x+inset-5,y0+h+3,ww+10,3);
+    }
+    rect("#15191f83",0,y+pitch-9,1024,5);
+  }
+  if(!tall){
+    // First-floor shop signs and recessed entrance bands. No fake text on
+    // distant buildings; lighted volumes give the street its human scale.
+    rect("#1b2023",0,2048-2048/floors-15,1024,25);
+    for(let i=0;i<4;i++)rect(i%2?'#7e7246':'#817b67',50+i*245,2048-2048/floors-9,150,5);
+  }
+  const map=new T.CanvasTexture(c);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;map.colorSpace=T.SRGBColorSpace;
+  // Night luminance is baked into the street-wall atlas so the same light
+  // pattern is preserved on low-end and high-end renderers.
+  return new T.MeshBasicMaterial({map});
 }
 
 export function* winterStages(
@@ -78,22 +67,31 @@ export function* winterStages(
   garage: T.Group,
   road: T.Group,
   kit: T.Group,
-  software: boolean,
+  software:boolean,
+  assets?:UrbanAssets,
 ) {
   const faces: T.Material[] = [];
-  for (const kind of [0,1,2]) { faces.push(facade(kind,software)); yield; }
+  for(const kind of [0,1,2,3,4,5]){faces.push(facade(kind,software,assets));yield;}
   const snow = new T.MeshBasicMaterial({
-    color: 0x566e90,
+    color: 0x384456,
     vertexColors: true,
     side: T.DoubleSide,
   });
   const trim = new T.MeshStandardMaterial({
-    color: 0x7787a7,
+    color: 0x3b4554,
     vertexColors: true,
     roughness: 0.72,
   });
-  const blocks: T.Group[] = [];
-  function build(parent: T.Group, driving: boolean) {
+  const blocks:T.Group[]=[];
+  const cityCube=new T.BoxGeometry(1,1,1);
+  const cityMats:Record<string,T.Material>={
+    UrbanBrick:faces[3],UrbanPanel:faces[4],UrbanIndustrial:faces[5],
+    UrbanRoof:new T.MeshBasicMaterial({color:0x454852}),
+    UrbanBase:new T.MeshBasicMaterial({color:0x373b42}),
+    UrbanGlass:new T.MeshBasicMaterial({color:0x5c513f}),
+    UrbanSign:new T.MeshBasicMaterial({color:0x9e8756}),
+  };
+  function build(parent: T.Group, driving: boolean, blockId=0) {
     const matrices = new Map<string, T.Matrix4[]>();
     function add(
       name: string,
@@ -126,48 +124,45 @@ export function* winterStages(
       for (const name of ["Facade", "Roof"])
         add(name + kind, x, y, z, w, h, d, angle);
     }
-    if (driving) {
-      for (const s of [-1, 1]) {
-        for (let i = 0; i < 4; i++) {
-          // Keep the eastern cut clear for the tapering service lanes and café.
-          // New continuous rounded road banks are provided by highwayFurniture.
-          for (let j = 0; j < 4; j++) {
-            const k = 0.74 + 0.65 * random();
-            add(
-              "Spruce",
-              s * ((s>0 ? 34 : 11) + random()*5),
-              -0.18,
-              10 - i * 24 - j * 6,
-              k,
-              k,
-              k,
-              random() * 6,
-            );
+    if(driving){
+      for(const side of [-1,1]){
+        // Alternating inhabited mid-rise blocks, older brick compounds,
+        // industrial lots and spaced high-rise towers beyond the first row.
+        // Street setbacks and roof levels change along the highway.
+        for(let i=0;i<3;i++){
+          const z=9-i*31+random()*3,kind=(blockId+i+(side>0?1:0))%5;
+          const long=18+random()*9,w=11+random()*6;
+          const h=kind===3?7+random()*4:kind===4?14+random()*4:19+random()*11;
+          const setback=(side<0?18:38)+(kind===3?5:0)+random()*2.5;
+          const xx=side*(setback+w*.5),name=kind===3?"UrbanIndustrial":kind===0||kind===4?"UrbanBrick":"UrbanPanel";
+          const front=xx-side*w*.5;
+          if(i!==2||blockId%3!==1){
+            add(name,xx,h*.5,z,w,h,long,0);
+            add("UrbanRoof",xx,h+.13,z,w+.34,.28,long+.34);
+            add("UrbanBase",xx,.58,z,w+.34,1.16,long+.32);
+            add("UrbanRoof",xx+side*.8,h+.8,z-long*.21,3.2,1.25,4.7);
+            add("UrbanRoof",xx-side*1.6,h+.57,z+long*.23,2.7,.72,2.4);
+            // Real ground-floor overhangs and warm shop vestibules.
+            add("UrbanBase",front-side*.72,3.1,z,1.46,.24,long*.78);
+            for(let j=0;j<3;j++)add("UrbanGlass",front-side*.054,1.7,z-long*.30+j*long*.3,.11,2.1,2.38);
+            add("UrbanSign",front-side*1.4,3.19,z,.1,.13,long*.53);
           }
         }
-        for (let i = 0; i < 3; i++) {
-          const kind = Math.floor(random() * 3);
-          tower(
-            kind,
-            s * ((s>0 ? 56 : 34) + random()*9),
-            -8,
-            6 - i * 32,
-            1,
-            0.68 + random() * 0.45,
-            1.04,
-            random() * 0.32 - 0.16,
-          );
-          tower(
-            (kind + 1) % 3,
-            s * (66 + random() * 11),
-            -5,
-            -i * 32,
-            1.3,
-            1 + random() * 0.67,
-            1.26,
-            0.12,
-          );
+        for(let i=0;i<2;i++){
+          const kind=(blockId+i+(side>0?1:0))%3;
+          tower(kind,side*(61+random()*13),-6,4-i*44,.88+random()*.2,.58+random()*.55,.85+random()*.22,random()*.22-.11);
+          if((blockId+i)%3!==1)
+            tower((kind+1)%3,side*(94+random()*10),-9,-i*48-12,1.24,.75+random()*.64,1.16,.09);
         }
+        // Trees in periodic planted pockets, rather than an endless wall.
+        for(let i=0;i<5;i++){
+          const k=.68+random()*.64,z=13-i*20+random()*4;
+          add("Spruce",side*((side<0?15:34)+random()*2),-.20,z,k,k,k,random()*6);
+        }
+      }
+      if(assets){
+        const box=urbanProp(assets.utility,-13.8,-17,.24,1.1,.08,.85);
+        parent.add(box);
       }
     } else {
       add("Bank", 0, 0, 24, 1, 1.3, 1, Math.PI / 2);
@@ -247,13 +242,14 @@ export function* winterStages(
       }
     }
     for (const [name, transforms] of matrices) {
-      const source = kit.getObjectByName(name) as T.Mesh;
-      const mat = name.startsWith("Facade")
+      const isCity=name.startsWith("Urban");
+      const source=kit.getObjectByName(name) as T.Mesh;
+      const mat=isCity?cityMats[name]:name.startsWith("Facade")
         ? faces[Number(name.at(-1))]
         : name.startsWith("Roof")
           ? trim
           : snow;
-      const mesh = new T.InstancedMesh(source.geometry, mat, transforms.length);
+      const mesh = new T.InstancedMesh(isCity?cityCube:source.geometry,mat,transforms.length);
       transforms.forEach((v, i) => mesh.setMatrixAt(i, v));
       parent.add(mesh);
     }
@@ -261,7 +257,7 @@ export function* winterStages(
   build(garage, false); yield;
   for (let i = 0; i < 6; i++) {
     const block = new T.Group();
-    build(block, true);
+    build(block,true,i);
     blocks.push(block);
     road.add(block); yield;
   }

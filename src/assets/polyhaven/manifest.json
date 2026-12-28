@@ -1,0 +1,148 @@
+{
+  "asphalt_03": {
+    "authors": "Charlotte Baglioni (photography), Dario Barresi (processing)",
+    "files": [
+      {
+        "md5": "1dba74b167b3d8460717776b22ca42c5",
+        "size": 788840,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_03/asphalt_03_diff_1k.jpg"
+      },
+      {
+        "md5": "e24cfa2b2c30c16374424eecbebfc201",
+        "size": 974676,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_03/asphalt_03_nor_gl_1k.jpg"
+      },
+      {
+        "md5": "475b1ae5bce5abb88a73b14abc5eab5d",
+        "size": 590105,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/asphalt_03/asphalt_03_rough_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "asphalt_03.webp": {
+        "sha256": "bc8f567b0fd2877cdc757e21a8b0c7f66995e03b29ee568d8649b03fff24fa68",
+        "size": 35920
+      },
+      "asphalt_03_normal.webp": {
+        "sha256": "1398a8c385481c93e7e27082ea7e9cbc7850cc5a195e7e9a36c2250c30fa15a0",
+        "size": 57726
+      },
+      "asphalt_03_rough.webp": {
+        "sha256": "8cc073722410120f4f083648116b5707482e41653626dee4471385ff290f5777",
+        "size": 24080
+      }
+    },
+    "page": "https://polyhaven.com/a/asphalt_03"
+  },
+  "brick_wall_08": {
+    "authors": "Amal Kumar",
+    "files": [
+      {
+        "md5": "8cf5c09c4b0730a948be6a81b881727a",
+        "size": 722173,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brick_wall_08/brick_wall_08_diff_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "brick_wall_08.webp": {
+        "sha256": "06d33e666ddee6af9a78202ce91c44ac51245b72fe0627e21322377c8059a1b4",
+        "size": 56604
+      }
+    },
+    "page": "https://polyhaven.com/a/brick_wall_08"
+  },
+  "concrete_pavement_02": {
+    "authors": "Charlotte Baglioni",
+    "files": [
+      {
+        "md5": "bdee8d4deebb78609414453a5fb299e2",
+        "size": 1052909,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_pavement_02/concrete_pavement_02_diff_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "concrete_pavement_02.webp": {
+        "sha256": "387f24788ce5db0daf90b66624ca75ab68e782c930fab866adc1311ace5dd074",
+        "size": 83670
+      }
+    },
+    "page": "https://polyhaven.com/a/concrete_pavement_02"
+  },
+  "concrete_tile_facade": {
+    "authors": "Charlotte Baglioni",
+    "files": [
+      {
+        "md5": "73a90c8d921e477164100855aad21bc6",
+        "size": 625160,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/concrete_tile_facade/concrete_tile_facade_diff_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "concrete_tile_facade.webp": {
+        "sha256": "4056e5a7ca021f2f78cc0acc1c81b2c35721d9ad82b6392aa3da753c97c4156f",
+        "size": 26294
+      }
+    },
+    "page": "https://polyhaven.com/a/concrete_tile_facade"
+  },
+  "painted_wooden_bench": {
+    "authors": "Kirill Sannikov",
+    "files": [
+      {
+        "md5": "784a49250144aa5299a93c1f3b6968d7",
+        "size": 2835,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/painted_wooden_bench/painted_wooden_bench_1k.gltf"
+      },
+      {
+        "md5": "ed331b50f955852f007313c1a75c2e2d",
+        "size": 25444,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/painted_wooden_bench/painted_wooden_bench.bin"
+      },
+      {
+        "md5": "60c7d0f34f52b1003345d318e35f468d",
+        "size": 545216,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/painted_wooden_bench/painted_wooden_bench_diff_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "painted_wooden_bench.glb": {
+        "sha256": "a9d90a9e5c58a7295e4f31fd66d616b0092b66d4fcef4a2150413f8b026de45e",
+        "size": 71124
+      }
+    },
+    "page": "https://polyhaven.com/a/painted_wooden_bench"
+  },
+  "utility_box_01": {
+    "authors": "James Ray Cock",
+    "files": [
+      {
+        "md5": "a9154d210827ea508c59cb5917ca1d0f",
+        "size": 2766,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/utility_box_01/utility_box_01_1k.gltf"
+      },
+      {
+        "md5": "5fa84789b367c3f04786e3ba92333c50",
+        "size": 142552,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/utility_box_01/utility_box_01.bin"
+      },
+      {
+        "md5": "3e76f9da5032c98ed48e1b3e4cad2511",
+        "size": 558681,
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/utility_box_01/utility_box_01_diff_1k.jpg"
+      }
+    ],
+    "license": "CC0-1.0",
+    "outputs": {
+      "utility_box_01.glb": {
+        "sha256": "cd63e9eb4cf1067bd37084e583df722665e977fbe8c5f86babd186a6f9365e35",
+        "size": 194484
+      }
+    },
+    "page": "https://polyhaven.com/a/utility_box_01"
+  }
+}

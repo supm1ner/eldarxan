@@ -1,6 +1,7 @@
 import { pavement } from "./asphalt";
 import { winterStages } from "./winter";
 import { cafeOffset, driveRightAt } from "./route.ts";
+import { loadUrbanAssets, repeatTexture, urbanProp, type UrbanAssets } from "./urbanassets";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -57,9 +58,12 @@ function nightSky() {
     void main(){
       vec3 ray=normalize(dir);
       float y=max(ray.y,0.);
-      vec3 sky=mix(vec3(.006,.011,.036),vec3(.079,.122,.217),exp(-y*6.));
+      vec3 sky=mix(vec3(.0015,.0026,.0068),vec3(.014,.020,.036),exp(-y*10.));
+      sky+=vec3(.022,.009,.001)*exp(-y*34.)*(.5+.5*sin(ray.x*2.5+1.));
+      float cloud=.5+.5*sin(ray.x*10.+sin(ray.z*13.)*2.+ray.y*5.);
+      sky*=.85+.14*cloud;
       float moon=distance(ray,normalize(vec3(.27,.29,-1.)));
-      sky+=vec3(.55,.65,.82)*(.19*exp(-moon*10.)+1.-smoothstep(.0175,.0188,moon));
+      sky+=vec3(.38,.46,.63)*(.035*exp(-moon*12.)+.72*(1.-smoothstep(.010,.0115,moon)));
       gl_FragColor=vec4(sky,1.);
       #include <colorspace_fragment>
     }`,
@@ -121,24 +125,24 @@ export function ground(
 }
 // Material and mesh count do not grow with distance; absolute stations drive all
 // placement. Batches prevent hundreds of individual lamp/reflection draw calls.
-function highwayFurniture(parent: T.Group) {
+function highwayFurniture(parent: T.Group, assets?:UrbanAssets) {
   const slots=50, span=12, dummy=new T.Object3D(), cube=new T.BoxGeometry(1,1,1);
   function batch(n:number, geom:T.BufferGeometry, mat:T.Material) {
     const b=new T.InstancedMesh(geom,mat,n); b.frustumCulled=false;
     b.instanceMatrix.setUsage(T.DynamicDrawUsage); parent.add(b); return b;
   }
-  const solid=(color:number)=>new T.MeshBasicMaterial({color});
+  const solid=(color:number)=>new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.34)});
   const guard=batch(slots*2,cube,solid(0x77899a)), cap=batch(slots*2,cube,solid(0xaebdc7));
   const post=batch(slots*2,cube,solid(0x434e5e)), reflect=batch(slots*2,cube,solid(0xfbae52));
   const pole=batch(slots*2,cube,solid(0x424c61)), arm=batch(slots*2,cube,solid(0x68788a));
-  const bulb=batch(slots*2,cube,solid(0xffe7c2));
-  const glowMat=(op:number)=>new T.MeshBasicMaterial({map:halo,color:0xffb678,transparent:true,depthWrite:false,opacity:op,blending:T.AdditiveBlending});
-  const pool=batch(slots*2,plane,glowMat(.19)), bloom=batch(slots*2,plane,glowMat(.76));
+  const bulb=batch(slots*2,cube,new T.MeshBasicMaterial({color:0xffffdf}));
+  const glowMat=(op:number)=>new T.MeshBasicMaterial({map:halo,color:0xffc48b,side:T.DoubleSide,transparent:true,depthWrite:false,opacity:op,blending:T.AdditiveBlending});
+  const pool=batch(slots*2,plane,glowMat(.12)), bloom=batch(slots*2,plane,glowMat(.63));
   // Ploughed snow has a rounded uneven crown, darker packed edges, not
   // repeating razor wedges. The shared mesh continues seamlessly at joins.
   const ridgeGeom=new T.BufferGeometry(),verts:number[]=[],colors:number[]=[],indices:number[]=[];
   const across=[-.5,-.40,-.27,-.11,.08,.23,.38,.5],heights=[0,.13,.52,.91,1,.7,.30,0];
-  const baseColour=new T.Color(0x929eaa),powderColour=new T.Color(0xc9d4df);
+  const baseColour=new T.Color(0x474d5b),powderColour=new T.Color(0x77879c);
   for(let i=0;i<=12;i++)for(let j=0;j<across.length;j++){
     const z=i/12-.5, w=heights[j]*(.82+.16*Math.cos(i*Math.PI/3+.72*j));
     verts.push(across[j],w,z);
@@ -149,7 +153,14 @@ function highwayFurniture(parent: T.Group) {
   ridgeGeom.setAttribute("position",new T.Float32BufferAttribute(verts,3));
   ridgeGeom.setAttribute("color",new T.Float32BufferAttribute(colors,3));ridgeGeom.setIndex(indices);
   const ridge=batch(slots*2,ridgeGeom,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}));
-  const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge];
+  // Raised half-cleared sidewalks behind the safety rail. Real 1.8 m
+  // Poly Haven paving repeat and a narrow curb provide recognisable scale.
+  const walkGeo=new T.PlaneGeometry(1,1), walkUV=walkGeo.attributes.uv;
+  for(let i=0;i<walkUV.count;i++)walkUV.setXY(i,walkUV.getX(i)*1.35,walkUV.getY(i)*6.667);
+  const walkMap=assets?repeatTexture(assets.pavement,1,1):null;
+  const sidewalk=batch(slots*2,walkGeo,new T.MeshBasicMaterial({map:walkMap,color:0x656d7b,side:T.DoubleSide}));
+  const curb=batch(slots*2,cube,solid(0x858581));
+  const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge,sidewalk,curb];
   function put(b:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,ry=0,rx=0) {
     dummy.position.set(x,y,z); dummy.rotation.set(rx,ry,0); dummy.scale.set(w,h,d);
     dummy.updateMatrix(); b.setMatrixAt(b.count++,dummy.matrix);
@@ -173,13 +184,15 @@ function highwayFurniture(parent: T.Group) {
           put(cap,mid,.81,z-span*.5,.18,.05,len,yaw);
           put(post,a,.38,z,.13,.76,.18);
           put(reflect,a-side*.1,.69,z,.08,.12,.25);
+          put(sidewalk,mid+side*2.12,.045,z-span*.5,2.35,len,1,yaw,-Math.PI/2);
+          put(curb,mid+side*3.32,.016,z-span*.5,.16,.15,len,yaw);
         }
         if((base+i)%2===0 && (side<0||apron>27)) {
           const x=a+side*.45, tip=x-side*2.45;
           put(pole,x,4.35,z,.16,8.7,.17);
           put(arm,x-side*1.22,8.65,z,2.6,.12,.18);
           put(bulb,tip,8.52,z,1.05,.12,.34);
-          put(pool,tip,.014,z,6,17,1,0,-Math.PI/2);
+          put(pool,tip,.014,z,11,18,1,0,-Math.PI/2);
           put(bloom,tip,8.51,z+.2,5.2,3.4,1);
         }
       }
@@ -195,7 +208,7 @@ function lettering(text:string, bg:string, ink:string, w:number, h:number, sub='
   if(sub){ c.font='27px sans-serif';c.fillText(sub,384,129,725); }
   return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:texture(c)}));
 }
-function coffeeStop(parent:T.Group) {
+function coffeeStop(parent:T.Group,assets?:UrbanAssets) {
   const g=new T.Group();parent.add(g);
   const groups=new Map<number,T.BufferGeometry[]>();
   function add(colour:number,geom:T.BufferGeometry) {
@@ -334,13 +347,34 @@ function coffeeStop(parent:T.Group) {
   const glass=new T.MeshBasicMaterial({color:0xafd5ed,transparent:true,opacity:.14,depthWrite:false,side:T.DoubleSide});
   for(const dir of [-1,1]){const window=new T.Mesh(new T.PlaneGeometry(2.46,1.97),glass);
     window.position.set(22.02,1.86,dir*2.72);window.rotation.y=-Math.PI/2;g.add(window);}
-  ground(g,21.8,0,6.5,10,0xffa754,.28);
+  ground(g,21.8,0,6.5,10,0xffa754,.21);
+  if(assets){
+    // Real CC0 street furnishings, outside the café entry/parking footprint.
+    g.add(urbanProp(assets.bench,24.1,5.38,Math.PI/2,1.27,.078,.94));
+    g.add(urbanProp(assets.utility,29.6,-5.66,.12,1.1,.06,.8));
+    const wallMap=repeatTexture(assets.brick,8/1.9,3.45/1.9);
+    const wallMat=new T.MeshBasicMaterial({map:wallMap,color:0x8c8581});
+    for(const side of [-1,1]){
+      const sidePanel=new T.Mesh(new T.PlaneGeometry(7.99,3.45),wallMat);
+      sidePanel.position.set(26,1.79,side*4.224);sidePanel.rotation.y=side>0?0:Math.PI;
+      g.add(sidePanel);
+    }
+    const back=new T.Mesh(new T.PlaneGeometry(8.39,3.45),wallMat);
+    back.position.set(30.014,1.79,0);back.rotation.y=Math.PI/2;g.add(back);
+    const footMap=repeatTexture(assets.pavement,4.5,5.4);
+    const floor=new T.Mesh(new T.PlaneGeometry(8.6,11.7),new T.MeshBasicMaterial({map:footMap,color:0x99928a}));
+    floor.rotation.x=-Math.PI/2;floor.position.set(25.31,.072,0);g.add(floor);
+  }
   return (distance:number)=>{
     const relative=cafeOffset(distance);g.position.z=relative;g.visible=Math.abs(relative)<510;
   };
 }
 
-function paving(road: boolean) {
+function paving(road: boolean,photo?:HTMLImageElement) {
+  if(photo){
+    const t=new T.Texture(photo);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;
+    t.anisotropy=4;t.needsUpdate=true;return t;
+  }
   const n=256, c=canvas(n,n), img=c.createImageData(n,n);
   let seed=road?51384:74421;
   // One short seeded lane tile, including de-iced wheel tracks. Markings are
@@ -360,7 +394,7 @@ function paving(road: boolean) {
   if(!road){ c.fillStyle="#b7bdc19e";c.fillRect(12,0,2,n*.56);c.fillRect(12,0,25,2); }
   const map=texture(c);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;return map;
 }
-function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
+function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:UrbanAssets) {
   scene.environmentIntensity = 1.15;
   scene.add(nightSky());
   const garage = new T.Group(),
@@ -370,9 +404,10 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   light.position.set(4, 6, 3);
   const rim = new T.DirectionalLight(0x9cadff, 2.8);
   rim.position.set(-5, 3, -3);
-  scene.add(light, rim, new T.HemisphereLight(0xfffaff, 0x927c91, 1.1));
-  const lot = pavement(paving(false), true, software),
-    wet = pavement(paving(true), false, software);
+  const ambient=new T.HemisphereLight(0xdce8ff,0x74665e,.3);scene.add(light,rim,ambient);
+  const maps=assets?{normal:repeatTexture(assets.normal,1,1,true),rough:repeatTexture(assets.rough,1,1,true)}:undefined;
+  const lot = pavement(paving(false,assets?.asphalt), true, software,maps),
+    wet = pavement(paving(true,assets?.asphalt), false, software,maps);
   garage.add(lot.plane);
   road.add(wet.plane);
   yield;
@@ -448,7 +483,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   for(let y=0;y<256;y++)for(let x=0;x<256;x++) {
     prng=(Math.imul(prng,1664525)+1013904223)>>>0;
     const shade=20*(groundMottle(x,y,5)-.5)+12*(groundMottle(x,y,11)-.5)+((prng>>>24)-127)*.035;
-    const q=(y*256+x)*4;patch.data[q]=122+shade;patch.data[q+1]=141+shade;patch.data[q+2]=165+shade;patch.data[q+3]=255;
+    const q=(y*256+x)*4;patch.data[q]=46+shade*.65;patch.data[q+1]=54+shade*.65;patch.data[q+2]=69+shade*.65;patch.data[q+3]=255;
   }
   powder.putImageData(patch,0,0);
   const powderMap=texture(powder);powderMap.wrapS=powderMap.wrapT=T.RepeatWrapping;
@@ -456,7 +491,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   const field=new T.Mesh(new T.PlaneGeometry(225,740),new T.MeshBasicMaterial({map:powderMap}));
 
   field.rotation.x=-Math.PI/2;field.position.y=-.075;road.add(field);
-  const furniture=highwayFurniture(road), cafe=coffeeStop(road);yield;
+  const furniture=highwayFurniture(road,assets), cafe=coffeeStop(road,assets);yield;
   const signs = new T.Group();
   road.add(signs);
   const c = canvas(2048, 320);
@@ -495,9 +530,9 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
   face.position.y=3.1;mergeSign.add(face);
   for(const side of [-1,1]) box(side*1.8,1.42,-.07,.12,2.84,.12,0x68798a);
   finish(mergeSign);road.add(mergeSign);
-  const fog = new T.FogExp2(0x283958, 0.0105);
-  const haze = new T.FogExp2(0x34436a, 0.0058);
-  const snowfall = yield* winterStages(scene, garage, road, kit, software);
+  const fog = new T.FogExp2(0x101625, 0.0092);
+  const haze = new T.FogExp2(0x202636, 0.0064);
+  const snowfall = yield* winterStages(scene, garage, road, kit, software,assets);
   // Default snapshot is parking. Staging buffers get valid positions even
   // before the first real highway tick.
   furniture(0); cafe(0);wet.update(0,0,0,0,false);road.visible=false;
@@ -548,14 +583,16 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
       wet.update(x, 0, yaw, distance, running);
       lot.update(x, -distance, yaw, 0, running);
       const pool = 0.5 + 0.5 * Math.cos((distance * Math.PI) / 12);
-      light.intensity = driving ? 0.42 + pool * 1.6 : 1.75;
+      light.intensity = driving ? 0.13 + pool * 1.28 : 1.28;
+      light.color.set(driving?0xffd4a7:0xffe6da);
       light.position.set(
         driving ? 6 - x : 4,
         7,
         driving ? 8 * Math.sin((distance * Math.PI) / 12) : 3,
       );
-      rim.intensity = driving ? 1.42 : 2.55;
-      scene.environmentIntensity = driving ? 0.58 + 0.23 * pool : 1.05;
+      rim.intensity = driving ? .49 : 1.65;
+      ambient.intensity=driving?.28:.64;
+      scene.environmentIntensity = driving ? .18 + .23 * pool : .75;
       signs.position.z = ((distance%400)+400)%400;
       snowfall(dt, driving ? distance : 0, speed);
       garage.visible = !driving;
@@ -573,12 +610,13 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
 }
 
 /** Legacy synchronous factory for embedders; use prepareWorld during the menu. */
-export function world(scene:T.Scene, kit:T.Group, software:boolean) {
-  const g=buildWorld(scene,kit,software);
+export function world(scene:T.Scene, kit:T.Group, software:boolean,assets?:UrbanAssets) {
+  const g=buildWorld(scene,kit,software,assets);
   for(;;) { const next=g.next(); if(next.done) return next.value; }
 }
 export async function prepareWorld(scene:T.Scene,kit:T.Group,software:boolean):Promise<ReturnType<typeof world>> {
-  const g=buildWorld(scene,kit,software);
+  const assets=await loadUrbanAssets();
+  const g=buildWorld(scene,kit,software,assets);
   for(;;) {
     await new Promise<void>(resolve=>{
       if("requestIdleCallback" in window) window.requestIdleCallback(()=>resolve(),{timeout:80});
