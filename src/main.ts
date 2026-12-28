@@ -8,6 +8,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { prepareWorld, ground, glow, environment } from "./world";
 import { nearestCafe } from "./route";
 import { CAR_CATALOG, createCarFX, trafficFinish } from "./carfx";
+import { roadVehicle } from "./roadcar";
 import { mountProgression } from "./progression";
 import { interactions } from "./interaction";
 import { Race } from "./race";
@@ -187,7 +188,7 @@ async function init() {
   const signals: T.Mesh[][] = [];
   const stops: T.MeshStandardMaterial[] = [];
   const traffic = race.traffic.map((_, i) => {
-    const v = (i % 7 === 0 ? van : i % 3 === 0 ? wagon : sedan).clone();
+    const v = roadVehicle(i % 7 === 0 ? "van" : i % 3 === 0 ? "wagon" : "sedan", false).model;
     v.rotation.y = Math.PI;
     signals.push([-1, 1].map((side) => {
       const indicator = glow(v, side * 0.82, 0.79, -2.35, 0.86, 0.54, 0xff9200, 1);
