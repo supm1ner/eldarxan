@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CITY_MAP, cityNode, cityRoad, landmark, sampleRoad, projectRoad,
-  drivableClearance, insideDrivable, footprintInside, navigate, navigateToLandmark, minimapTransform } from "../src/citymap.ts";
+  drivableClearance, insideDrivable, footprintInside, navigate, navigateToLandmark, minimapTransform,
+  canRideCity, insideCityWalkable, canWalkCity, findCityDismount } from "../src/citymap.ts";
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,"difference "+Math.abs(a-b));
 
@@ -159,4 +160,33 @@ test("spatial-index projections and boundary clearance agree with independent fu
     near(drivableClearance(p),maxClear,1e-6);
     assert.equal(insideDrivable(p,.2),maxClear>=.2);
   }
+});
+
+test("mobility uses swept radius-aware corridors; sidewalk margins and dismount remain nearby",()=>{
+  const r=cityRoad("mkad:2"),s=sampleRoad(r.id,r.length*.45);
+  const offset=m=>({x:s.point.x-s.tangent.z*m,z:s.point.z+s.tangent.x*m});
+  assert.ok(canRideCity(s.point,offset(15),.65));
+  assert.equal(canRideCity(s.point,offset(18.7),.65),false);
+  assert.ok(!canRideCity(s.point,{x:s.point.x+1e6,z:s.point.z}));
+  const shoulder=offset(20.5),heading=Math.atan2(s.tangent.x,-s.tangent.z);
+  assert.ok(insideCityWalkable(shoulder));
+  assert.ok(!canRideCity(shoulder,shoulder));
+  const exit=findCityDismount({...shoulder,yaw:heading},.28,1.3,1);
+  assert.ok(exit&&canWalkCity(shoulder,exit));
+  assert.ok(distance(exit,shoulder)<=1.6);
+  assert.ok((exit.x-shoulder.x)*(-s.tangent.z)+(exit.z-shoulder.z)*s.tangent.x<0,
+    "blocked preferred side must yield to safe nearby side");
+  assert.equal(findCityDismount({x:9000,z:9000,yaw:0}),null);
+});
+
+test("walking reaches all real doors through access plazas without crossing solid buildings or open river",()=>{
+  for(const poi of CITY_MAP.landmarks){
+    assert.ok(canWalkCity(poi.parking.center,poi.building.door));
+    assert.ok(insideCityWalkable(poi.building.door));
+    assert.ok(!insideCityWalkable(poi.building.center));
+    assert.ok(!canWalkCity(poi.building.door,poi.building.center));
+  }
+  assert.ok(!insideCityWalkable(CITY_MAP.river.points[0]));
+  const road=CITY_MAP.roads.find(r=>r.bridges.length>0);
+  assert.ok(insideCityWalkable(sampleRoad(road.id,road.bridges[0].offset).point));
 });

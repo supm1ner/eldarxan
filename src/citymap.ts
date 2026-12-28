@@ -347,6 +347,84 @@ export function footprintInside(points:readonly CityPoint[],margin=0):boolean {
   return insideDrivable(center,margin);
 }
 
+/** Continuous corridor check for scooters and other small rideable props. */
+export function canRideCity(from:CityPoint,to:CityPoint,radius=.32):boolean {
+  return sweepSurface(from,to,radius,insideDrivable);
+}
+function sweepSurface(from:CityPoint,to:CityPoint,radius:number,
+  inside:(p:CityPoint,radius:number)=>boolean):boolean {
+  if(!finite(from)||!finite(to)||!Number.isFinite(radius)||radius<0||radius>3)return false;
+  const length=dist(from,to);
+  // A frame can traverse a curb at high speed; sample the whole motion,
+  // but reject an implausibly huge single move instead of doing unbounded work.
+  if(length>250)return false;
+  const n=Math.max(1,Math.ceil(length/Math.max(.12,Math.min(.35,radius*.55||.2))));
+  for(let i=0;i<=n;i++){
+    const t=i/n;
+    if(!inside({x:from.x+(to.x-from.x)*t,z:from.z+(to.z-from.z)*t},radius))return false;
+  }
+  return true;
+}
+const riverBounds=box(CITY_MAP.river.points);
+function overWater(p:CityPoint,radius:number) {
+  const width=CITY_MAP.river.width/2+radius;
+  if(boxDistance(p,riverBounds)>width)return false;
+  for(let i=1;i<CITY_MAP.river.points.length;i++){
+    const a=CITY_MAP.river.points[i-1],b=CITY_MAP.river.points[i],dx=b.x-a.x,dz=b.z-a.z;
+    const t=clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+    if((p.x-a.x-t*dx)**2+(p.z-a.z-t*dz)**2<=width*width)return true;
+  }
+  return false;
+}
+function localToParking(p:CityPoint,poi:Landmark) {
+  const a=poi.parking,dx=p.x-a.center.x,dz=p.z-a.center.z;
+  return {along:dx*a.direction.x+dz*a.direction.z,across:-dx*a.direction.z+dz*a.direction.x};
+}
+/**
+ * Conservative walking surface: pavement, a 3 m shoulder and connected POI
+ * access plazas. Building interiors belong to the interaction system.
+ * Over the river, only actual bridge/road deck is walkable.
+ */
+export function insideCityWalkable(p:CityPoint,radius=.25):boolean {
+  if(!finite(p)||!Number.isFinite(radius)||radius<0||radius>1.5)return false;
+  let frontage=false;
+  for(const poi of CITY_MAP.landmarks){
+    const {along,across}=localToParking(p,poi);
+    const front=poi.parking.halfLength+4;
+    // Footpath physically connects the parking end and the entrance.
+    if(along>=poi.parking.halfLength-1&&along<=front+.65&&Math.abs(across)<=3-radius)frontage=true;
+    const locals=poi.building.corners.map(q=>localToParking(q,poi));
+    const lo=Math.min(...locals.map(q=>q.along)),hi=Math.max(...locals.map(q=>q.along));
+    const left=Math.min(...locals.map(q=>q.across)),right=Math.max(...locals.map(q=>q.across));
+    const dx=Math.max(left-across,0,across-right),dz=Math.max(lo-along,0,along-hi);
+    if((dx*dx+dz*dz<radius*radius+1e-9) && along>=lo-radius&&along<=hi+radius&&across>=left-radius&&across<=right+radius){
+      const entrance=along>=front-radius&&along<=front+.55&&Math.abs(across)<=1.45-radius;
+      if(!entrance)return false;
+    }
+  }
+  if(overWater(p,radius))return insideDrivable(p,radius);
+  return frontage||drivableClearance(p)>=radius-3;
+}
+export function canWalkCity(from:CityPoint,to:CityPoint,radius=.25):boolean {
+  return sweepSurface(from,to,radius,insideCityWalkable);
+}
+/**
+ * Resolve a nearby side-exit candidate while stationary. No remote/nearest
+ * road teleport; null means that this side of the vehicle is not safe.
+ * clearance is the caller's actual body half-width + pedestrian radius.
+ */
+export function findCityDismount(pose:CityPoint&Readonly<{yaw:number}>,radius=.28,clearance=.85,
+  preferredSide:-1|1=-1):CityPoint|null {
+  if(!finite(pose)||!Number.isFinite(pose.yaw)||!Number.isFinite(clearance)||
+    clearance<=radius||clearance>3||radius<0||radius>1)return null;
+  const rx=Math.cos(pose.yaw),rz=Math.sin(pose.yaw),fx=Math.sin(pose.yaw),fz=-Math.cos(pose.yaw);
+  for(const side of [preferredSide,-preferredSide])for(const shift of [0,.45,-.45,.8,-.8]){
+    const candidate=point(pose.x+side*clearance*rx+shift*fx,pose.z+side*clearance*rz+shift*fz);
+    if(canWalkCity(pose,candidate,radius))return candidate;
+  }
+  return null;
+}
+
 type Arc={road:CityRoad;next:string;from:number;to:number};
 const graph=new Map<string,Arc[]>(CITY_MAP.nodes.map(n=>[n.id,[]]));
 for(const r of CITY_MAP.roads){
