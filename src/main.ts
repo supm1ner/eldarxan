@@ -17,12 +17,12 @@ import { mountSpeedFX } from "./speedfx";
 import { CityRace } from "./cityrace";
 import { CITY_MAP, cityRoad, projectRoad, insideCityWalkable, canRideCity, findCityDismount } from "./citymap";
 import { prepareCityWorld, cityCafeAccess, walkableCityExterior } from "./cityworld";
-import { makeCityWalkContext } from "./city-walk";
+import { makeCityWalkContext, cityFootStepClear, localCityWalkContext } from "./city-walk";
 import { mountCityMapUI } from "./citymap-ui";
 import { MobilityRide, MOBILITY_SPECS, type MobilityId } from "./mobility";
 import { createMobilityVisual } from "./mobility-visual";
 import { mountMobilityUI } from "./mobility-ui";
-import { mobilityAvoidsVehicle, type MobilityObstacle } from "./mobility-collisions";
+import { mobilityAvoidsVehicle, findMobilityMountPoint, type MobilityObstacle } from "./mobility-collisions";
 import type { CityPoint } from "./citymap";
 import { Race } from "./race";
 import { Engine } from "./audio";
@@ -510,12 +510,15 @@ async function init() {
       simSeconds += step;
       left -= step;
     }
+    drainRaceEvents(true);
+  }
+  function drainRaceEvents(driving:boolean) {
     for (const e of race.drainEvents()) {
-      if (e.type === "pass")
-        progression.event("pass", e.close ? 1 : .25, simSeconds);
-      else if (e.type === "drift")
-        progression.event("drift", Math.min(1, Math.abs(e.angle) / .75), simSeconds);
-      else {
+      if (e.type === "pass") {
+        if(driving)progression.event("pass", e.close ? 1 : .25, simSeconds);
+      } else if (e.type === "drift") {
+        if(driving)progression.event("drift", Math.min(1, Math.abs(e.angle) / .75), simSeconds);
+      } else {
         progression.event("crash", e.severity, simSeconds);
         carfx.impact(e.side, e.severity, e.zone);
         if (e.trafficIndex !== undefined) {
@@ -711,7 +714,7 @@ async function init() {
     return true;
   }
   const canMobilityMove=(from:CityPoint,to:CityPoint,radius:number)=>
-    canRideCity(from,to,radius)&&avoidsTraffic(from,to,radius);
+    canRideCity(from,to,radius)&&walkableCityExterior(from,radius)&&walkableCityExterior(to,radius)&&avoidsTraffic(from,to,radius);
   function advanceMobility(time:number){
     if(state!=="mobility"||!ride||time<=simulatedAt)return;
     const delta=Math.min(.14,(time-simulatedAt)/1000);simulatedAt=time;
@@ -721,8 +724,11 @@ async function init() {
     getMode:()=>cityActive()?"city":"highway",
     canSelect:()=>cityActive()&&state==="foot",
     onSelect(id:MobilityId){
-      const p=walk.worldPoint,radius=MOBILITY_SPECS[id].radius;
-      if(!cityActive()||state!=="foot"||!canMobilityMove(p,p,radius)||!walkableCityExterior(p,radius))return false;
+      if(!cityActive()||state!=="foot")return false;
+      const at=walk.worldPoint,radius=MOBILITY_SPECS[id].radius,local=localCityWalkContext(cityWalkContext,at,3);
+      const p=findMobilityMountPoint(at,candidate=>canMobilityMove(candidate,candidate,radius),
+        (from,to)=>cityFootStepClear(from,to,local)&&avoidsTraffic(from,to,.24));
+      if(!p)return false;
       clearRide();ride=new MobilityRide(id,{...p,yaw:Math.PI-driver.rotation.y});
       rideVisual=createMobilityVisual(id);scene.add(rideVisual.root);
       citySceneDistance=-p.z;syncCarPose();
@@ -910,6 +916,7 @@ async function init() {
       if(race instanceof CityRace)race.setTrafficFocus(state==="mobility"&&ride?ride.point:walk.worldPoint);
       for (let left = dt; left > 1e-8; left -= 1 / 60)
         race.stepParkedTraffic(Math.min(left, 1 / 60));
+      drainRaceEvents(false);
     }
     if (state === "drive" || state === "foot" || state==="mobility") {
       syncTrafficPose(dt,now);

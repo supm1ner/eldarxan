@@ -26,3 +26,17 @@ export function mobilityAvoidsVehicle(from:CityPoint,to:CityPoint,radius:number,
   }
   return enter>1||exit<0;
 }
+
+/** A pedestrian can mount a ride placed just within arm's reach. Never move a
+ * rider to another lane, through a vehicle, or across a blocked footpath. */
+export function findMobilityMountPoint(point:CityPoint, rideClear:(p:CityPoint)=>boolean,
+  footClear:(from:CityPoint,to:CityPoint)=>boolean):CityPoint|undefined {
+  if(rideClear(point))return {...point};
+  for(const radius of [.20,.35,.50,.70,.90,1.1]){
+    for(let i=0;i<16;i++){
+      const angle=i*Math.PI/8,p={x:point.x+Math.cos(angle)*radius,z:point.z+Math.sin(angle)*radius};
+      if(rideClear(p)&&footClear(point,p))return p;
+    }
+  }
+  return undefined;
+}
