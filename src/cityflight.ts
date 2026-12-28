@@ -17,9 +17,11 @@ export function civilFlyover(parent:T.Group){
  }
  surface([0,1.1,-8.8,0,5.25,-13.55,0,5.2,-16.1,0,1.1,-8.8,0,5.2,-16.1,0,1.1,-15.4],wing);
  const light=(x:number,y:number,z:number,color:number,r=.23)=>{
-   const o=new T.Mesh(new T.SphereGeometry(r,6,6),new T.MeshBasicMaterial({color}));o.position.set(x,y,z);a.add(o);return o;
+   const o=new T.Mesh(new T.SphereGeometry(r,6,6),new T.MeshBasicMaterial({color,fog:false,toneMapped:false}));o.position.set(x,y,z);a.add(o);return o;
  };
- light(-14,-.16,-4,0xfb2923,.52);light(14,-.16,-4,0x55fa9c,.52);
+ // +Z is the nose, so the port wing is local +X. Position lights
+ // retain their tiny emissive cores at long range, rather than vanishing in fog.
+ light(14,-.16,-4,0xfb2923,.62);light(-14,-.16,-4,0x55fa9c,.62);
  const white1=light(-14,-.24,-5,0xffffff,.62),white2=light(14,-.24,-5,0xffffff,.62),tail=light(0,.2,-14.8,0xffffff,.42);
  const anti=light(0,-1.2,2,0xff4841,.42);
  a.visible=false;
