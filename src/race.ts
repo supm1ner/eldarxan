@@ -110,6 +110,8 @@ export class Race extends Vehicle {
       ? [w,l,w*.235,l*.085] : undefined;
   }
   private get shape():Shape {return this.customSize??this.model;}
+  protected get contactShape():Shape{return this.shape;}
+  protected get contactMass(){return this.collisionMass;}
 
   private simTime=0;
   private recentContacts=new Map<string,{until:number,peak:number}>();

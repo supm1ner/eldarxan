@@ -6,12 +6,13 @@
  */
 import { Race, type CollisionBounds } from "./race.ts";
 import { clamp } from "./vehicle.ts";
+import { CityTraffic, type CityTrafficVehicle, type CityTrafficPlayer } from "./citytraffic.ts";
 import {
   CITY_MAP, type CityPoint, type Landmark, cityRoad, sampleRoad, projectRoad,
   footprintInside, drivableClearance, navigateToLandmark,
 } from "./citymap.ts";
 type Pose={x:number;distance:number;yaw:number};
-type Start=Readonly<{roadId?:string; offset?:number; reverse?:boolean}>;
+type Start=Readonly<{roadId?:string; offset?:number; reverse?:boolean; traffic?:boolean}>;
 const angleDelta=(a:number,b:number)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const position=(x:number,z:number)=>({x,z});
 const clearance=.025;
@@ -21,15 +22,22 @@ export class CityRace extends Race {
   readonly mode="city" as const;
   /** Actual distance driven, not an absolute map coordinate. */
   travelled=0;
-  /** Intentionally no fabricated city traffic. Highway mode keeps its fleet. */
+  /** Highway-relative traffic never drives this finite city. */
   traffic:Race["traffic"]=[];
   private start:Start;
+  private fleet?:CityTraffic;
+  private trafficEpoch=0;
+  private trafficFocus?:CityPoint;
+  setTrafficFocus(point:CityPoint|null){this.trafficFocus=point&&Number.isFinite(point.x)&&Number.isFinite(point.z)?{...point}:undefined;}
+  /** Graph-driven absolute world-space pool; empty for isolated route tests. */
+  get cityTraffic():CityTrafficVehicle[]{return this.fleet?.vehicles??[];}
   private setup:{id:string;bounds?:CollisionBounds}={id:"bmw"};
 
   constructor(start:Start={}) {
     super();
     this.start=Object.freeze({...start});
     this.spawn();
+    if(start.traffic===true)this.fleet=new CityTraffic(this.worldPoint,this.trafficEpoch);
   }
   get worldPoint():CityPoint { return { x:this.x,z:-this.distance }; }
   private spawn(){
@@ -58,6 +66,8 @@ export class CityRace extends Race {
   }
   override reset(_parking=false) {
     const fresh=new CityRace(this.start);
+    fresh.trafficEpoch=this.trafficEpoch+1024;
+    if(fresh.fleet)fresh.fleet=new CityTraffic(fresh.worldPoint,fresh.trafficEpoch);
     fresh.setTuning(this.tuning);
     fresh.setCarModel(this.setup.id,this.setup.bounds);
     Object.assign(this,fresh);
@@ -97,7 +107,27 @@ export class CityRace extends Race {
     let left=Math.min(dt,.25);
     while(left>1e-8){const tick=Math.min(maxTick,left);this.cityTick(tick,keys);left-=tick;}
   }
-  override stepParkedTraffic(_dt:number) { /* the finite-city fleet is not implemented yet */ }
+  override stepParkedTraffic(dt:number) {
+    if(this.fleet&&Number.isFinite(dt)&&dt>0){
+      let t=Math.min(dt,.05);while(t>1e-8){const step=Math.min(t,maxTick);this.trafficTick(step,true);t-=step;}
+    }
+  }
+  private trafficTick(dt:number,parked:boolean){
+    if(!this.fleet)return;
+    const body:CityTrafficPlayer={x:this.x,z:-this.distance,yaw:this.yaw,vx:this.vx,vz:-this.forward,
+      rate:this.rate,mass:this.contactMass,shape:this.contactShape,parked,
+      valid:(x,z,yaw)=>this.validPose({x,distance:-z,yaw})};
+    for(const event of this.fleet.step(dt,body,parked?this.trafficFocus??body:body)){
+      const own=this.collisionZone(event.nx,event.north);
+      this.hit("Столкновение · город",event.severityClosing,event.playerSide,own.zone,
+        event.trafficIndex,event.trafficZone,event.trafficSide,"city:npc:"+event.trafficIndex);
+    }
+    if(!parked){
+      this.x=body.x;this.distance=-body.z;
+      this.speed=body.vx*Math.sin(this.yaw)-body.vz*Math.cos(this.yaw);
+      this.lateral=body.vx*Math.cos(this.yaw)+body.vz*Math.sin(this.yaw);this.rate=body.rate;
+    }
+  }
 
   private cityTick(dt:number,keys:Set<string>) {
     this.tickRace(dt);
@@ -119,6 +149,7 @@ export class CityRace extends Race {
     this.drive(dt,keys);
     const after=this.pose();
     if(!this.validPose(after))this.resolveBoundary(before,after,projection?.roadId);
+    this.trafficTick(dt,false);
     this.travelled+=Math.hypot(this.x-before.x,this.distance-before.distance);
     // Drift is body-forward in city coordinates, not map northward velocity.
     this.scoreDrift(dt,this.speed);

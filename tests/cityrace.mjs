@@ -101,3 +101,68 @@ test("city steering can choose an urban road at a junction rather than being loc
  assert.ok(r.isOnRoad&&r.travelled>50&&r.travelled<75);
  assert.deepEqual(r.drainEvents().filter(e=>e.type==="impact"),[]);
 });
+
+test("city traffic is a fixed pool of real moving graph followers across rings and radials",()=>{
+ const r=new CityRace({traffic:true}),fleet=r.cityTraffic,player=r.worldPoint;
+ assert.equal(fleet.length,28);assert.equal(fleet.filter(v=>v.active).length,28);
+ assert.ok(new Set(fleet.map(v=>v.personality)).size===4);
+ const initial=fleet.map(v=>({x:v.x,z:v.z,g:v.generation}));
+ let transitions=0,largest=0,visited=new Set(),moved=false;
+ for(let n=0;n<35*120;n++){
+   const prior=fleet.map(v=>({x:v.x,z:v.z,g:v.generation,road:v.roadId}));
+   r.stepParkedTraffic(dt);
+   for(const v of fleet)if(v.active){
+     const a=prior[v.id];
+     assert.ok(Number.isFinite(v.speed)&&v.speed>=0&&v.speed<58);
+     assert.ok(insideDrivable(v,.2),"actual model center remains on the paved union");
+     if(v.generation===a.g){
+       largest=Math.max(largest,Math.hypot(v.x-a.x,v.z-a.z));
+       if(v.roadId!==a.road)transitions++;
+       if(Math.hypot(v.x-initial[v.id].x,v.z-initial[v.id].z)>100)moved=true;
+     }
+     visited.add(cityRoad(v.roadId).kind);
+   }
+ }
+ assert.ok(transitions>=6&&visited.has("mkad")&&visited.has("arterial")&&moved);
+ assert.ok(largest<.68,"no teleport in the visible pool");
+ assert.deepEqual(r.worldPoint,player);
+ assert.equal(r.drainEvents().length,0);
+ const id=r.cityTraffic[0].generation;r.reset();
+ assert.equal(r.cityTraffic.length,28);assert.ok(r.cityTraffic[0].generation>id);
+ assert.equal(new CityRace({traffic:false}).cityTraffic.length,0);
+});
+
+test("city traffic exchanges actual impulse with player, keeps both bodies on road and stable IDs",()=>{
+ const road=cityRoad("mkad:0"),r=new CityRace({traffic:true,roadId:road.id,offset:125});
+ const p=r.worldPoint,yaw=r.yaw,v=r.cityTraffic[0];r.cityTraffic.forEach(o=>{o.active=o===v;});
+ r.speed=27;
+ const tx=Math.sin(yaw),tz=-Math.cos(yaw);
+ Object.assign(v,{x:p.x+tx*4.7,z:p.z+tz*4.7,yaw,speed:9,vx:tx*9,vz:tz*9,rate:0,reaction:2,roadId:road.id,s:130,dir:1,lane:0});
+ const generation=v.generation;step(r,3);
+ const events=r.drainEvents().filter(e=>e.type==="impact");
+ assert.ok(events.length===1&&events[0].trafficIndex===0&&events[0].zone==="front"&&events[0].trafficZone==="rear");
+ assert.ok(v.speed>9&&r.speed<27&&r.isOnRoad);
+ assert.equal(v.generation,generation);
+ assert.ok(v.reaction>0);
+ const original={x:v.x,z:v.z};step(r,45);
+ assert.ok(Math.hypot(v.x-original.x,v.z-original.z)>1&&v.generation===generation);
+ assert.ok(insideDrivable(v,.1)&&r.isOnRoad);
+});
+
+test("walking focus relocates only remote pool slots and never moves a parked car",()=>{
+ const r=new CityRace({traffic:true}),park=r.worldPoint,focus={x:120,z:20};
+ r.setTrafficFocus(focus);
+ const prior=r.cityTraffic.map(v=>v.generation);let recycled=0;
+ for(let i=0;i<13*120;i++){
+   const before=r.cityTraffic.map(v=>({x:v.x,z:v.z,g:v.generation}));
+   r.stepParkedTraffic(dt);
+   for(const v of r.cityTraffic)if(v.active&&v.generation!==before[v.id].g){
+     assert.ok(Math.hypot(before[v.id].x-focus.x,before[v.id].z-focus.z)>1120);
+     assert.ok(Math.hypot(v.x-focus.x,v.z-focus.z)>=390);recycled++;
+   }
+ }
+ assert.ok(recycled>=15);
+ assert.deepEqual(r.worldPoint,park);
+ assert.ok(r.cityTraffic.filter(v=>v.active&&v.generation>prior[v.id]).length>=15);
+ r.setTrafficFocus(null);
+});
