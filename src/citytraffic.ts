@@ -1,7 +1,7 @@
 /** Bounded moving traffic for the finite city. World X/Z match the map and
  * renderer. Heading 0 points north (-Z); positive yaw turns east. */
 import {
-  CITY_MAP, cityRoad, sampleRoad, type CityPoint, type CityRoad, footprintInside,
+  CITY_MAP, cityRoad, sampleRoad, projectRoad, type CityPoint, type CityRoad, footprintInside,
 } from "./citymap.ts";
 import { carContact, type CollisionModel } from "./race.ts";
 import { clamp } from "./vehicle.ts";
@@ -14,7 +14,7 @@ export type CityTrafficVehicle={
   x:number;z:number;yaw:number;speed:number;brake:boolean;indicator:number;
   vx:number;vz:number;rate:number;reaction:number;recovering:boolean;
   roadId:string;s:number;dir:1|-1;lane:number;desired:number;personality:number;
-  next?:Arc;turns:number;stalled:number;
+  next?:Arc;turns:number;stalled:number;maneuver:number;
 };
 export type CityTrafficPlayer={
   x:number;z:number;yaw:number;vx:number;vz:number;rate:number;
@@ -43,6 +43,11 @@ function lanePose(r:CityRoad,s:number,dir:1|-1,lane:number){
   const offset=(Math.min(lane,laneCount(r)-1)+.5)*r.width/r.lanes;
   const tx=p.tangent.x*dir,tz=p.tangent.z*dir;
   return {x:p.point.x-tz*offset,z:p.point.z+tx*offset,yaw:Math.atan2(tx,-tz)};
+}
+function turnAt(r:CityRoad,dir:1|-1,next:Arc){
+  const end=lanePose(r,dir>0?r.length:0,dir,0);
+  const begin=lanePose(next.road,next.dir>0?0:next.road.length,next.dir,0);
+  return wrap(begin.yaw-end.yaw);
 }
 const roadSpeed=(r:CityRoad)=>r.kind==="mkad"?34:r.kind==="belt"?25:r.kind==="arterial"?20:13;
 const heading=(x:number,z:number)=>Math.atan2(x,-z);
@@ -95,7 +100,7 @@ function trafficZone(yaw:number,nx:number,north:number,rx:number,rz:number){
 function respond(v:CityTrafficVehicle,r:ContactVelocity,closing:number){
   v.vx=clamp(r.vx,-55,55);v.vz=clamp(-r.vz,-55,55);
   v.speed=Math.hypot(v.vx,v.vz);v.rate=clamp(r.rate,-2.15,2.15);
-  v.reaction=Math.max(v.reaction,clamp(.42+closing*.072,.42,2.1));v.recovering=true;v.brake=true;
+  v.reaction=Math.max(v.reaction,clamp(.42+closing*.072,.42,2.1));v.recovering=true;v.maneuver=0;v.stalled=0;v.brake=true;
 }
 function body(v:CityTrafficVehicle,px:number,pz:number){
   const [w,l]=shapes[kind(v.id)],mass=vehicleMass(kind(v.id));
@@ -122,7 +127,7 @@ export class CityTraffic {
  constructor(center:CityPoint,generationBase=0){
    for(let i=0;i<COUNT;i++)this.vehicles.push({
      id:i,generation:generationBase,active:false,x:0,z:0,yaw:0,speed:0,brake:false,indicator:0,vx:0,vz:0,rate:0,
-     reaction:0,recovering:false,roadId:"",s:0,dir:1,lane:0,desired:0,personality:i%4,turns:0,stalled:0,
+     reaction:0,recovering:false,roadId:"",s:0,dir:1,lane:0,desired:0,personality:i%4,turns:0,stalled:0,maneuver:0,
    });
    const options=findStartCandidates(center,42,700);
    for(const v of this.vehicles)this.spawn(v,center,options,true);
@@ -141,19 +146,63 @@ export class CityTraffic {
      const pace=[.68,.84,1,1.15][v.personality]*(.94+.12*rng()),speed=roadSpeed(c.road)*pace*.85;
      Object.assign(v,{generation:v.generation+1,active:true,x:c.p.x,z:c.p.z,yaw:c.p.yaw,
        speed,vx:Math.sin(c.p.yaw)*speed,vz:-Math.cos(c.p.yaw)*speed,rate:0,reaction:0,recovering:false,brake:false,indicator:0,
-       roadId:c.road.id,s:c.s,dir:c.dir,lane:c.lane,desired:pace,next:undefined,turns:0,stalled:0});
+       roadId:c.road.id,s:c.s,dir:c.dir,lane:c.lane,desired:pace,next:undefined,turns:0,stalled:0,maneuver:0});
      return true;
    }
    return false;
  }
+ /** A car trapped at a junction edge may steer/reverse very slowly to the
+  * closest valid lane. All candidates are swept real metre steps; no reset
+  * of its visible position, generation, or damage. */
+ private freeManeuver(v:CityTrafficVehicle,dt:number){
+   const p=projectRoad(v);if(!p)return false;
+   const road=cityRoad(p.roadId)!;
+   if(road.kind==="access")return false;
+   if(v.maneuver<=0){
+     const yaw=heading(p.tangent.x,p.tangent.z),dir:1|-1=Math.abs(wrap(yaw-v.yaw))<Math.PI/2?1:-1;
+     v.roadId=road.id;v.dir=dir;v.s=p.offset;v.next=undefined;v.lane=0;
+     v.maneuver=1.8;
+   }
+   v.maneuver=Math.max(0,v.maneuver-dt);
+   const active=cityRoad(v.roadId)!;
+   v.s=nearProjection(v,active);
+   const lanes=Array.from({length:laneCount(active)},(_,i)=>({i,p:lanePose(active,v.s,v.dir,i)})).sort((a,b)=>length(a.p,v)-length(b.p,v));
+   const near=lanes[0];
+   v.lane=near.i;
+   const progress=clamp(v.s+v.dir*6,0,active.length);
+   const destination=length(near.p,v)>1.1?near.p:lanePose(active,progress,v.dir,v.lane);
+   const aim=heading(destination.x-v.x,destination.z-v.z);
+   const reverse=Math.abs(wrap(aim-v.yaw))>Math.PI*.48,dir=reverse?-1:1;
+   const wanting=wrap(aim+(reverse?Math.PI:0)-v.yaw),initialYaw=v.yaw;
+   const steer=clamp(wanting,-1.25,1.25)*dt;
+   let best:{x:number;z:number;yaw:number;score:number}|undefined;
+   for(const turn of [steer,steer*.5,0,-steer*.6])for(const velocity of [dir*1.7,dir*.75,0,-dir*.75]){
+     const y=wrap(initialYaw+turn),x=v.x+Math.sin(y)*velocity*dt,z=v.z-Math.cos(y)*velocity*dt;
+     if(!valid(v,x,z,y))continue;
+     const score=length(v,destination)-length({x,z},destination)
+       + .06*(Math.abs(wanting)-Math.abs(wrap(aim+(reverse?Math.PI:0)-y))) + (velocity*dir>0?.0005:0);
+     if(!best||score>best.score)best={x,z,yaw:y,score};
+   }
+   if(best){
+     v.vx=(best.x-v.x)/dt;v.vz=(best.z-v.z)/dt;v.rate=wrap(best.yaw-v.yaw)/dt;
+     v.x=best.x;v.z=best.z;v.yaw=best.yaw;
+   }else v.vx=v.vz=v.rate=0;
+   v.speed=Math.hypot(v.vx,v.vz);v.brake=true;v.indicator=0;
+   if(length(near.p,v)<.6&&Math.abs(wrap(near.p.yaw-v.yaw))<.18){v.maneuver=0;v.stalled=0;}
+   else if(v.maneuver===0)v.stalled=.29;
+   return true;
+ }
  private motion(v:CityTrafficVehicle,player:CityTrafficPlayer,dt:number){
    const r=cityRoad(v.roadId);if(!r)return;
+   if(v.reaction<=0&&(v.stalled>.26||v.maneuver>0)&&this.freeManeuver(v,dt))return;
    v.s=nearProjection(v,r);
    const remaining=v.dir>0?r.length-v.s:v.s;
    if(remaining<65&&!v.next)v.next=chooseNext(v,r);
-   if(remaining<3.1&&v.next){
+   const endpoint=sampleRoad(r.id,v.dir>0?r.length:0)!.point;
+   const turning=!!v.next&&Math.abs(turnAt(r,v.dir,v.next))>.38;
+   if(remaining<3.1&&v.next&&(!turning||length(v,endpoint)<6)){
      v.roadId=v.next.road.id;v.dir=v.next.dir;v.s=v.dir>0?0:v.next.road.length;
-     v.lane=Math.min(v.lane,laneCount(v.next.road)-1);v.next=undefined;v.turns++;
+     v.lane=turning?0:Math.min(v.lane,laneCount(v.next.road)-1);v.next=undefined;v.turns++;
    }
    const road=cityRoad(v.roadId)!;
    const remain=v.dir>0?road.length-v.s:v.s;
@@ -177,9 +226,16 @@ export class CityTraffic {
    let target=lanePose(road,targetS,v.dir,v.lane);
    if(blockedRecovery)target={x:v.x+Math.sin(tangent.yaw)*8,z:v.z-Math.cos(tangent.yaw)*8,yaw:tangent.yaw};
    const next=v.next;
-   if(next&&remain<look&&!blockedRecovery){
-     const into=look-remain+3;
-     target=lanePose(next.road,next.dir>0?Math.min(into,next.road.length):Math.max(0,next.road.length-into),next.dir,Math.min(v.lane,laneCount(next.road)-1));
+   if(next&&!blockedRecovery){
+     const turn=Math.abs(turnAt(road,v.dir,next))>.38,endpoint=sampleRoad(road.id,v.dir>0?road.length:0)!.point;
+     if(turn&&remain<30&&length(v,endpoint)>=5){
+       // Pass through the shared intersection before selecting the new lane.
+       // Otherwise direct pure pursuit cuts across an unpaved inside corner.
+       target={...endpoint,yaw:heading(endpoint.x-v.x,endpoint.z-v.z)};
+     }else if(remain<look){
+       const into=look-remain+3;
+       target=lanePose(next.road,next.dir>0?Math.min(into,next.road.length):Math.max(0,next.road.length-into),next.dir,turn?0:Math.min(v.lane,laneCount(next.road)-1));
+     }
    }
    const tx=Math.sin(v.yaw),tz=-Math.cos(v.yaw);
    const aim=heading(target.x-v.x,target.z-v.z),error=wrap(aim-v.yaw);

@@ -166,3 +166,19 @@ test("walking focus relocates only remote pool slots and never moves a parked ca
  assert.ok(r.cityTraffic.filter(v=>v.active&&v.generation>prior[v.id]).length>=15);
  r.setTrafficFocus(null);
 });
+
+test("inner-city junction traffic can turn and recover a tight curb without indefinite stuck cars",()=>{
+ const r=new CityRace({roadId:"boulevard:3",offset:100,traffic:true});
+ const fleet=r.cityTraffic;let largest=0,longestStall=0,transitions=0;
+ for(let n=0;n<40*120;n++){
+   const before=fleet.map(v=>({x:v.x,z:v.z,g:v.generation,road:v.roadId}));
+   r.stepParkedTraffic(dt);
+   for(const v of fleet)if(v.active){
+     const p=before[v.id];
+     assert.ok(insideDrivable(v,.1));
+     longestStall=Math.max(longestStall,v.stalled);
+     if(v.generation===p.g){largest=Math.max(largest,Math.hypot(v.x-p.x,v.z-p.z));if(v.roadId!==p.road)transitions++;}
+   }
+ }
+ assert.ok(transitions>20&&largest<.68&&longestStall<1.8);
+});
