@@ -8,6 +8,19 @@ const mass = 1660,
   gravity = 9.81;
 export const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, n));
+// Dimensionless ratios; each selected model and its installed parts are applied
+// once against the base car, not multiplied into the previous selection.
+export type VehicleTuning = {
+  power?: number;
+  grip?: number;
+  brakes?: number;
+  steer?: number;
+};
+const ratio = (value: number | undefined, lo: number, hi: number) =>
+  typeof value === "number" && Number.isFinite(value)
+    ? clamp(value, lo, hi)
+    : 1;
+
 export class Vehicle {
   private world = new World(Vec2(0, 0));
   private chassis = this.world.createDynamicBody({ allowSleep: false });
@@ -27,6 +40,18 @@ export class Vehicle {
   handbrake = false;
   slip = 0;
   wheels = [0, 0, 0, 0];
+  tuning = { power: 1, grip: 1, brakes: 1, steer: 1 };
+  setTuning(t: VehicleTuning = {}) {
+    this.tuning = {
+      power: ratio(t.power, 0.65, 1.75),
+      grip: ratio(t.grip, 0.78, 1.35),
+      brakes: ratio(t.brakes, 0.7, 1.55),
+      steer: ratio(t.steer, 0.78, 1.3),
+    };
+  }
+  // Grip is restored progressively instead of switching the instant Space lifts.
+  private slide = 0;
+  private slideSide = 0;
   private ax = 0;
   private ay = 0;
   private reverseDelay = 0;
@@ -60,11 +85,27 @@ export class Vehicle {
         : gas
           ? Math.min(9900, 183000 / Math.max(1, abs))
           : 0;
-    const maxAngle = 0.565 / (1 + 0.0078 * u * u) + 0.009;
+    const speedGate = clamp((u - 5.5) / 4, 0, 1);
+    const initiating = this.handbrake && !!turn && speedGate > 0;
+    if (initiating) this.slideSide = turn;
+    const maintaining =
+      !this.braking &&
+      gas &&
+      !!turn &&
+      turn === this.slideSide &&
+      this.slide > 0.16 &&
+      Math.abs(this.slip) > 0.072;
+    const desiredSlide = (initiating ? 1 : maintaining ? 0.85 : 0) * speedGate;
+    this.slide +=
+      (desiredSlide - this.slide) *
+      (1 - Math.exp(-dt * (initiating ? 9 : maintaining ? 4 : 5.7)));
+    const maxAngle =
+      (0.565 / (1 + 0.0078 * u * u) + 0.009 + this.slide * 0.095) *
+      this.tuning.steer;
     const sideslip = Math.atan2(v, Math.max(3, abs));
     const assist =
       !this.handbrake && u > 2
-        ? clamp(sideslip * 0.66 - r * 0.045, -0.36, 0.36)
+        ? clamp(sideslip * (0.66 - 0.28 * this.slide) - r * 0.045, -0.36, 0.36)
         : 0;
     const target = clamp(turn * maxAngle + assist, -0.58, 0.58);
     this.steering +=
@@ -106,11 +147,18 @@ export class Vehicle {
         Math.max(2.4, Math.abs(longitudinal)),
       );
       const locked = this.handbrake && !front;
-      const grip = normal * (locked ? 0.61 : 0.96);
+      const grip =
+        normal *
+        this.tuning.grip *
+        (locked ? 0.61 : front ? 0.96 : 0.96 - this.slide * 0.34);
       let drive =
-        power * (front ? 0.19 : 0.31) -
+        power *
+          this.tuning.power *
+          (front ? 0.19 - this.slide * 0.08 : 0.31 + this.slide * 0.08) -
         (this.braking
-          ? (front ? 5600 : 3350) * Math.tanh(longitudinal * 3)
+          ? (front ? 5600 : 3350) *
+            this.tuning.brakes *
+            Math.tanh(longitudinal * 3)
           : 0);
       let corner = -grip * Math.tanh((front ? 10 : 12) * slip);
       if (locked) {
@@ -138,7 +186,17 @@ export class Vehicle {
         8 / Math.max(5, abs),
       );
     const catchAngle = clamp(sideslip * 2.6, -1.45, 1.45) * clamp(u / 8, 0, 1);
-    const excess = r - wanted - (this.handbrake ? 0 : catchAngle);
+    // A bounded yaw target follows the requested slip angle. As slip approaches
+    // the target this assist backs off; releasing steer restores neutral grip.
+    const driftYaw =
+      this.slideSide *
+      this.slide *
+      clamp((0.37 - Math.abs(sideslip)) * 2.85, -0.7, 0.85);
+    const excess =
+      r -
+      wanted -
+      driftYaw -
+      (this.handbrake ? 0 : catchAngle * (1 - this.slide * 0.72));
     const damping = this.handbrake
       ? 1.5 + clamp((Math.abs(sideslip) - 0.34) * 16, 0, 7)
       : turn === 0
@@ -148,7 +206,10 @@ export class Vehicle {
     if (!this.handbrake && u > 0) {
       const lost = clamp((Math.abs(sideslip) - 0.04) * 4, 0, 1);
       body.applyForceToCenter(
-        Vec2(0, -mass * clamp(v * (1.9 + lost * 2), -7, 7)),
+        Vec2(
+          0,
+          -mass * clamp(v * (1.9 + lost * 2) * (1 - 0.8 * this.slide), -7, 7),
+        ),
       );
     }
     this.world.step(dt);

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Race } from "../src/race.ts";
+import { roadLimitsAt, roadRightAt } from "../src/route.ts";
 
 test("close pass scores once and a collision cancels the multiplier", () => {
   const r = new Race();
@@ -99,10 +100,14 @@ test("traffic brakes behind player and does not teleport into player lane", () =
     assert.ok(
       r.traffic.every(
         (v) =>
-          Number.isFinite(v.speed) && v.speed >= 0 && Math.abs(v.x) <= 6.01,
+          Number.isFinite(v.speed) &&
+          v.speed >= 0 &&
+          v.x >= -7.09 &&
+          v.x + 0.91 <= roadRightAt(r.distance - v.z) + 0.01,
       ),
     );
-    assert.ok(Math.abs(r.x) <= 7.06);
+    const { left, right } = roadLimitsAt(r.distance);
+    assert.ok(r.x >= left + 0.94 - 0.01 && r.x <= right - 0.94 + 0.01);
   }
 });
 import { Vehicle } from "../src/vehicle.ts";
