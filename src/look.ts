@@ -6,11 +6,18 @@ export class Look {
   yaw = 0;
   pitch = 0;
   zoom = 1;
+  invertX = false;
+  invertY = false;
   private pointer = -1;
   private x = 0;
   private y = 0;
   private hold = 0;
   constructor(canvas: HTMLElement, dirty: () => void) {
+    try {
+      const axes = JSON.parse(localStorage.getItem("eldarhanka-look-v1") || "{}");
+      this.invertX = axes?.x === true;
+      this.invertY = axes?.y === true;
+    } catch { /* file:// can run with storage blocked */ }
     canvas.onpointerdown = (e) => {
       if (this.pointer !== -1) return;
       this.pointer = e.pointerId;
@@ -20,9 +27,10 @@ export class Look {
     };
     canvas.onpointermove = (e) => {
       if (e.pointerId !== this.pointer) return;
-      this.yaw -= (e.clientX - this.x) * 0.005;
+      // Positive yaw turns the gaze right in cockpit/foot; a leftward drag looks left.
+      this.yaw += (e.clientX - this.x) * (this.invertX ? -0.005 : 0.005);
       this.pitch = clamp(
-        this.pitch + (e.clientY - this.y) * 0.003,
+        this.pitch + (e.clientY - this.y) * (this.invertY ? -0.003 : 0.003),
         -0.12,
         0.67,
       );
@@ -44,6 +52,13 @@ export class Look {
       dirty();
     };
     canvas.oncontextmenu = (e) => e.preventDefault();
+  }
+  setInverted(axis: "x" | "y", enabled: boolean) {
+    if (axis === "x") this.invertX = enabled;
+    else this.invertY = enabled;
+    try {
+      localStorage.setItem("eldarhanka-look-v1", JSON.stringify({ x: this.invertX, y: this.invertY }));
+    } catch { /* still applied for this session */ }
   }
   reset() {
     this.yaw = this.pitch = this.hold = 0;
