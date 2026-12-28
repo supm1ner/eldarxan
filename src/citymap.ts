@@ -30,7 +30,11 @@ export type Landmark = Readonly<{
     center: CityPoint; direction: CityPoint; halfWidth: number; halfLength: number;
     corners: readonly CityPoint[];
   }>;
-  building: Readonly<{ center: CityPoint; door: CityPoint; corners: readonly CityPoint[] }>;
+  building: Readonly<{
+    center: CityPoint; door: CityPoint; corners: readonly CityPoint[];
+    /** Set asset's +Z toward parking (Three.js rotation.y in radians). */
+    assetAnchor: CityPoint; yaw: number;
+  }>;
 }>;
 type Limits = CityRoad["limits"];
 type MutableRoad = Omit<CityRoad, "bridges">;
@@ -152,13 +156,17 @@ function buildMap() {
     const endpoint=addNode("access-"+id,point(origin.point.x+direction.x*116,origin.point.z+direction.z*116),name);
     addRoad("parking-"+id,origin,endpoint,name+" · въезд","access",10,2,connector(origin.point,endpoint.point,0));
     const store=kind==="department-store",parkWidth=store?42:23,parkLength=store?25:19;
-    const buildingDepth=store?12:7,buildingWidth=store?27:12;
+    // Department-store source bounds: X[-22.655,22.666],
+    // Z[-32.675,3.145], local +Z towards the road.
+    const buildingDepth=store?17.91:7,buildingWidth=store?22.666:12;
     const door=point(endpoint.point.x+direction.x*(parkLength+4),endpoint.point.z+direction.z*(parkLength+4));
     const centre=point(door.x+direction.x*buildingDepth,door.z+direction.z*buildingDepth);
+    const anchor=store?point(door.x+direction.x*3.145,door.z+direction.z*3.145):centre;
+    const yaw=Math.atan2(-direction.x,-direction.z);
     landmarks.push(Object.freeze({id,name,kind,accessNode:endpoint.id,
       parking:Object.freeze({center:endpoint.point,direction,halfWidth:parkWidth,halfLength:parkLength,
         corners:orientedBox(endpoint.point,direction,parkWidth,parkLength)}),
-      building:Object.freeze({center:centre,door,corners:orientedBox(centre,direction,buildingWidth,buildingDepth)}),
+      building:Object.freeze({center:centre,door,assetAnchor:anchor,yaw,corners:orientedBox(centre,direction,buildingWidth,buildingDepth)}),
     }));
   }
   addLandmark("coffee-north","Кофемания · Север","coffee",0,1,false);
@@ -278,7 +286,29 @@ export function drivableClearance(p:CityPoint):number {
   for(const p0 of CITY_MAP.landmarks)clearance=Math.max(clearance,parkingClearance(p,p0.parking));
   return clearance;
 }
-export const insideDrivable=(p:CityPoint,margin=0)=>Number.isFinite(margin)&&margin>=0&&drivableClearance(p)>=margin;
+// Segment-level spatial index: footprint checks run at physics frequency;
+// don't rescan the entire map for each of the car's vertices.
+type RoadSlice={a:CityPoint;dx:number;dz:number;squared:number;halfWidth:number};
+const cellSize=128,cells=new Map<string,RoadSlice[]>();
+const cellKey=(x:number,z:number)=>x+":"+z;
+for(const r of CITY_MAP.roads)for(let i=1;i<r.points.length;i++){
+  const a=r.points[i-1],b=r.points[i],dx=b.x-a.x,dz=b.z-a.z,halfWidth=r.width/2;
+  const segment:RoadSlice={a,dx,dz,squared:dx*dx+dz*dz,halfWidth};
+  for(let x=Math.floor((Math.min(a.x,b.x)-halfWidth)/cellSize);x<=Math.floor((Math.max(a.x,b.x)+halfWidth)/cellSize);x++){
+    for(let z=Math.floor((Math.min(a.z,b.z)-halfWidth)/cellSize);z<=Math.floor((Math.max(a.z,b.z)+halfWidth)/cellSize);z++){
+      const key=cellKey(x,z),group=cells.get(key)??[];group.push(segment);cells.set(key,group);
+    }
+  }
+}
+export function insideDrivable(p:CityPoint,margin=0):boolean {
+  if(!finite(p)||!Number.isFinite(margin)||margin<0)return false;
+  for(const s of cells.get(cellKey(Math.floor(p.x/cellSize),Math.floor(p.z/cellSize)))??[]){
+    const radius=s.halfWidth-margin;if(radius<0)continue;
+    const dx=p.x-s.a.x,dz=p.z-s.a.z,t=clamp((dx*s.dx+dz*s.dz)/s.squared,0,1);
+    if((dx-t*s.dx)**2+(dz-t*s.dz)**2<=radius*radius)return true;
+  }
+  return CITY_MAP.landmarks.some(poi=>parkingClearance(p,poi.parking)>=margin);
+}
 /** Sample convex footprint edges too, not just vertices at road crossings. */
 export function footprintInside(points:readonly CityPoint[],margin=0):boolean {
   if(points.length<3||!points.every(finite))return false;
