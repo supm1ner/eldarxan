@@ -13,7 +13,10 @@ test("close pass scores once and a collision cancels the multiplier", () => {
   r.traffic = [{ x: 2, z: -4.51, speed: 14, passed: false }];
   r.step(1 / 120, new Set());
   assert.equal(r.combo, 1);
-  assert.ok(r.speed < 14);
+  // The struck van now absorbs momentum: separation is relative, not an
+  // artificial bounce below the van's pre-impact speed.
+  assert.ok(r.speed < 40 && r.traffic[0].speed > 14);
+  assert.ok(r.forward < r.traffic[0].speed);
 });
 import { plan, moveTraffic } from "../src/traffic.ts";
 function step(r, n, ...inputs) {

@@ -498,7 +498,7 @@ async function init() {
         v.visible = !race.parking && other.z > -215 && other.z < 80;
         if (!v.visible)
           return;
-        v.rotation.y = Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
+        v.rotation.y = Math.PI - (other.heading ?? Math.atan2(other.vx ?? 0, Math.max(5, other.speed)));
         if (stops[i])
           stops[i].emissiveIntensity = other.brake ? 3 : .45;
         const blink = now % 710 < 350;

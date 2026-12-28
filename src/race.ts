@@ -3,10 +3,11 @@ import {
   population,
   plan,
   moveTraffic,
-  closestLane,
+  trafficHeading, setTrafficImpact, clearTrafficReaction, recoverTrafficWall,
   type Driver,
 } from "./traffic.ts";
-import { laneCentersAt, roadLimitsAt } from "./route.ts";
+import { laneCentersAt, roadLimitsAt, roadRightAt } from "./route.ts";
+import { bodyInertia,contactImpulse,vehicleMass,type ContactBody } from "./traffic-impulse.ts";
 export type ImpactZone = "front" | "side" | "rear";
 export type RaceEvent =
   | { type: "pass"; close: boolean; speed: number }
@@ -23,7 +24,7 @@ export type RaceEvent =
 
 export type CollisionModel = "bmw" | "sedan" | "wagon" | "van";
 type Pt = readonly [number, number]; // road x, forward (scene -z)
-type Contact = { nx: number; nz: number; depth: number };
+type Contact = { nx: number; nz: number; depth: number; px: number; pz: number };
 type HullSize = readonly [number, number, number, number];
 type Shape = CollisionModel | HullSize;
 export type CollisionBounds = { halfWidth: number; halfLength: number };
@@ -62,7 +63,16 @@ function sat(a:Pt[],b:Pt[]):Contact|null {
     const depth=Math.min(positive,negative);
     if(depth<best){best=depth;const sign=positive<negative?1:-1;normalX=nx*sign;normalZ=nz*sign;}
   }
-  return {nx:normalX,nz:normalZ,depth:best};
+  // Use the middle of the two supporting faces along the separating axis.
+  // A collision at a bumper corner therefore has leverage; centered strikes do not.
+  const nx=normalX,nz=normalZ,tx=nz,tz=-nx,[,aMax]=range(a,nx,nz),[bMin]=range(b,nx,nz);
+  const aFace=a.filter(([x,z])=>aMax-(x*nx+z*nz)<.075);
+  const bFace=b.filter(([x,z])=>x*nx+z*nz-bMin<.075);
+  const [aLo,aHi]=range(aFace,tx,tz),[bLo,bHi]=range(bFace,tx,tz);
+  const low=Math.max(aLo,bLo),high=Math.min(aHi,bHi);
+  const along=(low+high)*.5;
+  const normal=(aMax+bMin)*.5;
+  return {nx,nz,depth:best,px:nx*normal+tx*along,pz:nz*normal+tz*along};
 }
 export function carContact(a:Shape,ax:number,az:number,ayaw:number,b:Shape,bx:number,bz:number,byaw:number){
   // Nearby vehicles only reach convex SAT. Radius tracks custom models too.
@@ -89,9 +99,11 @@ export class Race extends Vehicle {
   parking = false;
   drift = 0;
   private model: CollisionModel = "bmw";
+  private collisionMass=vehicleMass('bmw');
   private customSize?: HullSize;
   setCarModel(id: string, bounds?: CollisionBounds) {
     this.model=Object.hasOwn(sizes,id)?id as CollisionModel:"bmw";
+    this.collisionMass=vehicleMass(id);
     const w=bounds?.halfWidth,l=bounds?.halfLength;
     this.customSize=typeof w==="number"&&typeof l==="number"&&
       Number.isFinite(w)&&Number.isFinite(l)&&w>=.55&&w<=1.5&&l>=1.3&&l<=3.5
@@ -163,6 +175,7 @@ export class Race extends Vehicle {
     fresh.parking = parking;
     fresh.setTuning(this.tuning);
     fresh.model=this.model;
+    fresh.collisionMass=this.collisionMass;
     fresh.customSize=this.customSize;
     Object.assign(this, fresh);
   }
@@ -280,6 +293,46 @@ export class Race extends Vehicle {
     if(this.parking || !(dt>0)||!Number.isFinite(dt)) return;
     this.trafficStep(Math.min(dt,.05),this.distance,true);
   }
+  private npcBounds(v:Driver,index:number) {
+    const polygon=hull(npcModel(index),0,0,trafficHeading(v));
+    const d=this.distance-v.z;
+    let left=-Infinity,right=Infinity,slope=0;
+    for(const [x,z] of polygon){
+      left=Math.max(left,-8-x);
+      const r=roadRightAt(d+z)-x;
+      if(r<right){right=r;slope=(roadRightAt(d+z-.06)-roadRightAt(d+z+.06))/.12;}
+    }
+    return {left,right,slope};
+  }
+  private clampNPC(v:Driver,index:number){
+    const {left,right,slope}=this.npcBounds(v,index);
+    if(v.x>=left&&v.x<=right)return;
+    const side=v.x<left?-1:1,forward=side<0?0:slope,n=Math.hypot(side,forward);
+    v.x=clamp(v.x,left,right);recoverTrafficWall(v,side/n,forward/n);
+  }
+  private npcBody(v:Driver,index:number,px:number,pz:number):ContactBody{
+    const model=npcModel(index),[w,l]=sizes[model],mass=vehicleMass(model);
+    return {mass,inertia:bodyInertia(mass,w,l),vx:v.vx??0,vz:v.speed,rate:v.yawRate??0,rx:px-v.x,rz:pz+v.z};
+  }
+  private movePlayerApart(nx:number,nz:number,push:number){
+    const moveZ=-nz*push;
+    this.distance+=moveZ;for(const c of this.traffic)c.z+=moveZ;
+    const bounds=this.roadBounds(hull(this.shape,0,0,this.yaw),this.distance);
+    const beforeX=this.x;this.x=clamp(this.x-nx*push,bounds.left,bounds.right);
+    return -(this.x-beforeX)*nx-moveZ*nz;
+  }
+  private resolveTrafficPair(a:Driver,ai:number,b:Driver,bi:number){
+    if(!a.recovering&&!b.recovering)return;
+    if(Math.abs(a.x-b.x)>6||Math.abs(a.z-b.z)>6)return;
+    const c=carContact(npcModel(ai),a.x,-a.z,trafficHeading(a),npcModel(bi),b.x,-b.z,trafficHeading(b));
+    if(!c)return;
+    const {nx,nz,px,pz,depth}=c,ab=this.npcBody(a,ai,px,pz),bb=this.npcBody(b,bi,px,pz);
+    const response=contactImpulse(ab,bb,nx,nz);
+    if(response){setTrafficImpact(a,response.a,response.closing);setTrafficImpact(b,response.b,response.closing);}
+    const shareA=bb.mass/(ab.mass+bb.mass),push=depth+.003;
+    a.x-=nx*push*shareA;a.z+=nz*push*shareA;b.x+=nx*push*(1-shareA);b.z-=nz*push*(1-shareA);
+    this.clampNPC(a,ai);this.clampNPC(b,bi);
+  }
   private trafficStep(dt:number,old:number,parked:boolean){
     const playerSpeed = parked ? 0 : this.forward;
     this.planning -= dt;
@@ -289,39 +342,47 @@ export class Race extends Vehicle {
     }
     moveTraffic(this.traffic, dt, this.x, playerSpeed, old);
     const previous=this.traffic.map(v=>v.z);
-    for(const v of this.traffic)v.z+=this.distance-old-v.speed*dt;
+    for(const [i,v] of this.traffic.entries()){
+      v.z+=this.distance-old-v.speed*dt;
+      this.clampNPC(v,i);
+    }
     for (const [trafficIndex,v] of this.traffic.entries()) {
       const before=previous[trafficIndex],gap=Math.abs(v.x-this.x);
-      const trafficYaw=Math.atan2(v.vx??0,Math.max(5,v.speed));
+      const trafficYaw=trafficHeading(v);
       const contact=carContact(this.shape,this.x,0,this.yaw,npcModel(trafficIndex),v.x,-v.z,trafficYaw);
       if(contact){
-        const {nx,nz,depth}=contact;
-        const closing=((parked?0:this.vx)-(v.vx??0))*nx+((parked?0:this.forward)-v.speed)*nz;
-        if(!parked){
-          const own=bodyZone(this.yaw,nx,nz),other=bodyZone(trafficYaw,-nx,-nz);
-          this.hit("Столкновение · серия сброшена",closing,own.side,own.zone,trafficIndex,other.zone,other.side);
-          // Resolve along the minimum separating axis, not arbitrary road axes.
-          if(closing>0){
-            const change=-1.12*closing;
-            this.speed+=change*(nx*Math.sin(this.yaw)+nz*Math.cos(this.yaw));
-            this.lateral+=change*(nx*Math.cos(this.yaw)-nz*Math.sin(this.yaw));
-            this.rate*=.35;
+        const {nx,nz,depth,px,pz}=contact,[w,l]=shapeSize(this.shape),mass=this.collisionMass;
+        const player:ContactBody={mass:parked?Infinity:mass,
+          inertia:parked?Infinity:bodyInertia(mass,w,l),vx:parked?0:this.vx,
+          vz:parked?0:this.forward,rate:parked?0:this.rate,rx:px-this.x,rz:pz};
+        const npc=this.npcBody(v,trafficIndex,px,pz),response=contactImpulse(player,npc,nx,nz);
+        if(response){
+          if(!parked){
+            const own=bodyZone(this.yaw,nx,nz),other=bodyZone(trafficYaw,-nx,-nz);
+            // Use the actual contact lever for a frontal/rear corner, not
+            // merely the direction of the separating normal.
+            const ownSide=player.rx*Math.cos(this.yaw)-player.rz*Math.sin(this.yaw);
+            const otherSide=npc.rx*Math.cos(trafficYaw)-npc.rz*Math.sin(trafficYaw);
+            if(own.zone!=='side'&&Math.abs(ownSide)>.35)own.side=Math.sign(ownSide);
+            if(other.zone!=='side'&&Math.abs(otherSide)>.35)other.side=Math.sign(otherSide);
+            this.hit("Столкновение · серия сброшена",response.severityClosing,own.side,own.zone,trafficIndex,other.zone,other.side);
+            // Convert the equal/opposite world impulse into each body's frame.
+            this.speed=response.a.vx*Math.sin(this.yaw)+response.a.vz*Math.cos(this.yaw);
+            this.lateral=response.a.vx*Math.cos(this.yaw)-response.a.vz*Math.sin(this.yaw);
+            this.rate=clamp(response.a.rate,-3.2,3.2);
           }
-          const push=depth+.002,moveZ=-nz*push;
-          this.distance+=moveZ;
-          for(const car of this.traffic)car.z+=moveZ;
-          const bounds=this.roadBounds(hull(this.shape,0,0,this.yaw),this.distance);
-          const beforeX=this.x;this.x=clamp(this.x-nx*push,bounds.left,bounds.right);
-          // If pinned against a barrier, the NPC must take the leftover
-          // separation. Otherwise the two solids would remain intersecting.
-          const rest=Math.max(0,push+(this.x-beforeX)*nx+moveZ*nz);
-          v.x+=nx*rest;v.z-=nz*rest;
-        }else{
-          // Keep the parked car immovable; the NPC corrects its own overlap.
-          v.x+=nx*(depth+.002);v.z-=nz*(depth+.002);
-          if(closing>0){v.speed=Math.max(0,v.speed+closing*nz);v.brake=true;}
+          setTrafficImpact(v,response.b,response.closing);
         }
-        if(Math.abs(nx)>.25)v.goal=closestLane(laneCentersAt(this.distance-v.z),v.x);
+        // Correct only the small sampled overlap, in proportion to inverse mass.
+        // A parked or rail-constrained body transfers its leftover correction to the other.
+        const push=depth+.003,share=parked?0:npc.mass/(mass+npc.mass);
+        const applied=parked?0:this.movePlayerApart(nx,nz,push*share);
+        const rest=Math.max(0,push-applied);
+        const oldX=v.x,oldZ=v.z;
+        v.x+=nx*rest;v.z-=nz*rest;
+        this.clampNPC(v,trafficIndex);
+        const resolved=(v.x-oldX)*nx-(v.z-oldZ)*nz;
+        if(!parked&&resolved+applied<push-.0001)this.movePlayerApart(nx,nz,push-applied-resolved);
         v.passed=true;
       }
       if (!parked && before <= 0 && v.z > 0 && !v.passed && this.impact === 0) {
@@ -362,8 +423,14 @@ export class Race extends Vehicle {
           v.speed = v.desired ?? 22;
           v.wait = 1;
           v.signalLead = v.vx = v.sense = 0;
+          clearTrafficReaction(v);
         }
       }
+    }
+    // Only a disturbed traffic body needs rigid-body contacts with its nearby
+    // neighbours; the ordinary motorway perception loop handles steady cars.
+    for(let i=0;i<this.traffic.length;i++)for(let j=i+1;j<this.traffic.length;j++){
+      this.resolveTrafficPair(this.traffic[i],i,this.traffic[j],j);
     }
   }
 }

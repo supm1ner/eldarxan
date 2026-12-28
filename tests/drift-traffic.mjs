@@ -216,14 +216,15 @@ test("high relative speed and long paint frame still hit a bumper instead of tun
  r.step(.25,new Set());
  const hits=r.drainEvents();assert.equal(hits.length,1);assert.equal(hits[0].type,"impact");
  assert.equal(hits[0].zone,"front");assert.equal(hits[0].trafficZone,"rear");
- assert.equal(hits[0].severity,1);assert.ok(r.speed<10 && r.traffic[0].z<0);
+ assert.equal(hits[0].severity,1);assert.ok(r.speed<55 && r.traffic[0].speed>25 && r.traffic[0].z<0);
+ assert.ok(r.forward<r.traffic[0].speed);
 });
 test("true side contact identifies both struck sides and resolves overlap",()=>{
  const r=new Race();r.lateral=6;r.traffic=[{x:3.8,z:0,speed:0,passed:false}];
  step(r,1);
  const e=r.drainEvents()[0];assert.equal(e.type,"impact");
  assert.equal(e.zone,"side");assert.equal(e.side,1);assert.equal(e.trafficSide,-1);
- assert.ok(e.severity>.1 && r.lateral<0);
+ assert.ok(e.severity>.1 && r.lateral<5 && r.traffic[0].vx>r.vx);
  assert.equal(carContact("bmw",r.x,0,r.yaw,"van",r.traffic[0].x,-r.traffic[0].z,0),null);
 });
 test("contact cooldown ignores micro taps but allows significant escalation and independent NPC strikes",()=>{
@@ -250,4 +251,74 @@ test("measured hatchback footprint survives reset and invalid dimensions fall ba
  assert.ok(Math.abs(r.x-7.153)<1e-8);
  r.setCarModel("civic",{halfWidth:NaN,halfLength:99});r.x=7.3;step(r,1);
  assert.ok(Math.abs(r.x-7.06)<1e-8);
+});
+
+import { contactImpulse, vehicleMass, bodyInertia } from "../src/traffic-impulse.ts";
+import { setTrafficImpact, trafficHeading, clearTrafficReaction } from "../src/traffic.ts";
+test("two-body impulses conserve planar momentum, lose kinetic energy, and move lighter vehicles farther",()=>{
+ const body=(id,vx,vz,rx=0,rz=0)=>({vx,vz,rate:0,mass:vehicleMass(id),inertia:bodyInertia(vehicleMass(id),.94,2.3),rx,rz});
+ const a=body("bmw",0,36,0,2.2);
+ function strike(id){
+   const b=body(id,0,12,0,-2.2),r=contactImpulse(a,b,0,1);
+   assert.ok(r);
+   const before=a.mass*a.vz+b.mass*b.vz,after=a.mass*r.a.vz+b.mass*r.b.vz;
+   assert.ok(Math.abs(before-after)<1e-8);
+   const kinetic=(v,m,I)=>.5*m*(v.vx*v.vx+v.vz*v.vz)+.5*I*v.rate*v.rate;
+   assert.ok(kinetic(r.a,a.mass,a.inertia)+kinetic(r.b,b.mass,b.inertia)<kinetic(a,a.mass,a.inertia)+kinetic(b,b.mass,b.inertia));
+   assert.ok(r.a.vz<36&&r.b.vz>12&&r.a.vz<r.b.vz);
+   assert.equal(r.a.rate,0);assert.equal(r.b.rate,0);
+   return r;
+ }
+ const light=strike("sedan"),heavy=strike("van");
+ assert.ok(light.b.vz>heavy.b.vz&&heavy.a.vz<light.a.vz);
+ assert.ok(heavy.energy>light.energy);
+ assert.equal(contactImpulse(body("bmw",0,8),body("van",0,22),0,1),null);
+ const corner=contactImpulse(body("bmw",4,28,.71,2.1),body("sedan",0,15,-.71,-2.1),0,1);
+ assert.ok(Math.abs(corner.a.rate)>.1&&Math.abs(corner.b.rate)>.1);
+ const gentle=contactImpulse(body("bmw",0,13),body("sedan",0,12),0,1);
+ assert.ok(gentle.energy<light.energy/100&&gentle.b.vz<13);
+});
+test("rear and side contacts push the struck NPC instead of teleporting or cancelling its velocity",()=>{
+ const rear=new Race();rear.speed=7;rear.traffic=[{x:2,z:4.5,speed:26,passed:false}];step(rear,1);
+ assert.ok(rear.forward>7&&rear.traffic[0].speed<26&&rear.traffic[0].speed<rear.forward);
+ const off=new Race();off.speed=33;off.lateral=1.3;off.x=2;
+ off.traffic=[{x:3.1,z:-4.5,speed:16,passed:false,goal:2,desired:27,headway:1}];
+ step(off,1);const v=off.traffic[0],x0=v.x;
+ assert.ok(v.recovering&&Math.abs(v.yawRate)>.15&&Math.abs(v.vx)>.1);
+ let maxHeading=0,travel=0,px=v.x;
+ for(let i=0;i<60;i++){
+   step(off,1);travel+=Math.abs(v.x-px);px=v.x;maxHeading=Math.max(maxHeading,Math.abs(trafficHeading(v)));
+ }
+ assert.ok(travel>.12&&travel<4.2&&Math.abs(v.x-x0)<4.2);
+ assert.ok(maxHeading>.03&&maxHeading<=.88);
+ assert.ok(Number.isFinite(v.speed)&&v.speed>=0);
+});
+test("impulsed traffic waits for a safe lane, then smoothly recentres",()=>{
+ const car={x:2,z:-35,speed:20,goal:2,desired:29,passed:false,headway:1,wait:0};
+ setTrafficImpact(car,{vx:4.8,vz:20,rate:1.1},9);
+ const start=car.x,blocker={x:2,z:-31,speed:18,goal:2,passed:false},
+   otherBlocker={x:6,z:-31,speed:18,goal:6,passed:false};
+ for(let i=0;i<175;i++){
+   const before=car.x;
+   moveTraffic([car,blocker,otherBlocker],dt,-6,0,100);
+   assert.ok(Math.abs(car.x-before)<=.086&&Math.abs(trafficHeading(car))<=.88);
+ }
+ assert.ok(car.x>start+.7&&car.recovering,"inertia persists while lane is occupied");
+ const stopped=car.x;
+ for(let i=0;i<45;i++)moveTraffic([car,blocker,otherBlocker],dt,-6,0,100);
+ assert.ok(Math.abs(car.x-stopped)<.3&&car.recovering);
+ for(let i=0;i<900;i++)moveTraffic([car],dt,-6,0,100);
+ assert.ok(Math.abs(car.x-(car.goal??car.x))<.16&&Math.abs(trafficHeading(car))<.1&&!car.recovering);
+ clearTrafficReaction(car);assert.equal(car.heading,0);assert.equal(car.recovering,false);
+});
+test("a knocked car transfers energy to a nearby neighbour without sustained overlaps",()=>{
+ const r=new Race();r.speed=35;r.traffic=[
+   {x:2,z:-4.5,speed:8,passed:false,goal:2,desired:8},
+   {x:2,z:-9.1,speed:8,passed:false,goal:2,desired:8}
+ ];
+ step(r,16);
+ assert.ok(r.traffic[1].speed>10,"second car participates in the impulse chain");
+ assert.ok(r.traffic.every(v=>Number.isFinite(v.x)&&Number.isFinite(v.speed)&&v.speed>=0&&v.speed<45));
+ assert.ok(Math.abs(r.traffic[0].z-r.traffic[1].z)>4);
+ const events=r.drainEvents();assert.ok(events.some(e=>e.type==="impact"));assert.ok(events.length<6);
 });
