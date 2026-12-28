@@ -2,6 +2,7 @@ import * as T from 'three';
 import { cabin } from './cabin.ts';
 import { roadVehicle } from './roadcar.ts';
 import { civicModel } from './civic.ts';
+import { civicCockpit } from './civic-interior.ts';
 import { coat, snowStep } from './snowfx.ts';
 export { snowStep } from './snowfx.ts';
 import { crush, repair, damageState, installWear, type Panel, type DamageState, type ImpactZone } from './damagefx.ts';
@@ -19,7 +20,7 @@ export type CarId = (typeof CAR_CATALOG)[number]['id'];
 export type Indicator='off'|'left'|'right'|'hazard';
 type Finish = T.MeshStandardMaterial|T.MeshPhongMaterial;
 interface Input { car:T.Group;bmw:T.Group;plates:T.Group;wheels:T.Group[];sedan:T.Group;wagon:T.Group;van:T.Group;civic:T.Group;software?:boolean }
-interface FXState { speed:number;steer:number; winter:boolean;headlights:boolean;indicator:Indicator;cockpit:boolean;braking:boolean }
+interface FXState { speed:number;steer:number; winter:boolean;headlights:boolean;indicator:Indicator;cockpit:boolean;braking:boolean;rev?:number }
 const cap=(v:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const paintPanel=(n:string)=>/body1|hood1|bodykit1|^Paint$/i.test(n);
 const windowPane=(n:string)=>/bmwcar_glass1|^Window$/i.test(n);
@@ -37,12 +38,14 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
   const rig=cabin();
   type Kit={root:T.Object3D;hubs:T.Group[];meshes:T.Mesh[];colors:Finish[];tails:Finish[];heads:Finish[];panels:Panel[];damage:DamageState;tone:string;snow:{value:number};turn:{value:T.Vector2};signals:Record<'left'|'right',Finish[]>};
   const mannequin={} as Record<CarId,Kit>;
+  let civicCabin:ReturnType<typeof civicCockpit>|undefined;
   const originalColors={bmw:'#bd2747',sedan:'#748c9d',wagon:'#536867',van:'#d5cbb2',civic:'#344238'};
   car.updateWorldMatrix(true,true);
   for(const {id} of CAR_CATALOG){
     const isBMW=id==='bmw',generated=isBMW?null:id==='civic'?civicModel(civic):roadVehicle(id);
     const host=generated?.model??bmw;
     if(generated)car.add(host);
+    if(id==='civic')civicCabin=civicCockpit(host);
     const hubs=generated?.hubs??wheels;
     const meshes:T.Mesh[]=[],colors:Finish[]=[],tails:Finish[]=[],heads:Finish[]=[],panels:Panel[]=[];
     host.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
@@ -93,31 +96,32 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
   // The local BMW asset already has a detailed textured cockpit,
   // steering wheel, screens, seats and door trim. Use it instead of the
   // simplified shared fallback cabin. Only reduce tint on the native glazing.
-  const bmwWindowMaterials = new Map<Finish,{ opacity:number; depthWrite:boolean; transmission:number|undefined }>();
-  for(const mesh of mannequin.bmw.meshes){
-    const mat = mesh.material as Finish;
-    if(mat.name === 'bmwcar_glass1') bmwWindowMaterials.set(mat,{opacity:mat.opacity,depthWrite:mat.depthWrite,
+  const nativeWindowMaterials = new Map<Finish,{id:'bmw'|'civic';opacity:number;depthWrite:boolean;transmission:number|undefined}>();
+  for(const id of ['bmw','civic'] as const)for(const mesh of mannequin[id].meshes){
+    const mat=mesh.material as Finish;
+    if(mat.name === (id==='bmw'?'bmwcar_glass1':'Window'))nativeWindowMaterials.set(mat,{id,opacity:mat.opacity,depthWrite:mat.depthWrite,
       transmission:mat instanceof T.MeshPhysicalMaterial?mat.transmission:undefined});
   }
-  function setBMWGlazing(clear:boolean){
-    for(const [material,original] of bmwWindowMaterials){
-      material.opacity=clear?.09:original.opacity;
+  function setNativeGlazing(){
+    for(const [material,original] of nativeWindowMaterials){
+      const clear=interior&&active===original.id;
+      material.opacity=clear?(original.id==='bmw'?.09:.075):original.opacity;
       material.depthWrite=clear?false:original.depthWrite;
       if(material instanceof T.MeshPhysicalMaterial && original.transmission!==undefined){
         const transmission=clear?0:original.transmission;
-        if(material.transmission!==transmission){material.transmission=transmission; material.needsUpdate=true;}
+        if(material.transmission!==transmission){material.transmission=transmission;material.needsUpdate=true;}
       }
     }
   }
   function visibility(){
     for(const {id} of CAR_CATALOG){
-      const on=id===active&&(!interior||id==="bmw"),kit=mannequin[id];kit.root.visible=on;
+      const on=id===active&&(!interior||id==="bmw"||id==="civic"),kit=mannequin[id];kit.root.visible=on;
       for(const h of kit.hubs)h.visible=on;
       // parking() re-parents the BMW door to a distinct scene hinge; include its meshes here.
       if(id==='bmw')for(const mesh of kit.meshes)mesh.visible=on;
     }
-    plates.visible=active==='bmw';rig.root.visible=interior&&active!=='bmw';
-    setBMWGlazing(interior&&active==='bmw');
+    plates.visible=active==='bmw';rig.root.visible=interior&&active!=='bmw'&&active!=='civic';
+    setNativeGlazing();
     rig.root.position.y=active==='van'?.23:active==='wagon'?.045:active==='civic'?-.08:0;
     rig.hood.color.set(mannequin[active].tone);
   }
@@ -147,7 +151,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
       for(const p of kit.panels)repair(p);
       kit.damage.reset();kit.snow.value=0;
     }
-    restoreHood();rolling=0;interior=false;visibility();
+    restoreHood();civicCabin?.reset();rolling=0;interior=false;visibility();
   }
   function update(dt:number,f:FXState){
     const kit=mannequin[active];elapsed+=dt;
@@ -163,17 +167,21 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
       rolling=(rolling+f.speed*dt/(active==='civic'?.291:.345))%(Math.PI*2);
       for(const h of kit.hubs)h.rotation.set(rolling,h.position.z>0?-f.steer:0,0,'YXZ');
     }
-    if(interior&&active!=='bmw')rig.update(dt,f.speed,f.steer,kit.snow.value);
+    if(active==='civic'){
+      const speed=Math.abs(f.speed),rev=f.rev??(.16+.84*(speed<14?speed/14:.47+.53*((speed-14)%12)/12));
+      civicCabin?.update(dt,f.speed,f.steer,rev);
+    }
+    if(interior&&active!=='bmw'&&active!=='civic')rig.update(dt,f.speed,f.steer,kit.snow.value);
   }
   function placeDriverCamera(camera:T.PerspectiveCamera,lookYaw=0,lookPitch=0,_shake=0){
     // A stable head, rather than a camera bolted to suspension pitch/roll.
     // Driver is offset left in local coordinates; positive look yaw looks right.
-    const native=active==='bmw';
+    const native=active==='bmw',eg=active==='civic';
     // Native geometry tests verify that this modestly forward/lower eye clears
     // roughly twice the original window aperture without intersecting the dash.
-    const y=native?1.18:1.255+rig.root.position.y,
-      yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(native?.04:.065);
-    const eyeX=.385, eyeZ=native?.025:-.225;
+    const y=eg?1.115:native?1.18:1.255+rig.root.position.y,
+      yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(eg?.075:native?.04:.065);
+    const eyeX=eg?.362:.385, eyeZ=eg?-.20:native?.025:-.225;
     const bodyYaw=car.rotation.y, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
     carPoint.set(car.position.x+eyeX*c+eyeZ*s, car.position.y+y, car.position.z-eyeX*s+eyeZ*c);
     const direction= Math.PI-bodyYaw+yaw;

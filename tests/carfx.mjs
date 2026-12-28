@@ -198,3 +198,39 @@ test('BMW driver view uses actual model cockpit and clear reversible glazing',as
  fx.update(1/60,{...state,cockpit:false}); assert.equal(glass.material.opacity,.85);assert.equal(bmw.visible,true);
  fx.select('wagon');fx.update(1/60,{...state,cockpit:true}); assert.equal(bmw.visible,false);
 });
+
+test('Honda Civic cockpit retains native dash, seats and steering wheel with working analog telemetry',async()=>{
+ const [bmw,sedan,wagon,van,civic]=await Promise.all([geometryOnlyBMW(),sample('traffic'),sample('wagon'),sample('van'),sample('honda-civic-eg')]);
+ const trimSource=civic.getObjectByName('civic-egTrim'),sourceGeometry=trimSource.geometry,sourceIndices=sourceGeometry.index.count;
+ bmw.scale.setScalar(100);const car=new T.Group(),plates=new T.Group();car.add(bmw,plates);
+ const fx=createCarFX({car,bmw,plates,wheels:[],sedan,wagon,van,civic});
+ fx.select('civic');
+ const native=car.getObjectByName('Honda Civic EG'),trim=native.getObjectByName('civic-egTrim'),
+   seats=native.getObjectByName('civic-egCabinCloth'),glass=native.getObjectByName('civic-egWindow'),
+   pivot=native.getObjectByName('Civic original steering pivot'),wheel=pivot.getObjectByName('Original Civic steering wheel'),
+   gauge=native.getObjectByName('Civic analog instruments');
+ assert.ok(native&&trim&&seats&&glass&&pivot&&wheel&&gauge);
+ assert.equal(sourceGeometry,trimSource.geometry,'source GLB geometry not changed');
+ assert.equal(trim.geometry.index.count+wheel.geometry.index.count,sourceIndices,'all original wheel/dash triangles retained exactly');
+ assert.ok(wheel.geometry.attributes.position.count<1000);
+ assert.ok(gauge.geometry.attributes.position.count<250,'small gauge face, not a new dashboard');
+ const tint=glass.material.opacity;
+ fx.update(.2,{...state,cockpit:true,speed:20,steer:.20,rev:.65});
+ assert.ok(native.visible&&seats.visible&&trim.visible);
+ assert.ok(!car.getObjectByName('Driver cockpit').visible);
+ assert.equal(glass.material.opacity,.075);
+ assert.equal(gauge.userData.kmh,72);
+ assert.equal(gauge.userData.rpm,4900);
+ assert.ok(pivot.quaternion.angleTo(new T.Quaternion())>.5);
+ const eye=new T.PerspectiveCamera(),dir=new T.Vector3();car.rotation.y=Math.PI;fx.placeDriverCamera(eye);eye.getWorldDirection(dir);
+ assert.ok(eye.position.x<-.33&&eye.position.x>-.39&&eye.position.y>1.08&&eye.position.y<1.17&&dir.z<-.99);
+ car.updateWorldMatrix(true,true);
+ const opaque=[trim,seats,native.getObjectByName('civic-egPaint')];
+ assert.equal(new T.Raycaster(eye.position,dir,.04,2.5).intersectObjects(opaque,false).length,0);
+ const upper=new T.Vector3(0,Math.sin(Math.PI/9),-Math.cos(Math.PI/9));
+ assert.equal(new T.Raycaster(eye.position,upper,.04,3).intersectObjects(opaque,false).length,0);
+ fx.update(0,{...state,cockpit:true,speed:0,steer:0,rev:.15});assert.equal(gauge.userData.kmh,72,'pause retains actual needle positions');
+ fx.update(1/60,{...state,cockpit:false});assert.equal(glass.material.opacity,tint);
+ fx.select('bmw');assert.ok(!native.visible);
+ fx.reset();assert.equal(gauge.userData.kmh,0);
+});

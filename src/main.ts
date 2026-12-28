@@ -751,7 +751,7 @@ async function init() {
     const seatedCockpit = state === "drive" && view === 2 && !rearLook;
     if (state === "drive" || state === "menu" || state === "paused")
       $("wallet-amount").textContent = "₿ " + progression.getBalance().toLocaleString("ru-RU");
-    carfx.update(state === "photo" || state === "paused" ? 0 : dt, { speed: state === "drive" ? race.speed : 0, steer: race.steering,
+    carfx.update(state === "photo" || state === "paused" ? 0 : dt, { speed: state === "drive" ? race.speed : 0, steer: race.steering, rev,
       winter: state !== "menu", headlights: signalsNow.headlights,
       indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
       cockpit: seatedCockpit || (state === "paused" && frozenCockpit), braking: (state === "drive" || staticFrame) && race.braking });
