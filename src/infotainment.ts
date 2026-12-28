@@ -87,6 +87,10 @@ export function mountInfotainment(actions:InfotainmentActions) {
     delete document.body.dataset.infotainment;
     if(dialog.open)dialog.close();
     actions.resumeRide();
+    // Resume changes the mode synchronously. A quick second U should work
+    // even before the next animation frame on a slow renderer; pauseRide
+    // revalidates the live mode, so a stale anchor cannot pause another scene.
+    canOpen=true;
     actions.dirty();
   }
   button.onclick=open;

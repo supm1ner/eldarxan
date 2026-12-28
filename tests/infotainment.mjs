@@ -46,12 +46,15 @@ test("Minifuse stays entirely local until explicit external-link click; modal pa
     assert.ok(audio.handleKey(key("KeyW")));assert.equal(prevented,0,"native modal actions not blocked");
     assert.ok(audio.handleKey(key("Escape")));assert.ok(!audio.isOpen);assert.ok(!dialog.open);
     assert.equal(prevented,1);assert.equal(resumed,1);assert.equal(body.dataset.infotainment,undefined);
+    // A quick reopen before the next rendered frame should work as well.
+    assert.ok(audio.handleKey(key("KeyU")));assert.equal(paused,2);
+    assert.ok(audio.handleKey(key("Escape")));assert.equal(resumed,2);
     audio.frame(camera,car,"bmw",false);assert.equal(button.hidden,true);
     assert.equal(audio.handleKey(key("KeyU")),false);
     audio.frame(camera,car,"bmw",true);assert.ok(audio.handleKey(key("KeyU")));
-    assert.equal(paused,2);
-    dialog.events.cancel({preventDefault(){prevented++;}});assert.ok(!audio.isOpen);assert.equal(resumed,2);
-    assert.ok(dirty>=4);
+    assert.equal(paused,3);
+    dialog.events.cancel({preventDefault(){prevented++;}});assert.ok(!audio.isOpen);assert.equal(resumed,3);
+    assert.ok(dirty>=6);
   }finally{
     if(oldD)globalThis.document=oldD;else delete globalThis.document;
     if(oldW)globalThis.window=oldW;else delete globalThis.window;
