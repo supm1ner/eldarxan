@@ -80,10 +80,15 @@ export function createMobilityVisual(id:MobilityId){
     box(body,.30,.065,.242,coatPanel,0,shoulderY-.05,shoulderZ,.02);
     box(body,.022,.34,.016,accent,0,(hipY+shoulderY)/2,hipZ-.17,.006);
     const headY=shoulderY+.28;
-    mesh(body,new T.SphereGeometry(.128,12,9),skin,0,headY,shoulderZ-.045);
-    const cap=mesh(body,new T.SphereGeometry(.14,14,10,0,Math.PI*2,0,Math.PI*.65),helmet,0,headY+.012,shoulderZ-.035);
-    cap.rotation.x=-.08;
-    box(body,.245,.04,.13,helmet,0,headY+.027,shoulderZ-.16,.015);
+    const hz=shoulderZ-.045;
+    rod(body,[0,shoulderY-.015,shoulderZ],[0,headY-.075,hz],.058,skin);
+    box(body,.16,.082,.15,coat,0,shoulderY+.055,hz,.026);
+    mesh(body,new T.SphereGeometry(.128,16,12),skin,0,headY,hz);
+    // Concentric shell avoids intersecting cap and head surfaces.
+    mesh(body,new T.SphereGeometry(.151,18,12,0,Math.PI*2,0,Math.PI*.54),helmet,0,headY,hz);
+    box(body,.245,.028,.13,helmet,0,headY+.015,hz-.147,.012);
+    for(const side of [-1,1])mesh(body,new T.SphereGeometry(.009,7,5),frame,side*.039,headY-.045,hz-.113);
+    mesh(body,new T.SphereGeometry(.022,9,6),skin,0,headY-.068,hz-.109);
     for(const [index,side] of [-1,1].entries()){
       const hip:[number,number,number]=[side*.10,hipY-.07,hipZ];
       const f=feet[index];
