@@ -198,6 +198,7 @@ export class Race extends Vehicle {
     this.remaining -= dt;
     if (this.remaining <= 0) this.combo = 1;
     const old = this.distance;
+    this.roadAssist = !this.parking;
     this.drive(dt, keys);
     if (
       !this.parking &&

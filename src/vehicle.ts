@@ -15,6 +15,8 @@ export type VehicleTuning = {
   grip?: number;
   brakes?: number;
   steer?: number;
+  response?: number;
+  drift?: number;
 };
 const ratio = (value: number | undefined, lo: number, hi: number) =>
   typeof value === "number" && Number.isFinite(value)
@@ -40,18 +42,28 @@ export class Vehicle {
   handbrake = false;
   slip = 0;
   wheels = [0, 0, 0, 0];
-  tuning = { power: 1, grip: 1, brakes: 1, steer: 1 };
+  tuning = { power: 1, grip: 1, brakes: 1, steer: 1, response: 1, drift: 1 };
+  /** High-speed steering assistance is only enabled by Race on the highway. */
+  roadAssist = false;
   setTuning(t: VehicleTuning = {}) {
     this.tuning = {
       power: ratio(t.power, 0.65, 1.75),
       grip: ratio(t.grip, 0.78, 1.35),
       brakes: ratio(t.brakes, 0.7, 1.55),
       steer: ratio(t.steer, 0.78, 1.3),
+      response: ratio(t.response, .75, 1.35),
+      drift: ratio(t.drift, .68, 1.3),
     };
   }
   // Grip is restored progressively instead of switching the instant Space lifts.
   private slide = 0;
   private slideSide = 0;
+  private turnInput = 0;
+  private gasInput = 0;
+  private brakeInput = 0;
+  private rearLock = 0;
+  private driveDirection = 1;
+  get driftAmount() { return this.slide; }
   private ax = 0;
   private ay = 0;
   private reverseDelay = 0;
@@ -68,48 +80,60 @@ export class Vehicle {
     const gas = keys.has("KeyW") || keys.has("ArrowUp");
     const stop = keys.has("KeyS") || keys.has("ArrowDown");
     this.handbrake = keys.has("Space");
-    const turn =
+    const rawTurn =
       Number(keys.has("KeyD") || keys.has("ArrowRight")) -
       Number(keys.has("KeyA") || keys.has("ArrowLeft"));
     const u = this.speed,
       v = this.lateral,
       r = this.rate;
     const abs = Math.abs(u);
+    // Keyboard and touch both express intent, rather than changing the
+    // virtual steering rack and drive torque in a single simulation tick.
+    const steerRate = (rawTurn ? 12.2 - 5.1*clamp(abs/55,0,1) : 15) * this.tuning.response;
+    this.turnInput += (rawTurn-this.turnInput)*(1-Math.exp(-dt*steerRate));
+    const turn=this.turnInput;
     this.reverseDelay = stop && !gas && u < 0.12 ? this.reverseDelay + dt : 0;
     const reverse = this.reverseDelay > 0.38;
     this.braking = (stop && !reverse) || (gas && u < -0.25);
-    const power = this.braking
-      ? 0
-      : reverse
-        ? -Math.max(0, 4800 - abs * 490)
-        : gas
-          ? Math.min(9900, 183000 / Math.max(1, abs))
-          : 0;
-    const speedGate = clamp((u - 5.5) / 4, 0, 1);
-    const initiating = this.handbrake && !!turn && speedGate > 0;
-    if (initiating) this.slideSide = turn;
-    const maintaining =
-      !this.braking &&
-      gas &&
-      !!turn &&
-      turn === this.slideSide &&
-      this.slide > 0.16 &&
-      Math.abs(this.slip) > 0.072;
-    const desiredSlide = (initiating ? 1 : maintaining ? 0.85 : 0) * speedGate;
-    this.slide +=
-      (desiredSlide - this.slide) *
-      (1 - Math.exp(-dt * (initiating ? 9 : maintaining ? 4 : 5.7)));
-    const maxAngle =
-      (0.565 / (1 + 0.0078 * u * u) + 0.009 + this.slide * 0.095) *
-      this.tuning.steer;
-    const sideslip = Math.atan2(v, Math.max(3, abs));
-    const assist =
-      !this.handbrake && u > 2
-        ? clamp(sideslip * (0.66 - 0.28 * this.slide) - r * 0.045, -0.36, 0.36)
-        : 0;
-    const target = clamp(turn * maxAngle + assist, -0.58, 0.58);
-    this.steering +=
-      (target - this.steering) * (1 - Math.exp(-dt * (turn ? 10 : 17)));
+    this.brakeInput += (Number(this.braking)-this.brakeInput)*(1-Math.exp(-dt*38));
+    const driveCommand = this.braking?0:Number(gas||reverse);
+    this.gasInput += (driveCommand-this.gasInput)*(1-Math.exp(-dt*(driveCommand?15:30)));
+    if(reverse)this.driveDirection=-1;
+    else if(gas)this.driveDirection=1;
+    const power = this.braking||this.gasInput<=.025 ? 0 : this.driveDirection<0
+      ? -Math.max(0,4800-abs*490)*this.gasInput
+      : Math.min(9900,183000/Math.max(1,abs))*this.gasInput;
+    const sideslip = Math.atan2(v,Math.max(3,abs));
+    const speedGate=clamp((u-5.5)/4,0,1);
+    // Latch the initiated direction. Opposite inputs catch the slide
+    // instead of immediately re-triggering a spin in the other direction.
+    if(this.handbrake && rawTurn && speedGate>0 &&
+      (!this.slideSide||(this.slide<.09&&Math.abs(this.slip)<.14))) this.slideSide=rawTurn;
+    const opposing=!!rawTurn&&!!this.slideSide&&this.slide>.04&&rawTurn!==this.slideSide;
+    const initiating=this.handbrake&&!!rawTurn&&rawTurn===this.slideSide&&speedGate>0;
+    const maintaining=!this.braking&&gas&&!!rawTurn&&!opposing&&
+      this.slide>.16;
+    const desiredSlide=(initiating?1:maintaining?.88:0)*speedGate;
+    this.slide+=(desiredSlide-this.slide)*(1-Math.exp(-dt*(initiating?8:maintaining?4:opposing?7:5.6)));
+    this.rearLock+=(Number(this.handbrake)-this.rearLock)*(1-Math.exp(-dt*(this.handbrake?35:15)));
+    const maxAngle=(.565/(1+.0078*u*u)+.009+this.slide*.090*this.tuning.drift)*this.tuning.steer;
+    // On the straight procedural highway the assist guides velocity toward a
+    // manageable lateral pace; parking/free manoeuvres keep full body physics.
+    const heading=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw));
+    const roadWeight=this.roadAssist
+      ? clamp((u-6)/9,0,1)*clamp((1.9-Math.abs(heading))/.78,0,1)
+      : 0;
+    const pathSpeed=turn*5.3*(1-this.slide*.70)*this.tuning.steer;
+    const lateralAim=clamp(pathSpeed/Math.max(9,u),-.23,.23);
+    const desiredSlip=-this.slideSide*this.slide*.32*this.tuning.drift;
+    const aimHeading=lateralAim-desiredSlip;
+    const headingError=aimHeading-heading;
+    const roadAngle=clamp(headingError*(3.7*wheelbase/Math.max(9,abs)), -maxAngle,maxAngle);
+    const requested=turn*maxAngle*(1-roadWeight)+roadAngle*roadWeight;
+    const assist = !this.handbrake&&u>2
+      ? clamp(sideslip*(.66-.28*this.slide)-r*.045,-.36,.36) : 0;
+    const target=clamp(requested+assist,-.58,.58);
+    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?12:19)*this.tuning.response));
     // Friction circles at four contact patches. Load shifts with measured acceleration.
     let fx = -0.43 * u * abs - 195 * Math.tanh(u * 2),
       fy = 0,
@@ -147,25 +171,23 @@ export class Vehicle {
         Math.max(2.4, Math.abs(longitudinal)),
       );
       const locked = this.handbrake && !front;
-      const grip =
-        normal *
-        this.tuning.grip *
-        (locked ? 0.61 : front ? 0.96 : 0.96 - this.slide * 0.34);
+      // The transition between sliding and rolling grip is continuous, so
+      // releasing the handbrake doesn't jump from a locked tyre to full grip.
+      const lock=front?0:this.rearLock;
+      const rollingGrip=normal*this.tuning.grip*(front?.96:.96-this.slide*.31*this.tuning.drift);
+      const grip=rollingGrip*(1-lock)+normal*this.tuning.grip*.59*lock;
       let drive =
         power *
           this.tuning.power *
           (front ? 0.19 - this.slide * 0.08 : 0.31 + this.slide * 0.08) -
-        (this.braking
-          ? (front ? 5600 : 3350) *
-            this.tuning.brakes *
-            Math.tanh(longitudinal * 3)
-          : 0);
+        (front ? 5600 : 3350)*this.tuning.brakes*this.brakeInput*Math.tanh(longitudinal*3);
       let corner = -grip * Math.tanh((front ? 10 : 12) * slip);
-      if (locked) {
-        const scale = grip / Math.max(1, Math.hypot(longitudinal, transverse));
-        drive = -longitudinal * scale;
-        corner = -transverse * scale;
-      } else this.wheels[i] += (longitudinal * dt) / 0.338;
+      if(lock>.001){
+        const scale=grip/Math.max(1,Math.hypot(longitudinal,transverse));
+        drive=drive*(1-lock)-longitudinal*scale*lock;
+        corner=corner*(1-lock)-transverse*scale*lock;
+      }
+      if(!locked)this.wheels[i]+=(longitudinal*dt*(1-lock))/.338;
       const saturation = Math.max(1, Math.hypot(drive, corner) / grip);
       const f = (drive * c - corner * s) / saturation,
         t = (drive * s + corner * c) / saturation;
@@ -173,45 +195,41 @@ export class Vehicle {
       fy += t;
       body.applyForce(Vec2(f, t), Vec2(a, b));
     }
+    // Steering response is rate-limited: the highway assist is a torque and
+    // a gentle lateral force, never a teleport or lane-center constraint.
+    const freeWanted=turn*clamp(u*maxAngle/wheelbase,-8/Math.max(5,abs),8/Math.max(5,abs));
+    const roadWanted=clamp(headingError*(opposing?5.6:4.5),-1.95,1.95);
+    const wanted=freeWanted*(1-roadWeight)+roadWanted*roadWeight;
+    const catchAngle=clamp(sideslip*2.6,-1.45,1.45)*clamp(u/8,0,1);
+    const driftYaw=this.slideSide*this.slide*clamp((.37-Math.abs(sideslip))*2.85,-.7,.85)*(1-roadWeight*.8);
+    const excess=r-wanted-driftYaw-(this.handbrake?0:catchAngle*(1-this.slide*.72)*(1-roadWeight*.78));
+    const damping=this.handbrake
+      ? 1.5+clamp((Math.abs(sideslip)-.34)*16,0,7)+roadWeight*1.8
+      : Math.abs(turn)<.08?6.8:3.1+roadWeight*(opposing?3.0:1.8);
+    body.applyTorque(-inertia*clamp(excess*damping,-8,8));
+    if(!this.handbrake&&u>0){
+      const lost=clamp((Math.abs(sideslip)-.04)*4,0,1);
+      const stabilityForce=-mass*clamp(v*(1.9+lost*2)*(1-.8*this.slide),-7,7)*(1-roadWeight*this.slide*.75);
+      body.applyForceToCenter(Vec2(0,stabilityForce));
+      // The camera/body weight-transfer display follows the actual forces.
+      fy+=stabilityForce;
+    }
+    if(roadWeight>0){
+      const targetLateral=Math.tan(desiredSlip)*u;
+      const driftSupport=clamp((targetLateral-v)*4,-4.8,4.8)*this.slide*roadWeight;
+      body.applyForceToCenter(Vec2(0,mass*driftSupport));
+      fy+=mass*driftSupport;
+      // Mild dynamic stability reduces lane overshoot on a caught slide. It
+      // acts in road coordinates, but never moves or snaps to a chosen lane.
+      const pathCorrection=clamp((pathSpeed-this.vx)*2.5,-8,8)*roadWeight*(.38+.62*Math.max(this.slide,opposing?1:0));
+      const pathFx=mass*pathCorrection*Math.sin(this.yaw),pathFy=mass*pathCorrection*Math.cos(this.yaw);
+      body.applyForceToCenter(Vec2(pathFx,pathFy));
+      fx+=pathFx;fy+=pathFy;
+    }
     this.ax += (fx / mass - this.ax) * dt * 10;
     this.ay += (fy / mass - this.ay) * dt * 10;
     this.roll = -this.ay * 0.006;
     this.pitch = this.ax * 0.004;
-    // ESC damps excess yaw relative to the curvature requested by the driver.
-    const wanted =
-      turn *
-      clamp(
-        (u * maxAngle) / wheelbase,
-        -8 / Math.max(5, abs),
-        8 / Math.max(5, abs),
-      );
-    const catchAngle = clamp(sideslip * 2.6, -1.45, 1.45) * clamp(u / 8, 0, 1);
-    // A bounded yaw target follows the requested slip angle. As slip approaches
-    // the target this assist backs off; releasing steer restores neutral grip.
-    const driftYaw =
-      this.slideSide *
-      this.slide *
-      clamp((0.37 - Math.abs(sideslip)) * 2.85, -0.7, 0.85);
-    const excess =
-      r -
-      wanted -
-      driftYaw -
-      (this.handbrake ? 0 : catchAngle * (1 - this.slide * 0.72));
-    const damping = this.handbrake
-      ? 1.5 + clamp((Math.abs(sideslip) - 0.34) * 16, 0, 7)
-      : turn === 0
-        ? 6.8
-        : 3.1;
-    body.applyTorque(-inertia * clamp(excess * damping, -8, 8));
-    if (!this.handbrake && u > 0) {
-      const lost = clamp((Math.abs(sideslip) - 0.04) * 4, 0, 1);
-      body.applyForceToCenter(
-        Vec2(
-          0,
-          -mass * clamp(v * (1.9 + lost * 2) * (1 - 0.8 * this.slide), -7, 7),
-        ),
-      );
-    }
     this.world.step(dt);
     const delta = body.getAngle(),
       c = Math.cos(delta),
