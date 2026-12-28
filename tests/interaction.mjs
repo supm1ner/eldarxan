@@ -92,7 +92,7 @@ test("signal timing, actions and photo camera survive switching modes", async()=
       return [];
     }
     setAttribute(k,v){this.attributes.set(k,v);}
-    append(){} addEventListener(){}
+    append(){} insertBefore(){} addEventListener(){}
   }
   const oldDoc=globalThis.document,oldWindow=globalThis.window,doc=new TinyNode();
   doc.createElement=()=>new TinyNode();doc.body=new TinyNode();

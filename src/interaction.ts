@@ -29,9 +29,20 @@ export function interactions(look: Look, a: InteractionActions) {
     <fieldset><legend>Инверсия обзора</legend>
       <label><input type="checkbox" data-axis="x"/> По горизонтали</label>
       <label><input type="checkbox" data-axis="y"/> По вертикали</label>
+      <label><input type="checkbox" data-option="center"/> Возврат камеры вперёд</label>
+      <label><input type="checkbox" data-option="free"/> Обзор без зажатой мыши</label>
+      <small class="rt-camera-help">Мышь: удерживай левую или правую кнопку · C: вид · V: сброс · Q: взгляд назад</small>
     </fieldset>
   </div>`;
   header.append(root);
+  const rearButton=document.createElement("button");
+  rearButton.id="rear-look";
+  rearButton.type="button";
+  rearButton.title="Удерживай для взгляда назад (Q)";
+  rearButton.setAttribute("aria-label","Взгляд назад (удерживать)");
+  rearButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9c0 5-4 8-10 8H4m0 0 5-5m-5 5 5 5M17 3l3 6-6 1"/></svg>';
+  rearButton.dataset.key="KeyQ";
+  header.insertBefore(rearButton,root);
   const toast = document.createElement("div");
   toast.id = "road-toast";
   toast.setAttribute("role", "status");
@@ -77,6 +88,11 @@ export function interactions(look: Look, a: InteractionActions) {
     const x = input.dataset.axis === "x";
     input.checked = x ? look.invertX : look.invertY;
     input.onchange = () => {look.setInverted(x ? "x" : "y", input.checked); a.dirty();};
+  });
+  root.querySelectorAll<HTMLInputElement>("[data-option]").forEach(input=>{
+    const center=input.dataset.option==="center";
+    input.checked=center?look.autoCenter:look.freeLook;
+    input.onchange=()=>{look.setOption(center?"center":"free",input.checked);a.dirty();};
   });
   function syncSignals() {
     for (const s of ["left","right","hazard"]) button[s].setAttribute("aria-pressed", String(signal === s));
@@ -149,6 +165,7 @@ export function interactions(look: Look, a: InteractionActions) {
     const mode = a.getMode();
     panelOpen(false);
     driveBtns.hidden = mode !== "drive";
+    rearButton.hidden = mode !== "drive";
     photoBtn.hidden = mode !== "drive" && mode !== "foot";
     root.hidden = mode === "photo";
     photo.hidden = mode !== "photo";

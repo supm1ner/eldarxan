@@ -229,15 +229,15 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
     }
     if(interior)rig.update(dt,f.speed,f.steer,kit.snow.value);
   }
-  function placeDriverCamera(camera:T.PerspectiveCamera,lookYaw=0,lookPitch=0,shake=0){
-    car.updateWorldMatrix(true,false);
-    const y=1.213+rig.root.position.y, yaw=cap(lookYaw,-1.38,1.38),pitch=cap(lookPitch,-.28,.34);
-    carPoint.set(.385+Math.sin(elapsed*63)*shake*.12,y+Math.sin(elapsed*53)*shake*.10,-.208);
-    // Driver views forward along +Z; a positive look yaw aims toward road-right.
-    carLook.set(carPoint.x-Math.sin(yaw)*9,carPoint.y-.30-Math.sin(pitch)*9,carPoint.z+Math.cos(yaw)*9);
-    carPoint.applyMatrix4(car.matrixWorld);carLook.applyMatrix4(car.matrixWorld);
-    camera.position.copy(carPoint);camera.up.copy(up.set(0,1,0).transformDirection(car.matrixWorld));
-    camera.lookAt(carLook);camera.up.set(0,1,0);
+  function placeDriverCamera(camera:T.PerspectiveCamera,lookYaw=0,lookPitch=0,_shake=0){
+    // A stable head, rather than a camera bolted to suspension pitch/roll.
+    // Driver is offset left in local coordinates; positive look yaw looks right.
+    const y=1.255+rig.root.position.y, yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+.065;
+    const bodyYaw=car.rotation.y, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
+    carPoint.set(car.position.x+.385*c-.225*s, car.position.y+y, car.position.z-.385*s-.225*c);
+    const direction= Math.PI-bodyYaw+yaw;
+    carLook.set(carPoint.x+Math.sin(direction)*Math.cos(pitch)*9,carPoint.y-Math.sin(pitch)*9,carPoint.z-Math.cos(direction)*Math.cos(pitch)*9);
+    camera.position.copy(carPoint);camera.up.set(0,1,0);camera.lookAt(carLook);
   }
   visibility();lamps.update('off',true,false,'bmw');
   return {select,paint,impact,reset,update,placeDriverCamera,get selected(){return active;},get snow(){return mannequin[active].snow.value;}};

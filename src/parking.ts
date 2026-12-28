@@ -218,7 +218,7 @@ export function parking(
     }
     shadow.position.set(p.x, 0.02, p.z);
     shadow.visible = driver.visible;
-    const tilt = 0.235 + look.pitch;
+    const tilt = clamp(0.235 + look.pitch,0.10,.92);
     const radius = 4.3 * look.zoom;
     const shoulder = 0.38;
     const cx = p.x + shoulder * c,

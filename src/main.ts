@@ -1,4 +1,5 @@
 import { Look } from "./look";
+import { DriverView } from "./camera";
 import { showroom } from "./showroom";
 import { skids } from "./skids";
 import { parking } from "./parking";
@@ -115,7 +116,8 @@ async function init() {
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
   const software = !!debug &&
     /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
-  const look = new Look($("view"), () => (dirty = true));
+  const look = new Look($("view"), () => (dirty = true), () => state);
+  const driverView = new DriverView();
   const outside = new T.Scene();
   let city: Awaited<ReturnType<typeof prepareWorld>> | undefined;
   scene.environment = software ? null : environment();
@@ -427,7 +429,7 @@ async function init() {
     camera.updateProjectionMatrix();
   }
   // Integrate to the input edge; short taps must not vanish between paint frames.
-  let simulatedAt = performance.now(), simSeconds = 0, followYaw = 0, lastSave = 0;
+  let simulatedAt = performance.now(), simSeconds = 0, lastSave = 0;
   function advance(time: number) {
     if (state !== "drive" || time <= simulatedAt)
       return;
@@ -453,7 +455,7 @@ async function init() {
       }
     }
   }
-  let pausedFrom: "drive" | "foot" = "drive", photoFrom: "drive" | "walk" | "foot" = "drive", freezeTime = 0;
+  let pausedFrom: "drive" | "foot" = "drive", photoFrom: "drive" | "walk" | "foot" = "drive", freezeTime = 0, frozenCockpit = false;
   function syncMode() {
     document.body.dataset.state = state;
     studio.visible = state === "menu";
@@ -498,6 +500,7 @@ async function init() {
       advance(at);
     if (next === "paused" || next === "photo") {
       freezeTime = at;
+      frozenCockpit = prev==="drive" && view===2 && !keys.has("KeyQ");
       if(prev==="drive"){syncCarPose();syncTrafficPose(0,at);}
     }
     state = next;
@@ -510,8 +513,10 @@ async function init() {
       save();
       return;
     }
-    if (!restoring)
+    if (!restoring) {
       look.reset();
+      driverView.reset();
+    }
     camera.clearViewOffset();
     car.visible = true;
     if (state === "menu") {
@@ -528,7 +533,7 @@ async function init() {
     }
     else if (state === "walk" && !restoring) {
       walk.reset();
-      followYaw = 0;
+      driverView.reset();
       traffic.forEach(v => v.visible = false);
     }
     else if (state === "drive") {
@@ -569,6 +574,7 @@ async function init() {
     togglePhoto: () => {
       if (state === "photo") {
         controls.endPhoto();
+        driverView.reset();
         change(photoFrom);
         return;
       }
@@ -590,6 +596,7 @@ async function init() {
     clearTrafficFX();
     simSeconds = 0;
     view = 0;
+    $("cam").title = "Камера: Низкая сзади (C)";
     change("walk");
   }
   $("start").onclick = async () => { await prepare(); if (state === "menu" && city)
@@ -597,8 +604,9 @@ async function init() {
   $("hold").onclick = pause;
   $("resume").onclick = pause;
   $("back").onclick = () => change("menu");
-  const camNames = ["Сзади", "Обзор", "Из салона"];
-  $("cam").onclick = () => { view = (view + 1) % 3; look.reset(); $("cam").title = "Камера: " + camNames[view] + " (C)"; dirty = true; };
+  const camNames = ["Низкая сзади", "Высокая сзади", "Из салона"];
+  $("cam").onclick = () => { view = (view + 1) % 3; look.reset(); driverView.reset(); $("cam").title = "Камера: " + camNames[view] + " (C)"; dirty = true; };
+  $("cam").title = "Камера: " + camNames[view] + " (C)";
   $("enter").onclick = () => walk.enter();
   window.addEventListener("resize", resize);
   window.addEventListener("blur", () => {
@@ -633,7 +641,8 @@ async function init() {
       carfx.reset();
       clearTrafficFX();
       applyTuning();
-      simSeconds = followYaw = 0;
+      simSeconds = 0;
+      driverView.reset();
       look.reset();
       return;
     }
@@ -677,6 +686,7 @@ async function init() {
     }
     if (state !== "photo" && state !== "paused")
       look.update(dt, keys, state === "drive" && race.magnitude > 1);
+    else if (state === "photo") look.update(dt,keys,false);
     if (state === "menu") {
       const wide = camera.aspect > 1.3 && innerWidth > 760;
       camera.fov = 33;
@@ -711,32 +721,25 @@ async function init() {
     const rev = engine.update(race.magnitude, keys.has("KeyW") || keys.has("ArrowUp"), state === "drive" && !profile.mute, race.handbrake ? 1 : Math.abs(race.slip) * 2.5);
     const staticFrame = state === "photo" || state === "paused";
     const signalsNow = controls.lights(staticFrame ? freezeTime : now);
-    const seatedCockpit = state === "drive" && view === 2;
+    const rearLook = state === "drive" && keys.has("KeyQ");
+    const seatedCockpit = state === "drive" && view === 2 && !rearLook;
     if (state === "drive" || state === "menu" || state === "paused")
       $("wallet-amount").textContent = "₿ " + progression.getBalance().toLocaleString("ru-RU");
     carfx.update(state === "photo" || state === "paused" ? 0 : dt, { speed: state === "drive" ? race.speed : 0, steer: race.steering,
       winter: state !== "menu", headlights: signalsNow.headlights,
       indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
-      cockpit: seatedCockpit || (state === "paused" && pausedFrom === "drive" && view === 2), braking: (state === "drive" || staticFrame) && race.braking });
+      cockpit: seatedCockpit || (state === "paused" && frozenCockpit), braking: (state === "drive" || staticFrame) && race.braking });
     headlights.visible = beams.visible = state !== "menu" && signalsNow.headlights;
     tailSpill.visible = state !== "menu" && (signalsNow.headlights || race.braking);
     if (state === "drive") {
-      const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
+      const cz = race.parking ? -race.distance : 0;
       syncCarPose();
-      const shake = race.impact * .09;
-      if (view === 2) {
-        carfx.placeDriverCamera(camera, look.yaw, look.pitch, shake);
-      }
-      else {
-        const heading = yaw + Math.atan2(race.lateral, Math.max(5, race.speed)) * .64;
-        const delta = heading - followYaw;
-        followYaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 9));
-        const dirX = Math.sin(followYaw + look.yaw), dirZ = Math.cos(followYaw + look.yaw);
-        const z = (view === 0 ? 6.95 + race.speed * .009 : 8.9) * look.zoom, y = view === 0 ? 1.88 : 3.18;
-        camera.position.set(race.x - dirX * z + Math.sin(now * .08) * shake, y + look.pitch * z + Math.cos(now * .11) * shake, cz + dirZ * z);
-        camera.lookAt(race.x + dirX * 10, view === 1 ? .62 : .72, cz - dirZ * 10);
-      }
-      camera.fov = (view === 2 ? 68 : 49) + Math.max(0, race.speed) * .16 + Math.max(0, 1 - camera.aspect) * 29;
+      const cameraPose = driverView.step(camera, dt, {
+        x: race.x, z: cz, yaw: race.yaw, speed: race.speed, lateral: race.lateral,
+        parking: race.parking, view, rear: rearLook, height: carfx.selected === "van" ? 2.1 : 1.57,
+        lookYaw: look.yaw, lookPitch: look.pitch, zoom: look.zoom
+      });
+      if (cameraPose.cockpit) carfx.placeDriverCamera(camera, cameraPose.yaw, cameraPose.pitch, 0);
       camera.updateProjectionMatrix();
       const cafe = !race.parking ? nearestCafe(race.distance) : undefined;
       const to = cafe ? Math.round(cafe.distance - race.distance) : Infinity;
