@@ -5,7 +5,7 @@ import { parking } from "./parking";
 import "./style.css";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { prepareWorld, ground, glow, environment } from "./world";
+import { prepareWorld, ground, environment } from "./world";
 import { nearestCafe } from "./route";
 import { CAR_CATALOG, createCarFX, trafficFinish } from "./carfx";
 import { roadVehicle } from "./roadcar";
@@ -185,16 +185,12 @@ async function init() {
     ctx.drawImage(source.image, 0, 0, 128, 128);
     pattern.needsUpdate = true;
   }
-  const signals: T.Mesh[][] = [];
+  const signals: { left?: T.MeshStandardMaterial; right?: T.MeshStandardMaterial }[] = [];
   const stops: T.MeshStandardMaterial[] = [];
   const traffic = race.traffic.map((_, i) => {
     const v = roadVehicle(i % 7 === 0 ? "van" : i % 3 === 0 ? "wagon" : "sedan", false).model;
     v.rotation.y = Math.PI;
-    signals.push([-1, 1].map((side) => {
-      const indicator = glow(v, side * 0.82, 0.79, -2.35, 0.86, 0.54, 0xff9200, 1);
-      indicator.rotation.y = Math.PI;
-      return indicator;
-    }));
+    signals.push({});
     v.traverse((m) => {
       if (!(m instanceof T.Mesh))
         return;
@@ -207,10 +203,13 @@ async function init() {
         stops[i] = m.material;
         m.material.emissive.set(0xff1111);
       }
+      if (m.material.name === "SignalLeft" || m.material.name === "SignalRight") {
+        const side = m.material.name === "SignalLeft" ? "left" : "right";
+        m.material = m.material.clone();
+        signals[i][side] = m.material;
+        m.material.emissiveIntensity = 0;
+      }
     });
-    for (const s of [-1, 1])
-      glow(v, s * 0.606, 0.79, -2.3, 1.9, 1, 0xff1423, 0.73).rotation.y =
-        Math.PI;
     ground(v, 0, 0, 3.8, 7.3, 0, 0.98);
     for (const side of [-1, 1])
       ground(v, side * 0.6, -3, 0.94, 4, 0xff1216, 0.68);
@@ -238,13 +237,11 @@ async function init() {
   ground(car, 0, 0, 3.9, 7.8, 0, 0.98);
   ground(car, 0, 0, 3, 6, 0, 1);
   ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
-  const beams = new T.Group();
-  car.add(beams);
+  const beams = new T.Group(), tailSpill = new T.Group();
+  car.add(beams, tailSpill);
   for (const s of [-1, 1]) {
-    ground(car, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
+    ground(tailSpill, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
     ground(beams, 0.72 * s, 5.75, 4.7, 11, 0xc0ddff, 0.53);
-    glow(car, 0.64 * s, 0.81, -2.28, 1.55, 0.65, 0xff0011, 0.48).rotation.y =
-      Math.PI;
   }
   // Avoid PBR texture lookups on CPU-only WebGL implementations.
   function lighten(group: T.Object3D) {
@@ -255,7 +252,8 @@ async function init() {
         !m.material.isMeshStandardMaterial || m.userData.carFx ||
         m.material === shirt ||
         tails.has(m.material) ||
-        stops.includes(m.material))
+        stops.includes(m.material) ||
+        signals.some(signal => signal.left === m.material || signal.right === m.material))
         return;
       const old = m.material;
       m.material = new T.MeshPhongMaterial({
@@ -488,7 +486,9 @@ async function init() {
         v.rotation.y = Math.PI - Math.atan2(other.vx ?? 0, Math.max(5, other.speed));
         if (stops[i])
           stops[i].emissiveIntensity = other.brake ? 3 : .45;
-        signals[i].forEach((m, j) => m.visible = other.indicator === (j ? -1 : 1) && now % 710 < 350);
+        const blink = now % 710 < 350;
+        if (signals[i].left) signals[i].left!.emissiveIntensity = blink && other.indicator === -1 ? 3.1 : 0;
+        if (signals[i].right) signals[i].right!.emissiveIntensity = blink && other.indicator === 1 ? 3.1 : 0;
         v.position.set(other.x, 0, other.z);
       });
   }
@@ -719,6 +719,7 @@ async function init() {
       indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
       cockpit: seatedCockpit || (state === "paused" && pausedFrom === "drive" && view === 2), braking: (state === "drive" || staticFrame) && race.braking });
     headlights.visible = beams.visible = state !== "menu" && signalsNow.headlights;
+    tailSpill.visible = state !== "menu" && (signalsNow.headlights || race.braking);
     if (state === "drive") {
       const yaw = race.yaw, cz = race.parking ? -race.distance : 0;
       syncCarPose();
