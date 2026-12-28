@@ -179,9 +179,9 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
     const native=active==='bmw',eg=active==='civic';
     // Native geometry tests verify that this modestly forward/lower eye clears
     // roughly twice the original window aperture without intersecting the dash.
-    const y=eg?1.115:native?1.18:1.255+rig.root.position.y,
-      yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(eg?.075:native?.04:.065);
-    const eyeX=eg?.362:.385, eyeZ=eg?-.20:native?.025:-.225;
+    const y=eg?1.135:native?1.18:1.255+rig.root.position.y,
+      yaw=cap(lookYaw,-1.10,1.10),pitch=cap(lookPitch,-.28,.38)+(eg?.11:native?.04:.065);
+    const eyeX=eg?.362:.385, eyeZ=eg?-.24:native?.025:-.225;
     const bodyYaw=car.rotation.y, c=Math.cos(bodyYaw),s=Math.sin(bodyYaw);
     carPoint.set(car.position.x+eyeX*c+eyeZ*s, car.position.y+y, car.position.z-eyeX*s+eyeZ*c);
     const direction= Math.PI-bodyYaw+yaw;

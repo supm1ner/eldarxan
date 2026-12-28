@@ -61,11 +61,11 @@ function clusterGeometry(trim:T.Mesh) {
   const sample=new T.Mesh(trim.geometry,trim.material),ray=new T.Raycaster(),origin=new T.Vector3(),forward=new T.Vector3(0,0,1);
   sample.updateMatrixWorld(true);const nx=18,ny=8;
   for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++){
-    const u=i/nx,v=j/ny,x=.178+.364*u,y=.795+.091*v;
-    origin.set(x,y,.290);ray.set(origin,forward);ray.near=.009;ray.far=.20;
+    const u=i/nx,v=j/ny,x=.205+.310*u,y=.851+.068*v; // upper binnacle, visible through the original wheel opening
+    origin.set(x,y,.290);ray.set(origin,forward);ray.near=.009;ray.far=.26;
     const hit=ray.intersectObject(sample,false)[0];
     const estimate=.296+1.9*(x-.36)**2+10*(y-.84)**2;
-    const z=Math.max(.292,Math.min(.405,(hit?.point.z??estimate)-.004));
+    const z=Math.max(.292,Math.min(.495,(hit?.point.z??estimate)-.004));
     pos.push(x,y,z);uv.push(1-u,v);
     if(i<nx&&j<ny){const a=j*(nx+1)+i;index.push(a,a+nx+1,a+1,a+1,a+nx+1,a+nx+2);}
   }
@@ -90,8 +90,8 @@ export function civicCockpit(model:T.Object3D) {
     }
   }
   const material=new T.MeshBasicMaterial({color:0xffffff,side:T.DoubleSide});
-  const instruments = new T.Mesh(trim?.isMesh?clusterGeometry(trim):new T.PlaneGeometry(.364,.091),material);
-  if(!trim?.isMesh){instruments.position.set(.36,.84,.29);instruments.rotation.y=Math.PI;}
+  const instruments = new T.Mesh(trim?.isMesh?clusterGeometry(trim):new T.PlaneGeometry(.310,.068),material);
+  if(!trim?.isMesh){instruments.position.set(.36,.885,.33);instruments.rotation.y=Math.PI;}
   instruments.name="Civic analog instruments";model.add(instruments);
   instruments.userData.kmh=0;instruments.userData.rpm=900;
   let canvas:HTMLCanvasElement|undefined,texture:T.CanvasTexture|undefined,ctx:CanvasRenderingContext2D|null=null;
