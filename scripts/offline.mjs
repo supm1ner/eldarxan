@@ -27,4 +27,7 @@ const page = readFileSync("index.html", "utf8")
       ) +
       "</style>",
   );
-writeFileSync("ELDARHANKA.html", page);
+writeFileSync(
+  "ELDARHANKA.html",
+  page + "\n<!-- " + readFileSync("PLANCK-LICENSE.txt", "utf8") + " -->",
+);

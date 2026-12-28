@@ -282,7 +282,8 @@ export function winter(
         fract(position.y-time*(.072+.09*r))*14.,
         -1.-fract(position.z-offset/55.)*55.);
 
-      p.z+=cameraPosition.z; p.x+=cameraPosition.x;
+      p.x=cameraPosition.x+mod(p.x-cameraPosition.x+18.,36.)-18.;
+      p.z=cameraPosition.z+mod(p.z-cameraPosition.z+27.5,55.)-27.5;
       vec4 mv=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mv;
       gl_PointSize=clamp(height*(.016+.04*r)/max(1.,-mv.z),1.2,10.);

@@ -43,64 +43,29 @@ export function environment() {
   t.mapping = T.EquirectangularReflectionMapping;
   return t;
 }
-function skyline() {
-  const c = canvas(3072, 1536);
-  let seed = 13;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const g = c.createLinearGradient(0, 0, 0, 1180);
-  ["#05091b", "#07142f", "#152948", "#44547e", "#cc9394"].forEach((col, i) =>
-    g.addColorStop(i / 4, col),
+function nightSky() {
+  // World-space dome. The background used to be a camera-aligned 2D image.
+  const dome = new T.Mesh(
+    new T.SphereGeometry(290, 48, 32),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      vertexShader: `varying vec3 dir;
+    void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec3 dir;
+    void main(){
+      vec3 ray=normalize(dir);
+      float y=max(ray.y,0.);
+      vec3 sky=mix(vec3(.006,.011,.036),vec3(.079,.122,.217),exp(-y*6.));
+      float moon=distance(ray,normalize(vec3(.27,.29,-1.)));
+      sky+=vec3(.55,.65,.82)*(.19*exp(-moon*10.)+1.-smoothstep(.0175,.0188,moon));
+      gl_FragColor=vec4(sky,1.);
+      #include <colorspace_fragment>
+    }`,
+    }),
   );
-  c.fillStyle = g;
-  c.fillRect(0, 0, 3072, 1536);
-  for (let i = 0; i < 1500; i++) {
-    c.fillStyle = "rgba(230,240,255," + rand() + ")";
-    c.fillRect(rand() * 3072, rand() * 950, 1.7, 1.7);
-  }
-  const glow = c.createRadialGradient(1950, 683, 0, 1950, 683, 210);
-  glow.addColorStop(0, "#ffecff80");
-  glow.addColorStop(1, "#eedafa00");
-  c.fillStyle = glow;
-  c.fillRect(1740, 473, 420, 420);
-  c.fillStyle = "#ffedde";
-  c.beginPath();
-  c.arc(1950, 683, 47, 0, Math.PI * 2);
-  c.fill();
-  for (let layer = 0; layer < 3; layer++) {
-    for (let x = 0; x < 3072;) {
-      const w = Math.floor(rand() * 36 + 20);
-      const tower =
-        layer === 1 && ((x > 830 && x < 1330) || (x > 2050 && x < 2300));
-      const h = tower ? 160 + rand() * 196 : 75 + rand() * (134 - layer * 32);
-      const y = 1220 - h;
-      c.fillStyle = ["#524574", "#232747", "#12172e"][layer];
-      c.fillRect(x, y, w, h + 340);
-      c.fillStyle = "#0a123368";
-      c.fillRect(x, y, w * 0.27, h);
-      if (tower) {
-        c.fillStyle = rand() > 0.42 ? "#89dcff" : "#ff829c";
-        c.fillRect(x, y, w, 4);
-        c.fillRect(x + w * 0.74, y, 3, h);
-        c.fillRect(x + 5, y, 2, h);
-        c.fillRect(x + w / 2, y - 36, 2, 36);
-        c.fillStyle = "#ff344c";
-        c.fillRect(x + w / 2 - 1, y - 38, 5, 5);
-      }
-      for (let j = 8; j < h; j += 10) {
-        for (let i = 5; i < w - 6; i += 8) {
-          if (rand() < 0.63) continue;
-          c.fillStyle = ["#ffd699", "#ffc5ae", "#a3daff", "#659fff"][
-            Math.floor(rand() * 4)
-          ];
-          c.globalAlpha = rand() * 0.82;
-          c.fillRect(x + i, y + j, rand() > 0.75 ? 7 : 4, 5);
-        }
-      }
-      c.globalAlpha = 1;
-      x += w + Math.floor(rand() * 9);
-    }
-  }
-  return texture(c);
+  dome.renderOrder = -5;
+  return dome;
 }
 const plane = new T.PlaneGeometry();
 export function glow(
@@ -157,12 +122,12 @@ function paving(road: boolean) {
   const c = canvas(1024, 1024);
   c.fillStyle = "#21253b";
   c.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 125000; i++) {
+  for (let i = 0; i < 11000; i++) {
     c.fillStyle = Math.random() > 0.5 ? "#9099c529" : "#04071759";
     c.fillRect(
       Math.random() * 1024,
       Math.random() * 1024,
-      Math.random() * 6,
+      Math.random() * 8,
       1 + Math.random(),
     );
   }
@@ -191,8 +156,8 @@ function paving(road: boolean) {
   }
   // Accumulation thins towards the tyre tracks.
   const pixels = c.getImageData(0, 0, 1024, 1024);
-  for (let y = 0; y < 1024; y++)
-    for (let x = 0; x < 1024; x++) {
+  for (let y = 0; y < 1024; y += 2)
+    for (let x = 0; x < 1024; x += 2) {
       const edge = Math.min(x, 1024 - x);
       const lane = (x + Math.sin(y * 0.012) * 1.5) % 256;
       const rut = Math.abs(Math.abs(lane - 128) - 53);
@@ -207,8 +172,11 @@ function paving(road: boolean) {
         : 0.09 + 0.68 * Math.max(0, 1 - edge / 228);
       const a = Math.max(0, Math.min(0.95, depth + noise - 0.23));
       const offset = (y * 1024 + x) * 4;
-      for (let k = 0; k < 3; k++)
-        pixels.data[offset + k] += (164 + k * 22 - pixels.data[offset + k]) * a;
+      for (const delta of [0, 4, 4096, 4100])
+        for (let k = 0; k < 3; k++) {
+          const idx = offset + delta + k;
+          pixels.data[idx] += (164 + k * 22 - pixels.data[idx]) * a;
+        }
     }
   c.putImageData(pixels, 0, 0);
   const t = texture(c);
@@ -217,10 +185,8 @@ function paving(road: boolean) {
   return t;
 }
 export function world(scene: T.Scene, kit: T.Group, software: boolean) {
-  scene.environment = environment();
   scene.environmentIntensity = 1.15;
-  const sky = skyline();
-  scene.background = sky;
+  scene.add(nightSky());
   const garage = new T.Group(),
     road = new T.Group();
   scene.add(garage, road);
@@ -345,12 +311,6 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
   const haze = new T.FogExp2(0x34436a, 0.0058);
   const snowfall = winter(scene, garage, road, kit, software);
   return {
-    resize(aspect: number) {
-      const w = Math.min(1, aspect / 2),
-        h = Math.min(1, 2 / aspect);
-      sky.repeat.set(w, h);
-      sky.offset.set((1 - w) / 2, 0.19 - 0.5 * h);
-    },
     update(
       driving: boolean,
       distance: number,
@@ -371,9 +331,6 @@ export function world(scene: T.Scene, kit: T.Group, software: boolean) {
       );
       rim.intensity = driving ? 1.42 : 2.55;
       scene.environmentIntensity = driving ? 0.58 + 0.23 * pool : 1.05;
-      scene.environmentRotation.y = driving
-        ? 0.23 * Math.sin(distance * 0.13) + x * 0.065
-        : 0;
       signs.position.z = distance % 192;
       snowfall(dt, driving ? distance : 0, speed);
       garage.visible = !driving;

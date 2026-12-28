@@ -105,3 +105,19 @@ test("traffic brakes behind player and does not teleport into player lane", () =
     assert.ok(Math.abs(r.x) <= 7.06);
   }
 });
+import { Vehicle } from "../src/vehicle.ts";
+test("release handbrake without countersteer: slip and yaw settle under power", () => {
+  for (const speed of [15, 25, 40, 60])
+    for (const ticks of [60, 100, 150]) {
+      const v = new Vehicle();
+      v.speed = speed;
+      const turn = new Set(["KeyW", "KeyA", "Space"]);
+      for (let i = 0; i < ticks; i++) v.drive(1 / 120, turn);
+      assert.ok(Math.abs(v.slip) > 0.1);
+      const gas = new Set(["KeyW"]);
+      for (let i = 0; i < 144; i++) v.drive(1 / 120, gas);
+      assert.ok(
+        Math.abs(v.slip) < 0.035 && Math.abs(v.rate) < 0.1 && v.speed > 5,
+      );
+    }
+});

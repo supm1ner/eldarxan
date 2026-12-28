@@ -32,6 +32,11 @@ try {
   assert.deepEqual(next, await get());
   await page.evaluate(() => document.querySelector("#start").click());
   assert.equal(await page.getAttribute("body", "data-state"), "walk");
+  await page.mouse.move(380, 200);
+  await page.mouse.down();
+  await page.mouse.move(525, 215);
+  await page.mouse.up();
+  await page.keyboard.press("v");
   await page.keyboard.down("w");
   await page.waitForSelector("#enter:enabled", { timeout: 120000 });
   await page.keyboard.up("w");

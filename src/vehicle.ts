@@ -1,3 +1,4 @@
+import { World, Vec2 } from "planck";
 // Planar rigid body. Body axes are forward and right. SI units, positive yaw right.
 const mass = 1660,
   inertia = 2720,
@@ -8,6 +9,11 @@ const mass = 1660,
 export const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, n));
 export class Vehicle {
+  private world = new World(Vec2(0, 0));
+  private chassis = this.world.createDynamicBody({ allowSleep: false });
+  constructor() {
+    this.chassis.setMassData({ mass, center: Vec2(0, 0), I: inertia });
+  }
   x = 2;
   distance = 0;
   speed = 0;
@@ -55,17 +61,25 @@ export class Vehicle {
           ? Math.min(9900, 183000 / Math.max(1, abs))
           : 0;
     const maxAngle = 0.565 / (1 + 0.0078 * u * u) + 0.009;
-    const target =
-      turn * maxAngle +
-      (this.handbrake
-        ? 0
-        : clamp(Math.atan2(v, Math.max(4, abs)) * 0.43, -0.13, 0.13));
+    const sideslip = Math.atan2(v, Math.max(3, abs));
+    const assist =
+      !this.handbrake && u > 2
+        ? clamp(sideslip * 0.66 - r * 0.045, -0.36, 0.36)
+        : 0;
+    const target = clamp(turn * maxAngle + assist, -0.58, 0.58);
     this.steering +=
       (target - this.steering) * (1 - Math.exp(-dt * (turn ? 10 : 17)));
     // Friction circles at four contact patches. Load shifts with measured acceleration.
     let fx = -0.43 * u * abs - 195 * Math.tanh(u * 2),
       fy = 0,
-      moment = 0;
+      resistance = fx;
+    // Planck integrates one step in the current body frame. Resetting the origin
+    // keeps precision on long runs. The track resolves contacts between steps.
+    const body = this.chassis;
+    body.setTransform(Vec2(0, 0), 0);
+    body.setLinearVelocity(Vec2(u, v));
+    body.setAngularVelocity(r);
+    body.applyForceToCenter(Vec2(resistance, 0));
     const frontLoad = (mass * (gravity * 1.48 - this.ax * cg)) / wheelbase;
     for (let i = 0; i < 4; i++) {
       const front = i < 2,
@@ -109,26 +123,50 @@ export class Vehicle {
         t = (drive * s + corner * c) / saturation;
       fx += f;
       fy += t;
-      moment += a * t - b * f;
+      body.applyForce(Vec2(f, t), Vec2(a, b));
     }
     this.ax += (fx / mass - this.ax) * dt * 10;
     this.ay += (fy / mass - this.ay) * dt * 10;
     this.roll = -this.ay * 0.006;
     this.pitch = this.ax * 0.004;
-    const recovery = this.handbrake
-      ? 0.38
-      : Math.sign(r) === turn
-        ? 1.15
-        : 3.65;
-    this.rate += (moment / inertia - r * recovery) * dt;
-    this.speed += (fx / mass + r * v) * dt;
-    this.lateral += (fy / mass - r * u) * dt;
-    if (!power && this.magnitude < 0.075) {
-      this.speed = this.lateral = this.rate = 0;
+    // ESC damps excess yaw relative to the curvature requested by the driver.
+    const wanted =
+      turn *
+      clamp(
+        (u * maxAngle) / wheelbase,
+        -8 / Math.max(5, abs),
+        8 / Math.max(5, abs),
+      );
+    const catchAngle = clamp(sideslip * 2.6, -1.45, 1.45) * clamp(u / 8, 0, 1);
+    const excess = r - wanted - (this.handbrake ? 0 : catchAngle);
+    const damping = this.handbrake
+      ? 1.5 + clamp((Math.abs(sideslip) - 0.34) * 16, 0, 7)
+      : turn === 0
+        ? 6.8
+        : 3.1;
+    body.applyTorque(-inertia * clamp(excess * damping, -8, 8));
+    if (!this.handbrake && u > 0) {
+      const lost = clamp((Math.abs(sideslip) - 0.04) * 4, 0, 1);
+      body.applyForceToCenter(
+        Vec2(0, -mass * clamp(v * (1.9 + lost * 2), -7, 7)),
+      );
     }
-    this.yaw += this.rate * dt;
-    this.x += this.vx * dt;
-    this.distance += this.forward * dt;
+    this.world.step(dt);
+    const delta = body.getAngle(),
+      c = Math.cos(delta),
+      s = Math.sin(delta);
+    const velocity = body.getLinearVelocity();
+    this.speed = velocity.x * c + velocity.y * s;
+    this.lateral = velocity.y * c - velocity.x * s;
+    this.rate = body.getAngularVelocity();
+    if (!power && this.magnitude < 0.075)
+      this.speed = this.lateral = this.rate = 0;
+    const displacement = body.getPosition();
+    this.x +=
+      displacement.x * Math.sin(this.yaw) + displacement.y * Math.cos(this.yaw);
+    this.distance +=
+      displacement.x * Math.cos(this.yaw) - displacement.y * Math.sin(this.yaw);
+    this.yaw += delta;
     this.slip = Math.atan2(
       this.lateral - 1.48 * this.rate,
       Math.max(1, Math.abs(this.speed)),
