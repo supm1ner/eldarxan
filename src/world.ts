@@ -404,18 +404,28 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean) {
       const target=new T.WebGLRenderTarget(48,32,{depthBuffer:true,stencilBuffer:false});
       const wasGarage=garage.visible, wasRoad=road.visible, wasScene=scene.visible, wasFog=scene.fog;
       const env=scene.environment, stage=scene.parent instanceof T.Scene?scene.parent:null;
+      const select=(onRoad:boolean)=>{
+        scene.environment=stage?.environment??env;scene.visible=true;
+        garage.visible=!onRoad;road.visible=onRoad;scene.fog=onRoad?fog:haze;
+      };
+      const restore=()=>{
+        garage.visible=wasGarage;road.visible=wasRoad;scene.visible=wasScene;
+        scene.fog=wasFog;scene.environment=env;
+      };
       try {
         for(const onRoad of [false,true]) {
           await warmFrame();
+          // Off-screen targets use linear colour shaders, whereas the canvas
+          // uses sRGB. Prime the canvas programs as well, without displaying
+          // a world frame in the showroom or waiting with altered visibility.
+          let compiled:Promise<unknown>;
+          try { select(onRoad);compiled=renderer.compileAsync(scene,cam); }
+          finally {restore();}
+          await compiled;
           const previous=renderer.getRenderTarget(), face=renderer.getActiveCubeFace(), lod=renderer.getActiveMipmapLevel();
-          // No await while the scene/renderer carries a temporary render state.
           try {
-            scene.environment=stage?.environment??env;scene.visible=true; garage.visible=!onRoad;road.visible=onRoad;scene.fog=onRoad?fog:haze;
-            renderer.setRenderTarget(target);renderer.render(scene,cam);
-          } finally {
-            renderer.setRenderTarget(previous,face,lod); garage.visible=wasGarage;road.visible=wasRoad;
-            scene.visible=wasScene;scene.fog=wasFog;scene.environment=env;
-          }
+            select(onRoad); renderer.setRenderTarget(target);renderer.render(scene,cam);
+          } finally {renderer.setRenderTarget(previous,face,lod);restore();}
         }
       } finally {target.dispose();}
     },

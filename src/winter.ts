@@ -307,9 +307,12 @@ export function* winterStages(
   flakes.layers.set(0);
   scene.add(flakes);
   return (dt: number, distance: number, speed: number) => {
-    blocks.forEach(
-      (group, i) => (group.position.z = (((distance + i*96) % 576 + 576) % 576) - 240),
-    );
+    blocks.forEach((group,i)=>{
+      group.position.z=(((distance + i*96) % 576 + 576) % 576)-240;
+      // Buildings are already deep in the fog before this cutoff. Avoid
+      // drawing extra rows of towers just to support the rear view on CPUs.
+      group.visible=Math.abs(group.position.z-40)<(software?220:300);
+    });
     uniforms.time.value += dt;
     uniforms.height.value = innerHeight * Math.min(devicePixelRatio, 1.65);
     uniforms.speed.value = speed;
