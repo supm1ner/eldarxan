@@ -1,5 +1,6 @@
 // A driver-space rig: dimensions in metres. The car's nose points along +Z.
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export function cabin() {
   const root = new T.Group();
@@ -11,21 +12,22 @@ export function cabin() {
   const glow = new T.MeshBasicMaterial({color:0x84e0eb});
   const hood = new T.MeshPhongMaterial({color:0x8c213e, specular:0x8a9bae, shininess:70});
   const bounds = (parent:T.Object3D, material:T.Material, x:number,y:number,z:number,w:number,h:number,d:number)=>{
-    const m=new T.Mesh(new T.BoxGeometry(w,h,d),material);m.position.set(x,y,z); parent.add(m); return m;
+    const m=new T.Mesh(new RoundedBoxGeometry(w,h,d,2,Math.min(w,h,d)*.23),material);m.position.set(x,y,z); parent.add(m); return m;
   };
   function beam(x:number,y:number,z:number,u:number,v:number,w:number, width:number, depth:number, mat:T.Material) {
     const a=new T.Vector3(x,y,z), b=new T.Vector3(u,v,w);
-    const m=new T.Mesh(new T.BoxGeometry(width,a.distanceTo(b),depth),mat);
+    const m=new T.Mesh(new RoundedBoxGeometry(width,a.distanceTo(b),depth,2,Math.min(width,depth)*.32),mat);
     m.position.addVectors(a,b).multiplyScalar(.5);
     m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),b.sub(a).normalize()); root.add(m); return m;
   }
   // Dashboard, upholstered lip, curved metal grille and centre air outlets.
-  bounds(root,leather,0,.815,.62,1.75,.24,.45).rotation.x=-.11;
-  bounds(root,trim,0,.931,.60,1.73,.049,.43).rotation.x=-.11;
-  bounds(root,alloy,0,.809,.381,1.62,.013,.012);
+  bounds(root,leather,0,.790,.64,1.75,.215,.50).rotation.x=-.11;
+  bounds(root,trim,0,.886,.66,1.73,.054,.48).rotation.x=-.09;
+  bounds(root,alloy,0,.800,.397,1.62,.008,.012);
+  bounds(root,trim,0,.836,.409,1.61,.008,.013);
   bounds(root,black,-.26,.86,.395,.56,.056,.038);
   for(let i=0;i<3;i++) bounds(root,trim,-.26,.841+i*.015,.372,.55,.004,.011);
-  bounds(root,trim,.385,.96,.579,.63,.165,.162).rotation.x=-.14;
+  bounds(root,trim,.385,.933,.616,.62,.181,.162).rotation.x=-.14;
   // Bonnet visible between the pillars: raised character lines taper toward the nose.
   const geo=new T.BufferGeometry();
   const cross=[[.88,.88,.83],[.84,.845,1.12],[.81,.75,1.78],[.76,.64,2.15]];
@@ -43,7 +45,7 @@ export function cabin() {
     beam(.28*s-.32,.93,.819,.28*s+.08,.943,.80,.009,.014,black);
   }
   for(const s of [-1,1]){
-    beam(.85*s,.91,.88,.66*s,1.48,-.07,.045,.06,leather);
+    beam(.86*s,.91,.88,.67*s,1.48,-.07,.031,.042,leather);
     bounds(root,trim,.85*s,.73,.14,.09,.25,.68);
     const mc=bounds(root,trim,.987*s,.95,.51,.21,.112,.1);mc.rotation.y=-s*.21;
     const mirr=bounds(root,new T.MeshPhongMaterial({color:0x496674,specular:0x79929d,shininess:80}),
@@ -51,9 +53,19 @@ export function cabin() {
   }
   // Low-profile rearview mirror, stalk and steering hub.
   bounds(root,trim,0,1.396,.57,.014,.09,.019);
-  const mirror=bounds(root,black,0,1.362,.53,.225,.062,.037);mirror.rotation.y=-.085;
-  bounds(root,new T.MeshPhongMaterial({color:0x3d515f,shininess:72}),0,1.362,.509,.208,.045,.008).rotation.y=-.085;
-  const wheel=new T.Group(); wheel.position.set(.385,.867,.31);wheel.rotation.x=-.29;root.add(wheel);
+  const mirror=bounds(root,black,0,1.372,.55,.204,.057,.027);mirror.rotation.y=-.06;
+  // Glazed reflection sheen, not a simulated image of traffic.
+  const glass=new T.ShaderMaterial({
+    vertexShader:'varying vec2 p;void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`varying vec2 p;
+      void main(){float band=exp(-pow((p.y-.67)*9.,2.));
+        vec3 color=mix(vec3(.034,.064,.092),vec3(.14,.25,.33),smoothstep(.0,1.,p.y));
+        color+=vec3(.15,.23,.28)*band*(.56+.44*cos((p.x+.2)*3.15));
+        gl_FragColor=vec4(color,1.); #include <colorspace_fragment>
+      }`.replace(' #include','\n#include')
+  });
+  const reflective=new T.Mesh(new T.PlaneGeometry(.181,.041),glass);reflective.position.set(0,1.372,.535);reflective.rotation.y=Math.PI-.06;root.add(reflective);
+  const wheel=new T.Group(); wheel.position.set(.385,.844,.32);wheel.rotation.x=-.29;root.add(wheel);
   const spinning=new T.Group();wheel.add(spinning);
   spinning.add(new T.Mesh(new T.TorusGeometry(.169,.016,7,40),leather));
   for(const s of [-1,1])bounds(spinning,trim,.107*s,0,0,.105,.029,.018).rotation.z=.16*s;
@@ -69,7 +81,7 @@ export function cabin() {
     cluster.map=tex;
   } else cluster.color.set(0x20343d);
   const panel=new T.Mesh(new T.PlaneGeometry(.569,.169),cluster);
-  panel.position.set(.385,.956,.480);panel.rotation.set(0,Math.PI,0);root.add(panel);
+  panel.position.set(.385,.953,.500);panel.rotation.set(0,Math.PI,0);root.add(panel);
   function instruments(kmh:number){
     if(!surface||kmh===lastSpeed)return;lastSpeed=kmh;
     const c=surface.getContext('2d');if(!c)return;

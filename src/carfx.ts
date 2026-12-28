@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { cabin } from './cabin.ts';
+import { roadVehicle } from './roadcar.ts';
 
 export const CAR_CATALOG = [
   { id:'bmw', name:'BMW 330i xDrive', subtitle:'Спортивный седан · полный привод' },
@@ -18,7 +19,7 @@ type Panel = {mesh:T.Mesh; frame:T.Matrix4;original?:T.BufferGeometry;cache?:Flo
 const cap=(v:number,lo=0,hi=1)=>Math.max(lo,Math.min(hi,v));
 const paintPanel=(n:string)=>/body1|hood1|bodykit1|^Paint$/i.test(n);
 const windowPane=(n:string)=>/bmwcar_glass1|^Window$/i.test(n);
-const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|^Tail$|^Ink$|^Plate$/i.test(n);
+const targets=(n:string)=>paintPanel(n)||windowPane(n)||/plast1|glass_light|red_glass|^(Tail|Ink|Plate|Head|Alloy|Lens)$/i.test(n);
 
 export function snowStep(level:number,dt:number,speed:number,exposed:boolean) {
   const t=cap(dt,0,1),airflow=cap(Math.abs(speed)/55),target=exposed?1-.42*airflow:0;
@@ -60,47 +61,6 @@ function finish(old:T.MeshStandardMaterial,cheap:boolean):Finish {
   p.name=old.name;return p;
 }
 
-// GLTF traffic assets are baked by Blender into one mesh per material. Detach
-// the four connected tyre/rim islands so choosing a simpler car doesn't mean static wheels.
-function wheelIslands(container:T.Group,model:T.Group) {
-  const hubs:T.Group[]=[]; const candidates:T.Mesh[]=[];
-  container.updateWorldMatrix(true,true);
-  model.traverse(o=>{ if(o instanceof T.Mesh && /^(Paint|Ink)$/.test(o.material?.name)) candidates.push(o);});
-  const centres=[[-1,1],[1,1],[-1,-1],[1,-1]];const v=new T.Vector3();
-  for(const [side,axle] of centres){const p=new T.Group();p.position.set(side*.86,.345,axle*1.45);container.add(p);hubs.push(p);}
-  for(const mesh of candidates){
-    const source=mesh.geometry, attr=source.getAttribute('position'),index=source.index;
-    if(!index)continue;
-    const xf=new T.Matrix4().copy(container.matrixWorld).invert().multiply(mesh.matrixWorld);
-    const parent=new Int32Array(attr.count); const coord=new Float32Array(3*attr.count);const welded=new Map<string,number>();
-    const find=(i:number)=>{let j=i;while(parent[j]!==j)j=parent[j];while(i!==j){const next=parent[i];parent[i]=j;i=next;}return j;};
-    for(let i=0;i<attr.count;i++){
-      parent[i]=i;v.fromBufferAttribute(attr,i).applyMatrix4(xf);v.toArray(coord,i*3);
-      const k=Math.round(v.x*1e4)+','+Math.round(v.y*1e4)+','+Math.round(v.z*1e4),other=welded.get(k);
-      if(other===undefined)welded.set(k,i);else parent[i]=other;
-    }
-    for(let i=0;i<index.count;i+=3){
-      const a=find(index.getX(i)),b=find(index.getX(i+1)),c=find(index.getX(i+2)); parent[b]=a;parent[c]=a;
-    }
-    const boxes=new Map<number,T.Box3>(),island=new Map<number,number>();
-    for(let i=0;i<attr.count;i++){const id=find(i);let box=boxes.get(id);if(!box)boxes.set(id,box=new T.Box3());box.expandByPoint(v.fromArray(coord,3*i));}
-    for(const [id,box] of boxes){
-      const size=box.getSize(v);if(size.x>.3||size.y<.27||size.y>.78||Math.abs(size.y-size.z)>.06)continue;
-      box.getCenter(v);const h=hubs.findIndex(p=>p.position.distanceTo(v)<.13);if(h!==-1)island.set(id,h);
-    }
-    if(!island.size)continue;
-    const bins:number[][]=[[],[],[],[],[]];
-    for(let i=0;i<index.count;i+=3){const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);bins[island.get(find(a))??4].push(a,b,c);}
-    const part=(tri:number[])=>{const g=new T.BufferGeometry(); for(const name of Object.keys(source.attributes))g.setAttribute(name,source.getAttribute(name));g.setIndex(tri);return g;};
-    mesh.geometry=part(bins[4]);
-    for(let j=0;j<4;j++)if(bins[j].length){
-      const piece=new T.Mesh(part(bins[j]),mesh.material);piece.userData.carFxWheel=true;
-      container.add(piece);xf.decompose(piece.position,piece.quaternion,piece.scale);hubs[j].attach(piece);
-    }
-  }
-  return hubs;
-}
-
 // Cold metal folds at the point of contact rather than uniformly shrinking the model.
 // Collision-time work only: matrix and original position data are reused by later impacts.
 function crush(panel:Panel,hits:Hit[]){
@@ -134,6 +94,7 @@ function crush(panel:Panel,hits:Hit[]){
     v.set(x+cap(dx,-.53,.53),y+cap(dy,-.13,.30),z+cap(dz,-.72,.72)).applyMatrix4(inv);attr.setXYZ(i,v.x,v.y,v.z);
   }
   attr.needsUpdate=true;
+  mesh.geometry.computeVertexNormals();
 }
 function lampKit(){
   const root=new T.Group();const amber=new T.MeshBasicMaterial({color:0xffa020,toneMapped:false});
@@ -154,9 +115,9 @@ function lampKit(){
   return {root,update(ind:Indicator,head:boolean,brake:boolean,id:CarId){
     // Native asset axes: +X points to the driver's left.
     for(const [s,items] of signals)for(const l of items)l.visible=ind==='hazard'||(s>0?ind==='left':ind==='right');
-    for(const m of lamps)m.visible=head;
-    for(const m of brakes)m.visible=brake;
-    root.scale.z=id==='bmw'?1.01:id==='sedan'?1.002:1.019;
+    for(const m of lamps)m.visible=head&&id==='bmw';
+    for(const m of brakes)m.visible=brake&&id==='bmw';
+    root.scale.z=id==='bmw'?1.01:id==='sedan'?1:1.018;
     root.position.y=id==='wagon'||id==='van'?.064:0;
   }};
 }
@@ -168,9 +129,10 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
   const originalColors={bmw:'#bd2747',sedan:'#748c9d',wagon:'#536867',van:'#d5cbb2'};
   car.updateWorldMatrix(true,true);
   for(const {id} of CAR_CATALOG){
-    const isBMW=id==='bmw';const host=isBMW?bmw:new T.Group(), model=isBMW?bmw:({sedan,wagon,van}[id]).clone(true);
-    if(!isBMW){car.add(host);host.add(model);}
-    const hubs=isBMW?wheels:wheelIslands(host as T.Group,model);
+    const isBMW=id==='bmw',generated=isBMW?null:roadVehicle(id);
+    const host=generated?.model??bmw;
+    if(generated)car.add(host);
+    const hubs=generated?.hubs??wheels;
     const meshes:T.Mesh[]=[],colors:Finish[]=[],tails:Finish[]=[],heads:Finish[]=[],panels:Panel[]=[];
     host.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
     if(isBMW)for(const w of hubs)w.traverse(o=>{if(o instanceof T.Mesh)meshes.push(o);});
@@ -190,12 +152,12 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,software=fals
         if(coating) coat(mat,frame,snow,glass);
         if(paintPanel(name)){
           mat.color.set(originalColors[id]);colors.push(mat);
-          if(mat instanceof T.MeshStandardMaterial){mat.roughness=.27;mat.metalness=.5;}
+          if(mat instanceof T.MeshStandardMaterial){mat.roughness=.25;mat.metalness=.53;}
           else mat.shininess=72;
         }
         if(glass && !isBMW && mat instanceof T.MeshStandardMaterial){mat.roughness=.2;mat.metalness=.33;}
         if(/^(Tail|red_glass)$/.test(name)){mat.emissive.set(0xff1021);tails.push(mat);}
-        if(name==='bmwcar_emissive1'){mat.emissive.set(0xbad2df);mat.emissiveMap=mat.map;heads.push(mat);}
+        if(name==='bmwcar_emissive1'||name==='Head'){mat.emissive.set(0xbad2df);if(mat.map)mat.emissiveMap=mat.map;heads.push(mat);}
       }
       mesh.material=mat;
       if(targets(name)&&!mesh.userData.carFxWheel) panels.push({mesh,frame});

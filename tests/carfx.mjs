@@ -92,3 +92,21 @@ test('BMW high-detail shell dents at the struck corner; detached driver door swi
  }
  assert.ok(close>.3);assert.ok(rear<.001);fx.reset();assert.equal(shell.geometry,base);
 });
+
+test('shaped secondary bodies preserve road footprint, isolate player wheels and share bounded traffic LOD',async()=>{
+ const {roadVehicle}=await import('../src/roadcar.ts');
+ for(const id of ['sedan','wagon','van']){
+   const a=roadVehicle(id),b=roadVehicle(id,false),c=roadVehicle(id,false);
+   assert.equal(a.hubs.length,4);
+   assert.equal(b.hubs.length,0);
+   const mat=new Set(),bb=new T.Box3().setFromObject(a.model);
+   let meshCount=0,triangles=0;
+   b.model.traverse(m=>{if(!m.isMesh)return;meshCount++;triangles+=m.geometry.index.count/3;mat.add(m.material.name);});
+   assert.ok(meshCount<=10&&triangles<18000);
+   assert.ok(bb.max.x<1.08&&bb.min.x>-1.08&&bb.max.z<2.42&&bb.min.z>-2.42);
+   assert.ok(Math.abs(bb.min.y)<.012&&bb.max.y<2.2);
+   assert.ok(mat.has('Tyre')&&mat.has('Alloy')&&mat.has('Window')&&mat.has('Head')&&mat.has('Tail'));
+   assert.notEqual(b.model,c.model);
+   assert.equal(findM(b.model,'Paint').geometry,findM(c.model,'Paint').geometry);
+ }
+});
