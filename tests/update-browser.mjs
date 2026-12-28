@@ -140,6 +140,8 @@ try {
 
   await click(".rt-trigger");
   await locator('[data-axis="x"]').check();
+  assert.equal(await locator("#speed-fx-toggle").isDisabled(),true,"Reduced motion disables speed effects");
+  assert.equal(await locator("#speed-fx").isVisible(),false);
   assert.equal(await locator('[data-axis="x"]').isChecked(),true);
   await page.reload();
   await ready();
@@ -203,6 +205,23 @@ try {
   await press("c");await press("c");
   assert.match(await locator("#cam").getAttribute("title"),/Из салона/i);
   await screenshot("06-cockpit");
+  await page.waitForSelector("#minifuse-dashboard");
+  await click("#minifuse-dashboard");
+  await mode("paused");
+  await page.waitForSelector("#minifuse-panel[open]");
+  assert.equal(await locator("body").getAttribute("data-infotainment"),"open");
+  assert.equal(await locator(".mf-open").getAttribute("href"),"https://minifuse.xn--80aej5bgaj.xyz/");
+  assert.equal(await locator(".mf-open").getAttribute("target"),"_blank");
+  assert.equal(await locator("#minifuse-panel iframe").count(),0);
+  const pausedSpeed=await locator("#kmh").textContent();
+  await page.keyboard.down("w");
+  await page.waitForTimeout(400);
+  await page.keyboard.up("w");
+  assert.equal(await locator("#kmh").textContent(),pausedSpeed,"Music panel must pause simulation");
+  await screenshot("06b-minifuse");
+  await press("Escape");await mode("drive");
+  await press("u");await mode("paused");
+  await click(".mf-close");await mode("drive");
   await press("p");
   await mode("photo");
   assert.equal(await locator("#road-photo").isVisible(),true);

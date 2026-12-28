@@ -13,6 +13,7 @@ import { roadVehicle } from "./roadcar";
 import { mountProgression } from "./progression";
 import { interactions } from "./interaction";
 import { mountInfotainment } from "./infotainment";
+import { mountSpeedFX } from "./speedfx";
 import { Race } from "./race";
 import { Engine } from "./audio";
 const $ = (id: string) => document.getElementById(id)!;
@@ -345,10 +346,17 @@ async function init() {
   ]> = {
     bmw: [1, 1, 1], sedan: [.94, 1.05, 1.02], wagon: [.98, .96, 1.04], van: [.80, .92, 1.07], civic: [.88, 1.08, 1.02]
   };
+  const handlingProfiles: Record<CarId, {response:number; drift:number; steer:number}> = {
+    bmw: {response:1, drift:1, steer:1},
+    sedan: {response:1.12, drift:.94, steer:1.02},
+    wagon: {response:.92, drift:.90, steer:.97},
+    van: {response:.82, drift:.78, steer:.91},
+    civic: {response:1.25, drift:1.15, steer:1.10},
+  };
   function applyTuning() {
     race.setCarModel(profile.car, profile.car === "civic" ? {halfWidth:.88,halfLength:2.05} : undefined);
     const t = progression.getTune(), base = baseTune[profile.car] ?? [1, 1, 1];
-    race.setTuning({ power: t.engine * base[0], grip: t.handling * base[1], brakes: t.brakes * base[2] });
+    race.setTuning({ power: t.engine * base[0], grip: t.handling * base[1], brakes: t.brakes * base[2], ...handlingProfiles[profile.car] });
   }
   const defaults: Record<string, string> = { bmw: "#2858ad", sedan: "#8e1e38", wagon: "#c3cbd4", van: "#344238", civic: "#344238" };
   const paintInput = $("paint-picker") as HTMLInputElement;
@@ -593,6 +601,7 @@ async function init() {
     snapshot: () => { renderer.render(scene, camera); return renderer.domElement; },
     dirty: () => { dirty = true; }
   });
+  const speedfx = mountSpeedFX();
   const infotainment = mountInfotainment({
     pauseRide: () => {
       if (state !== "drive" || view !== 2 || keys.has("KeyQ") || progression.isOpen) return false;
@@ -788,6 +797,10 @@ async function init() {
     }
     else
       scene.environmentIntensity = 1;
+    speedfx.update({
+      mode:state, speed:Math.max(0,race.forward), slip:race.slip, dt,
+      parking:race.parking, cockpit:seatedCockpit, rearLook
+    });
     infotainment.frame(camera, car, carfx.selected, seatedCockpit);
     renderer.render(scene, camera);
     dirty = false;
