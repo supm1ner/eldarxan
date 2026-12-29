@@ -32,6 +32,10 @@ import { Race, carContact } from "./race";
 import {StreetRace,nearestStart,sample} from "./street-races";
 import {mountRoadEvents} from "./street-race-view";
 import { Engine } from "./audio";
+import {onlineEntry} from "./online-entry";
+import {mountRemoteDrivers,sourceAvatar} from "./online-avatars";
+import type {DrivePose} from "./drive-network";
+const online=onlineEntry();
 const $ = (id: string) => document.getElementById(id)!;
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const names = [
@@ -159,6 +163,9 @@ async function init() {
   const updateShowroomDecor=showroom(studio);
   const car = new T.Group();
   bmw.scale.setScalar(100);
+  // Freeze the remote models before the local car acquires hinges, cabin
+  // animations or damage. Clones retain native model shapes and wheel positions.
+  const remoteView=mountRemoteDrivers(scene,online.net,sourceAvatar(bmw),sourceAvatar(civic),sourceAvatar(driver));
   car.add(bmw, plates);
   const tails = new Set<T.MeshStandardMaterial>();
   const wheels: T.Group[] = [];
@@ -511,6 +518,7 @@ async function init() {
     save();
   }
   $("reroll").onclick = () => {
+    if(online.online){online.show();return;}
     profile.name = pick(names.filter((n) => n !== profile.name));
     ui();
   };
@@ -819,6 +827,24 @@ async function init() {
     resumeRide: () => { if (state === "paused" && pausedFrom === "drive") change("drive"); },
     dirty: () => { dirty = true; }
   });
+  function localNetPose():DrivePose|null {
+    if(!online.online||state==="menu"||state==="walk"||race.parking)return null;
+    const mode=state==="paused"?pausedFrom:state==="photo"?photoFrom:state;
+    if(mode==="walk")return null;
+    if(mode==="foot"){
+      const at=activeMap==="city"?walk.worldPoint:{x:driver.position.x,z:driver.position.z-race.distance};
+      return {world:activeMap,vehicle:"foot",color:profile.shirt,x:at.x,y:(activeMap==="city"?walk.officeLevel*5:0)+driver.position.y,z:at.z,yaw:Math.PI-driver.rotation.y,speed:0};
+    }
+    if(mode==="mobility"&&ride)return {world:activeMap,vehicle:ride.id==="gyro"?"hoverboard":ride.id==="chair"?"wheelchair":"scooter",color:profile.shirt,
+      x:ride.x,y:ride.jumpY,z:ride.z,yaw:ride.yaw,speed:mode===state?ride.speed:0};
+    return {world:activeMap,vehicle:profile.car,color:profile.paints[profile.car]??defaults[profile.car],x:race.x,y:0,z:-race.distance,yaw:race.yaw,speed:state==="drive"?race.speed:0};
+  }
+  online.attach(localNetPose,(nick,connected)=>{
+    if(nick){profile.name=nick;ui();}
+    // New online players meet on the same city arrival road, not in
+    // private garage instances. Either route is still available in the menu.
+    if(connected&&state==="menu"){selectMap("city");void prepare("city");}
+  });
   function newRun(cityRun?:CityRace) {
     street.reset();
     activeMap=requestedMap;
@@ -837,14 +863,14 @@ async function init() {
     if(activeMap==="city")syncCarPose();
   }
   $("start").onclick=async()=>{
-    if(launchingCity||state!=="menu")return;
+    if(online.modal||launchingCity||state!=="menu")return;
     const target=requestedMap,departure=cityDeparture;
     if(failures.has(target)){location.reload();return;}
     await prepare(target);
     if(launchingCity||state!=="menu"||requestedMap!==target||!isPrepared(target))return;
     if(target==="city"){
       if(cityDeparture!==departure)return;
-      const chosen=cityDepartureRun(departure);
+      const chosen=cityDepartureRun(departure,online.online?online.net.slot:0);
       // The city is streamed, not a loaded-at-once map. Prep all nearby
       // chunks and shaders while still in the garage before revealing a new
       // district. Neither the old vehicle pose nor saved profile is changed.
@@ -881,6 +907,7 @@ async function init() {
   } });
   window.addEventListener("pagehide", save);
   window.addEventListener("keydown", e => {
+    if (online.modal) return;
     if (infotainment.isOpen) { infotainment.handleKey(e); return; }
     if(maps.isOpen||mobilityUI.isOpen)return;
     if (e.repeat || progression.isOpen || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)
@@ -1074,6 +1101,7 @@ async function init() {
       const outsideProbe=liveOutside().environmentIntensity;
       scene.environmentIntensity=Math.min(.90,.20+outsideProbe*.92);
     }else {scene.environmentIntensity=1;maps.update(null);}
+    remoteView.draw(now,localNetPose(),activeMap==="city"?citySceneDistance:race.distance,camera);
     streetView.sync(streetPose(),activeMap==="city",activeMap==="city"?citySceneDistance:race.distance,state!=="menu"&&!race.parking,state==="drive");
     mobilityUI.sync();
     speedfx.update({

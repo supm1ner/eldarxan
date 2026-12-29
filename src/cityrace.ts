@@ -16,9 +16,13 @@ export type CityDeparture="mkad"|"univermag"|"rassvet-office";
  * The retail destination starts stationary on the clear central access lane:
  * 14 m before the lot's centre, looking along the frontage rather than at
  * the back of a parked car or into any occupied parking stall. */
-export function cityDepartureRun(choice:CityDeparture="mkad") {
+export function cityDepartureRun(choice:CityDeparture="mkad", gridSlot=0) {
   const approach=choice!=="mkad"?cityRoad("parking-"+choice):undefined;
-  return new CityRace(approach?{roadId:approach.id,offset:approach.length-14,traffic:true}:{traffic:true});
+  const slot=Number.isInteger(gridSlot)&&gridSlot>0?Math.min(31,gridSlot):0;
+  // Offset along the actual lane, not sideways through barriers. Parking
+  // approaches have about 100 usable metres; the broad MKAD grid fits all 32.
+  return new CityRace(approach?{roadId:approach.id,offset:approach.length-14-(slot%14)*7,traffic:true}:
+    slot?{offset:100+slot*7,traffic:true}:{traffic:true});
 }
 type Pose={x:number;distance:number;yaw:number};
 type Start=Readonly<{roadId?:string; offset?:number; reverse?:boolean; traffic?:boolean}>;
