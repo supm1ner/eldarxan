@@ -5,6 +5,8 @@ import { CITY_MAP, sampleRoad } from "./citymap.ts";
 import { cityChunks,chunksNear,CITY_CHUNK,type Chunk } from "./citygeometry.ts";
 import { roadsInChunk,parkingSurface,citySurfaceMaterial } from "./cityroad.ts";
 import { cityCafe } from "./citycafe.ts";
+import { dressStoreWindows } from "./place-windows.ts";
+import { footTraffic, type Walker } from "./place-life.ts";
 import { createStoreDistrict } from "./citystore.ts";
 import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
@@ -179,11 +181,22 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
   if(p.kind==="department-store"){
     const model=store.clone(true);model.name="Универмаг · оригинальная модель";
     model.position.set(p.building.assetAnchor.x,0,p.building.assetAnchor.z);
-    model.rotation.y=p.building.yaw;g.add(model);
+    model.rotation.y=p.building.yaw;dressStoreWindows(model);g.add(model);
     lotLights.push(...storeLuminaires(p));
     g.add(createStoreDistrict(p,assets,surfaces.mat,archMat,humanScale,software));
   }else g.add(cityCafe(p,assets));
-  return {p,g};
+  // Door-local metres: +Z towards parking. Keep aisles, lanes and doors clear.
+  const people:Walker[]=p.kind==="department-store"?[
+   {x:-19,z:2.2,toX:-6,toZ:2.2,phase:5,outfit:1,bag:true},{x:7,z:2.65,toX:18,toZ:1.75,phase:6,outfit:0},
+   {x:18.55,z:1.15,yaw:-2.3,phase:2,outfit:4,bag:true},{x:17.65,z:1.05,yaw:1.42,phase:4,outfit:2},
+   {x:-14.75,z:1.10,yaw:2.85,phase:2,outfit:3},{x:-10,z:1.5,toX:-17.7,toZ:1.70,phase:4,outfit:6}
+  ]:[
+   {x:-1.45,z:-11.8,yaw:-.3,kind:"barista",phase:2,outfit:1,floor:.10},
+   {x:9.75,z:-3.1,yaw:-Math.PI/2,kind:"sitting",phase:4,outfit:3,floor:.17},
+   {x:-9.75,z:-7.1,yaw:Math.PI/2,kind:"sitting",phase:5,outfit:p.id==="coffee-south"?5:2,floor:.17}
+  ];
+  const life=footTraffic(people);life.root.position.set(p.building.door.x,0,p.building.door.z);life.root.rotation.y=p.building.yaw;g.add(life.root);
+  return {p,g,life};
  });
  // The terrain is camera-following but textured in absolute coordinates, so
  // it stays stationary while road chunks move past the driver.
@@ -235,7 +248,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
    });
    surfaces.mat.uniforms.driver.value.set(x,z,yaw,Number(headlights));
    surfaces.mat.uniforms.clock.value=clock;
-   for(const {p,g} of landmarks)g.visible=Math.hypot(p.parking.center.x-x,p.parking.center.z-z)<520;
+   for(const {p,g,life} of landmarks){const d=Math.hypot(p.parking.center.x-x,p.parking.center.z-z);g.visible=d<520;life.update(clock,d<112);}
    snowfall(dt,distance,speed,nearestCoffee,practical.lamps);flight(dt,x,z);
  }
  const spawn=sampleRoad("mkad:0",38)!;ensure(spawn.point.x,spawn.point.z,true);

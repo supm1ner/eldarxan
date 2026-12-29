@@ -131,7 +131,7 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
  const metal=new T.MeshBasicMaterial({color:0x384651});
  batch(new T.CylinderGeometry(1,.83,1,9),metal,poles);batch(new T.BoxGeometry(1,1,1),metal,cuffs);batch(new T.BoxGeometry(1,1,1),metal,arms);
  batch(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:0xffe6c6}),heads);
- const pool=new T.MeshBasicMaterial({map:gradient("#fff4d476","#f6c79748","#ffbc6300"),color:0xffdba8,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2});
+ const pool=new T.MeshBasicMaterial({map:gradient("#fff4d476","#f6c79748","#ffbc6300"),color:0xffdba8,transparent:true,opacity:.20,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2});
  batch(plane(),pool,lightCenters);
  const glows=new T.BufferGeometry();glows.setAttribute("position",new T.Float32BufferAttribute(glowPoints,3));
  g.add(new T.Points(glows,new T.PointsMaterial({map:gradient("#fff4d9","#e9bc7955"),transparent:true,color:0xffe1b5,opacity:.8,size:software?1.4:2.1,depthWrite:false,blending:T.AdditiveBlending})));
