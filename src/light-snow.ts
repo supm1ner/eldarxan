@@ -8,13 +8,14 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
   }
   const geo=new T.BufferGeometry();geo.setAttribute("position",new T.BufferAttribute(values,3));
   const shelter=new T.Vector4(10000,10000,0,1);
-  const u={clock:{value:0},origin:{value:0},px:{value:1},height:{value:600},
+  const streetLamps=Array.from({length:4},()=>new T.Vector4(10000,10000,1,0));
+  const u={streetLamps:{value:streetLamps},clock:{value:0},origin:{value:0},px:{value:1},height:{value:600},
     motion:{value:1},speed:{value:0},shelter:{value:shelter}};
   const mat=new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
     defines: highway?{HIGHWAY_WEATHER:1}:{},
     vertexShader:`
     uniform float clock,origin,px,height,motion,speed;
-    uniform vec4 shelter;
+    uniform vec4 shelter,streetLamps[4];
     varying float alpha,core,warm;varying vec2 blur;
     void main() {
       float r=fract(position.x*437.), s=fract(position.y*571.);
@@ -52,8 +53,19 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
       core=diameter*.50/gl_PointSize;
       float fade=smoothstep(1.6,3.8,depth)*(1.-smoothstep(29.,70.,depth));
       float near=1.-smoothstep(2.4,6.8,depth);
-      float phaseLamp=(mod(p.z-origin+15.,30.)-15.)/4.5;
-      float lamp=exp(-phaseLamp*phaseLamp);
+      float lamp=0.;
+      #ifdef HIGHWAY_WEATHER
+        float phaseLamp=(mod(p.z-origin+12.,24.)-12.)/5.5;
+        float edgeLamp=(abs(p.x-.4)-5.8)/6.2;
+        lamp=exp(-phaseLamp*phaseLamp-edgeLamp*edgeLamp);
+      #else
+        for(int i=0;i<4;i++){
+          vec2 offset=p.xz-streetLamps[i].xy;
+          float d=dot(offset,offset)/max(streetLamps[i].z*streetLamps[i].z,1.);
+          lamp+=streetLamps[i].w*exp(-d*2.7);
+        }
+        lamp=min(lamp,1.);
+      #endif
       warm=lamp*.29;
       alpha=(.25+.42*r*r)*fade*clamp(raw/(.70*px),.30,1.)*(.65+.35*lamp)*(1.-near*.38);
       core*=1.+near*.08;
@@ -70,7 +82,7 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
   const flakes=new T.Points(geo,mat);flakes.name="weather/light-snow";
   flakes.frustumCulled=false;flakes.renderOrder=10;parent.add(flakes);
   const media=typeof matchMedia==="function"?matchMedia("(prefers-reduced-motion: reduce)"):undefined;
-  return {shelter, update(dt:number,origin:number,speed:number){
+  return {shelter,setLamps(list:readonly T.Vector4[]){streetLamps.forEach((l,i)=>{if(list[i])l.copy(list[i]);else l.w=0;});}, update(dt:number,origin:number,speed:number){
     const reduced=!!media?.matches;
     geo.setDrawRange(0,reduced?Math.ceil(count*.26):count);
     u.clock.value+=Math.min(.10,Math.max(0,dt))*(reduced?.35:1);u.motion.value=reduced?0:1;

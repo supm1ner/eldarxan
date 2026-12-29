@@ -11,12 +11,13 @@ import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urb
 import { streetAtlas,StreetDetails } from "./citydetails.ts";
 import {Architecture,architectureMaterial} from "./cityarchitecture.ts";
 import { nightSky } from "./world.ts";
+import { cityHorizon, practicalLight, lampMood } from "./night-atmosphere.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
 
 export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,software:boolean,assets:UrbanAssets){
  const root=new T.Group();root.name="Finite city · absolute plan";scene.add(root);
- const sky=nightSky();scene.add(sky);
- const index=cityChunks(),active=new Map<string,{group:T.Group;owned:T.BufferGeometry[];arch:T.Group;fine:boolean;chunk:Chunk}>();
+ const index=cityChunks(),horizon=cityHorizon(index),sky=nightSky(horizon);scene.add(sky);
+ const active=new Map<string,{group:T.Group;owned:T.BufferGeometry[];arch:T.Group;fine:boolean;chunk:Chunk}>();
  const surfaces=citySurfaceMaterial(assets);
  const box=new T.BoxGeometry(1,1,1),archMat=architectureMaterial(assets);
  const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffe0a9});
@@ -189,16 +190,17 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const snowMap=new T.CanvasTexture(snow);snowMap.colorSpace=T.SRGBColorSpace;snowMap.wrapS=snowMap.wrapT=T.RepeatWrapping;snowMap.repeat.set(1300/8,1300/8);
  const terrain=new T.Mesh(new T.PlaneGeometry(1300,1300),new T.MeshBasicMaterial({map:snowMap}));
  terrain.rotation.x=-Math.PI/2;terrain.position.y=-.055;scene.add(terrain);
- const ambient=new T.HemisphereLight(0xd6e4fc,0x665747,.28);
- const moonlight=new T.DirectionalLight(0xa9bded,.32);moonlight.position.set(-22,44,12);
- const street=[new T.PointLight(0xffc491,120,26,2),new T.PointLight(0xffc491,120,26,2)];
+ const practical=practicalLight();practical.install(terrain.material,true);practical.install(archMat);
+ const ambient=new T.HemisphereLight(0xd6e4fc,0x665747,.31);
+ const moonlight=new T.DirectionalLight(0xb6cceb,.26);moonlight.position.set(-22,44,12);
+ const street=[new T.PointLight(0xffc491,265,30,2),new T.PointLight(0xd7e9fc,265,30,2)];
  scene.add(ambient,moonlight,...street);
- const fog=new T.FogExp2(0x131b29,.0078),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
+ const fog=new T.FogExp2(0x1a2230,.00595),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
  let clock=0,lastLampX=Infinity,lastLampZ=Infinity;
  let selected:Chunk["lamps"]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
  function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean){
    const z=-distance;
-   root.position.z=distance;sky.position.set(x,0,0);terrain.position.x=x;
+   root.position.z=distance;sky.position.set(x,0,0);terrain.position.x=x;horizon.update(x,z);
    snowMap.offset.set(((x%8)+8)%8/8,((distance%8)+8)%8/8);
    scene.fog=fog;scene.environmentIntensity=.27;clock+=Math.max(0,dt);
    ensure(x,z);
@@ -207,16 +209,24 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
      const all=chunksNear(index,x,z,275).flatMap(c=>c.lamps).sort((a,b)=>
        Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
      selected=all.slice(0,12);
+     // Optional tint adapter also works on the previous surface API.
+     const tints=(surfaces as typeof surfaces&{lampTints?:T.Vector3[]}).lampTints;
      surfaces.lamps.forEach((l,i)=>{
-       const q=selected[i];if(q)l.set(q.tipX,q.tipZ,q.radius,1);else l.set(10000,10000,1,0);
+       const q=selected[i];
+       if(q){const mood=lampMood(q);l.set(q.tipX,q.tipZ,q.radius,mood.power);tints?.[i]?.set(mood.r,mood.g,mood.b);}
+       else l.set(10000,10000,1,0);
      });
      nearestCoffee=CITY_MAP.landmarks.filter(p=>p.kind==="coffee").find(p=>Math.hypot(p.building.door.x-x,p.building.door.z-z)<95);
    }
-   street.forEach((l,i)=>{const p=selected[i];l.visible=!!p;if(p)l.position.set(p.tipX,8.32,p.tipZ+distance);});
+   practical.update(selected,distance);
+   street.forEach((l,i)=>{
+     const p=selected[i];l.visible=!!p;
+     if(p){const mood=lampMood(p);l.position.set(p.tipX,8.32,p.tipZ+distance);l.color.setHex(mood.hex);l.intensity=275*mood.power;}
+   });
    surfaces.mat.uniforms.driver.value.set(x,z,yaw,Number(headlights));
    surfaces.mat.uniforms.clock.value=clock;
    for(const {p,g} of landmarks)g.visible=Math.hypot(p.parking.center.x-x,p.parking.center.z-z)<520;
-   snowfall(dt,distance,speed,nearestCoffee);flight(dt,x,z);
+   snowfall(dt,distance,speed,nearestCoffee,practical.lamps);flight(dt,x,z);
  }
  const spawn=sampleRoad("mkad:0",38)!;ensure(spawn.point.x,spawn.point.z,true);
  update(true,-spawn.point.z,0,0,spawn.point.x,Math.atan2(spawn.tangent.x,-spawn.tangent.z),true);

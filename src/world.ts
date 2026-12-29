@@ -63,25 +63,42 @@ function cloudMap(){
   }
   c.putImageData(data,0,0);clouds=new T.CanvasTexture(c.canvas);clouds.wrapS=T.RepeatWrapping;return clouds;
 }
-export function nightSky() {
+export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
   const dome=new T.Mesh(new T.SphereGeometry(290,40,24),new T.ShaderMaterial({
-    side:T.BackSide,depthWrite:false,uniforms:{strata:{value:cloudMap()}},
+    side:T.BackSide,depthWrite:false,defines:horizon?{CITY_HORIZON:1}:{},
+    uniforms:{strata:{value:cloudMap()},...(horizon?{skylineMap:{value:horizon.texture},skylineFacing:{value:horizon.towards}}:{})},
     vertexShader:`varying vec3 dir;varying vec2 coord;
-    void main(){coord=uv;dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    void main(){coord=uv;dir=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`uniform sampler2D strata;varying vec3 dir;varying vec2 coord;
+    #ifdef CITY_HORIZON
+      uniform sampler2D skylineMap; uniform vec2 skylineFacing;
+    #endif
     void main(){
-      vec3 ray=normalize(dir);float y=max(ray.y,0.);
-      vec2 clouds=texture2D(strata,vec2(coord.x,clamp(coord.y*.84+.035,0.,1.))).rg;
-      float bank=smoothstep(.35,.68,clouds.x)*(.75+.25*clouds.y);
+      vec3 ray=normalize(dir-cameraPosition);float y=max(ray.y,0.);
+      float az=atan(ray.x,ray.z)/6.28318530718+.5;
+      vec2 clouds=texture2D(strata,vec2(fract(az),clamp(y*.91+.23,0.,1.))).rg;
+      float bank=smoothstep(.36,.66,clouds.x)*(.72+.28*clouds.y);
       float nearH=exp(-y*9.);
-      vec3 sky=mix(vec3(.0023,.0036,.0095),vec3(.010,.016,.029),nearH);
-      float urban=pow(max(0.,dot(ray.xz,normalize(vec2(.72,-.37)))),4.);
-      sky+=vec3(.032,.014,.005)*(urban*.74+.15)*exp(-abs(y-.042)*14.);
-      sky+=bank*(vec3(.013,.016,.023)*(.55+.45*nearH)+vec3(.016,.006,.002)*urban*nearH);
+      vec3 sky=mix(vec3(.0019,.0038,.0102),vec3(.012,.019,.032),nearH);
+      vec2 urbanDirection=normalize(vec2(.72,-.37));
+      #ifdef CITY_HORIZON
+        urbanDirection=skylineFacing;
+      #endif
+      float urban=pow(max(0.,dot(ray.xz,urbanDirection)),3.);
+      sky+=vec3(.028,.014,.007)*(urban*.83+.17)*exp(-abs(y-.025)*13.);
+      sky+=bank*(vec3(.014,.019,.030)*(.44+.56*nearH)+vec3(.016,.010,.005)*urban*nearH);
       vec3 moonDir=normalize(vec3(.27,.29,-1.));float r=distance(ray,moonDir);
       float shell=(.58*exp(-r*22.)+.13*exp(-r*7.))*.052;
       float lunar=(1.-smoothstep(.0073,.0089,r))*(.58+.42*clouds.g);
       sky+=vec3(.54,.65,.82)*(shell+lunar*.78)*(1.-bank*.64);
+      #ifdef CITY_HORIZON
+        float elevation=asin(clamp(ray.y,-1.,1.));
+        float band=(elevation+.015)/(.19+.015);
+        if(band>=0.&&band<=1.){
+          vec4 skyline=texture2D(skylineMap,vec2(fract(az),band));
+          sky=mix(sky,skyline.rgb,skyline.a*.93);
+        }
+      #endif
       gl_FragColor=vec4(sky,1.);
       #include <colorspace_fragment>
     }`
@@ -150,9 +167,9 @@ function highwayFurniture(parent: T.Group, assets?:UrbanAssets) {
   const guard=batch(slots*2,cube,solid(0x77899a)), cap=batch(slots*2,cube,solid(0xaebdc7));
   const post=batch(slots*2,cube,solid(0x434e5e)), reflect=batch(slots*2,cube,solid(0xfbae52));
   const pole=batch(slots*2,cube,solid(0x424c61)), arm=batch(slots*2,cube,solid(0x68788a));
-  const bulb=batch(slots*2,cube,new T.MeshBasicMaterial({color:0xffffdf}));
+  const bulb=batch(slots*2,cube,new T.MeshBasicMaterial({color:0xffe6c6}));
   const glowMat=(op:number)=>new T.MeshBasicMaterial({map:halo,color:0xffc48b,side:T.DoubleSide,transparent:true,depthWrite:false,opacity:op,blending:T.AdditiveBlending});
-  const pool=batch(slots*2,plane,glowMat(.12)), bloom=batch(slots*2,plane,glowMat(.63));
+  const pool=batch(slots*2,plane,glowMat(.085)), bloom=batch(slots*2,plane,glowMat(.32));
   // Ploughed snow has a rounded uneven crown, darker packed edges, not
   // repeating razor wedges. The shared mesh continues seamlessly at joins.
   const ridgeGeom=new T.BufferGeometry(),verts:number[]=[],colors:number[]=[],indices:number[]=[];
@@ -222,7 +239,7 @@ function highwayFurniture(parent: T.Group, assets?:UrbanAssets) {
           put(arm,x-side*1.22,8.65,z,2.6,.12,.18);
           put(bulb,tip,8.52,z,1.05,.12,.34);
           put(pool,tip,.014,z,11,18,1,0,-Math.PI/2);
-          put(bloom,tip,8.51,z+.2,5.2,3.4,1);
+          put(bloom,tip,8.51,z+.2,2.7,1.78,1);
         }
       }
     }
@@ -445,6 +462,20 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
   lamp.position.set(-4, 5, 1);
   blue.position.set(6, 4, -3);
   garage.add(lamp, blue);
+  const roadLamps=[new T.PointLight(0xffc48d,240,30,2),new T.PointLight(0xdce9f9,270,30,2)];
+  road.add(...roadLamps);
+  function localRoadLights(distance:number){
+    const base=Math.round(distance/24)*24;
+    for(let i=0;i<2;i++){
+      const s=i===0?-1:1,fixture=roadLamps[i];
+      const edge=s<0?-8.35:driveRightAt(base)+.35;
+      fixture.position.set(edge-s*2.,8.42,distance-base);
+      // The exact fixture may be absent over a service-station access.
+      // Keep compiled light counts fixed; vary intensity instead.
+      fixture.intensity=(s<0||Math.abs(cafeOffset(base))>27)?(i===0?265:300):0;
+    }
+  }
+  localRoadLights(0);
   const parts = new Map<number, T.BufferGeometry[]>();
   function box(
     x: number,
@@ -574,7 +605,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
   face.position.y=3.1;mergeSign.add(face);
   for(const side of [-1,1]) box(side*1.8,1.42,-.07,.12,2.84,.12,0x68798a);
   finish(mergeSign);road.add(mergeSign);
-  const fog = new T.FogExp2(0x131b29, 0.0078);
+  const fog = new T.FogExp2(0x1a2230, 0.00595);
   const haze = new T.FogExp2(0x202636, 0.0064);
   const snowfall = yield* winterStages(scene, garage, road, kit, software,assets);
   // Default snapshot is parking. Staging buffers get valid positions even
@@ -627,16 +658,15 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
       wet.update(x, 0, yaw, distance, running);
       lot.update(x, -distance, yaw, 0, running);
       const pool = 0.5 + 0.5 * Math.cos((distance * Math.PI) / 12);
-      light.intensity = driving ? 0.13 + pool * 1.28 : 1.28;
-      light.color.set(driving?0xffd4a7:0xffe6da);
-      light.position.set(
-        driving ? 6 - x : 4,
-        7,
-        driving ? 8 * Math.sin((distance * Math.PI) / 12) : 3,
-      );
-      rim.intensity = driving ? .49 : 1.65;
-      ambient.intensity=driving?.28:.64;
-      scene.environmentIntensity = driving ? .18 + .23 * pool : .75;
+      // Fixed soft winter skylight, not a sun pulsing as you pass lamps.
+      // Practical sources follow the nearby fixture coordinates.
+      light.intensity=driving?.26:1.15;
+      light.color.set(driving?0xcbdcf4:0xffe6da);
+      light.position.set(4,7,3);
+      rim.intensity=driving?.31:1.55;
+      ambient.intensity=driving?.34:.60;
+      scene.environmentIntensity=driving?.21+.12*pool:.75;
+      if(driving)localRoadLights(distance);
       signs.position.z = ((distance%400)+400)%400;
       snowfall(dt, driving ? distance : 0, speed);
       garage.visible = !driving;
