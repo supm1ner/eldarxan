@@ -80,7 +80,7 @@ export function enamelOptics(mat:Finish,pane:boolean){
             float range=pointLights[k].distance>0.?1.-smoothstep(.72,1.,sqrt(dist2)/pointLights[k].distance):1.;
             float facing=saturate(dot(normal,toLamp)*inversesqrt(dist2));
             float weight=smoothstep(.03,1.,depth)*range*facing*(.034+.18*coatEdge);
-            outgoingLight+=pointLights[k].color*(weight*lobe*(1.-snowMask)/dist2);
+            outgoingLight+=pointLights[k].color*(weight*lobe*(1.-snowMask)/dist2)*(1.-roadFilm*.82);
           }
         }
       #endif

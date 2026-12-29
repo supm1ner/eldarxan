@@ -61,7 +61,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
       fxObjectP=(fxFrame*vec4(transformed,1.)).xyz;fxUpNormal=normalize(fxNormal*normal);`);
     shader.fragmentShader=shaderHeader+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      float snowMask=0.; float snowDepthField=0.;float meltWater=0.;
+      float snowMask=0.; float snowDepthField=0.;float meltWater=0.;float roadFilm=0.;
       if(fxSnow>.002){
         vec2 topUV=fxObjectP.xz*vec2(.43,.31);
         vec3 grains=texture2D(fxIce,topUV).rgb;
@@ -91,8 +91,17 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
         `:`
           // Snow bridges contiguous, upward-facing panels and is thin on
           // rolling/sloped edges. Upper paint whitens into a matte coating.
-          float up=smoothstep(.19,.77,fxUpNormal.y);
-          float high=smoothstep(.51,.86,fxObjectP.y);
+          // Smoothed vertex normals round off a vertical bumper; that alone
+          // isn't a load-bearing shelf. Use the actual car-space triangle's
+          // slope AND its interpolated normal. Never blanket the rear fascia.
+          vec3 slope=cross(dFdx(fxObjectP),dFdy(fxObjectP));
+          vec3 smoothN=normalize(fxUpNormal);
+          float surfaceUp=smoothN.y;
+          if(dot(slope,slope)>1e-14)
+            surfaceUp=min(surfaceUp,(normalize(slope)*sign(dot(slope,smoothN))).y);
+          float up=smoothstep(.42,.86,surfaceUp);
+          float high=max(smoothstep(.70,.94,fxObjectP.y),.37*
+            smoothstep(.49,.70,fxObjectP.y)*smoothstep(.46,.79,grains.r));
           // Shelter banks powder along the cowl; airflow combs it into long,
           // interrupted ridges. A running engine thins the middle of the bonnet.
           vec3 packed=texture2D(fxIce,fxObjectP.xz*vec2(1.75,.28)+vec2(.33,.51)).rgb;
@@ -112,17 +121,27 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           float lowerPanel=smoothstep(.15,.37,fxObjectP.y)*(1.-smoothstep(.51,.69,fxObjectP.y));
           float sides=smoothstep(.31,.78,abs(fxUpNormal.x));
           float slop=lowerPanel*sides*(1.-smoothstep(.20,1.15,abs(abs(fxObjectP.z)-1.38)));
-          vec3 grit=texture2D(fxIce,vec2(fxObjectP.z*1.7,fxObjectP.y*4.4)).rgb;
+          // Side spray is driven by the wheel; rear film uses rear-facing
+          // world-sized UVs instead of copying one stripe across the bumper.
+          float rear=smoothstep(.34,.83,-smoothN.z)*(1.-smoothstep(.66,.93,fxObjectP.y));
+          vec2 gritUv=vec2(mix(fxObjectP.z,fxObjectP.x,smoothstep(.2,.8,abs(smoothN.z)))*1.95,fxObjectP.y*4.4);
+          vec3 grit=texture2D(fxIce,gritUv).rgb;
           float splash=exp(-pow((abs(fxObjectP.z)-1.12-.43*fxObjectP.y)/.32,2.))*sides;
           float specks=smoothstep(.48,.68,grit.r*.75+grit.g*.25);
-          float salt=smoothstep(.15,.80,fxSnow*(edgeNoise*.74+.66*specks)*1.66)*max(slop*.45,splash*(1.-smoothstep(.42,.82,fxObjectP.y))*.57);
+          float salt=smoothstep(.28,.92,fxSnow*(edgeNoise*.74+.66*specks)*1.52)*
+            max(max(slop*.21,splash*(1.-smoothstep(.42,.82,fxObjectP.y))*.29),rear*specks*.18);
+          // A thin dark film of wet road dust, increasing towards wheel height,
+          // breaks grazing highlights without painting a silver bumper stripe.
+          roadFilm=max(rear*.78,slop*.55)*(.42+.58*grit.r)*smoothstep(.004,.25,fxSnow);
+          roadFilm*=1.-snowMask;
           // Blue-grey thin ice is visible between denser, warmer white ridges.
-          float depth=smoothstep(.39,.90,q);
-          vec3 powder=mix(vec3(.32,.425,.49),vec3(.86,.91,.94),depth)*(.86+.14*packed.g);
+          float depth=smoothstep(.50,.91,q);
+          vec3 powder=mix(vec3(.13,.19,.23),vec3(.86,.91,.94),depth)*(.86+.14*packed.g);
           powder+=vec3(.05,.052,.045)*smoothstep(.67,.84,packed.g)*depth;
           diffuseColor.rgb*=1.-.18*meltWater;
           diffuseColor.rgb=mix(diffuseColor.rgb,powder,snowMask);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.51),salt);
+          diffuseColor.rgb*=1.-roadFilm*.11;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.15,.145,.132),salt);
           snowDepthField=snowMask*(.0028*packed.g+.0017*grains.g+.0011*packed.r);
           snowMask=max(snowMask,salt);
         `}
@@ -141,22 +160,22 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
         }
       `);
       if(cheap)shader.fragmentShader=shader.fragmentShader.replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
-        specularStrength*=(1.+.38*meltWater)*mix(1.,.11,snowMask);`);
+        specularStrength*=(1.+.38*meltWater)*mix(1.,.11,snowMask)*(1.-roadFilm*.83);`);
       else{
         shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-          roughnessFactor=mix(mix(roughnessFactor,max(.085,roughnessFactor*.55),meltWater),.86,snowMask);`);
+          roughnessFactor=mix(mix(mix(roughnessFactor,max(.085,roughnessFactor*.55),meltWater),.61,roadFilm),.86,snowMask);`);
         shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
           metalnessFactor*=1.-snowMask;`);
         shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
             material.clearcoat*=1.-snowMask;
-            material.clearcoatRoughness=mix(material.clearcoatRoughness,.085,meltWater);
+            material.clearcoatRoughness=mix(mix(material.clearcoatRoughness,.085,meltWater),.40,roadFilm);
           #endif
         `);
       }
     }
   };
-  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder6'}${cheap?'/phong':''}`;
+  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder7'}${cheap?'/phong':''}`;
   mat.needsUpdate=true;
 }
 

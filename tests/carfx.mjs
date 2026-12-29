@@ -360,3 +360,17 @@ test('NPC lamps use only the fitted existing light guide geometry, with running 
    assert.ok(pb.min.z-tb.min.z<=.013,'stop/tail guide is attached to rear fascia');
  }
 });
+
+test('powder rejects smoothed vertical bumpers and keeps patchy low-opacity road film separate',async()=>{
+ const {coat}=await import('../src/snowfx.ts');
+ for(const [mat,shader] of [[new T.MeshPhongMaterial(),T.ShaderLib.phong],[new T.MeshPhysicalMaterial(),T.ShaderLib.physical]]){
+   coat(mat,new T.Matrix4(),{value:.42},false);
+   const sh={uniforms:{},vertexShader:shader.vertexShader,fragmentShader:shader.fragmentShader};mat.onBeforeCompile(sh,{});
+   assert.match(sh.fragmentShader,/cross\(dFdx\(fxObjectP\),dFdy\(fxObjectP\)\)/);
+   assert.match(sh.fragmentShader,/surfaceUp=min\(surfaceUp/);
+   assert.match(sh.fragmentShader,/float up=smoothstep\(\.42,\.86,surfaceUp\)/);
+   assert.match(sh.fragmentShader,/rear\*specks\*\.18/);
+   assert.match(sh.fragmentShader,/roadFilm\*=1\.-snowMask/);
+   assert.doesNotMatch(sh.fragmentShader,/\.44,\.47,\.51/);
+ }
+});
