@@ -47,14 +47,14 @@ export function frostNoise() {
 
 const shaderHeader=`
 varying vec3 fxObjectP,fxUpNormal;
-uniform float fxSnow;
+uniform float fxSnow,fxWarm;
 uniform sampler2D fxIce;
 `;
-export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boolean) {
+export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boolean,warm={value:0}) {
   const normal=new T.Matrix3().getNormalMatrix(frame);
   const cheap=mat instanceof T.MeshPhongMaterial;
   mat.onBeforeCompile=shader=>{
-    shader.uniforms.fxSnow=uniform;shader.uniforms.fxFrame={value:frame};shader.uniforms.fxNormal={value:normal};
+    shader.uniforms.fxSnow=uniform;shader.uniforms.fxWarm=warm;shader.uniforms.fxFrame={value:frame};shader.uniforms.fxNormal={value:normal};
     shader.uniforms.fxIce={value:frostNoise()};
     shader.vertexShader='uniform mat4 fxFrame; uniform mat3 fxNormal; varying vec3 fxObjectP,fxUpNormal;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -73,7 +73,17 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           float seal=max(smoothstep(.62,.92,abs(fxObjectP.x))*(1.-side),(1.-smoothstep(.77,.92,fxObjectP.y)));
           seal=max(seal,smoothstep(1.30,1.50,fxObjectP.y)*.94);
           seal=max(seal,side*max(smoothstep(1.0,1.65,abs(fxObjectP.z))*.9,smoothstep(1.30,1.5,fxObjectP.y)));
+          // A curved, overlapping clearing on the front glass, not a rectangular UI vignette.
+          float forwardGlass=smoothstep(.25,.78,fxObjectP.z)*(1.-smoothstep(.60,.9,side));
+          vec2 pane=vec2(fxObjectP.x,(fxObjectP.y-.85)*1.24);
+          float arcA=length((pane-vec2(.31,-.13))*vec2(.93,1.14));
+          float arcB=length((pane-vec2(-.42,-.15))*vec2(.94,1.12));
+          float swept=(1.-smoothstep(.65,.72,min(arcA,arcB)))*forwardGlass;
           float q=fxSnow*(.18+.82*seal)+ice.r*.24;
+          q-=swept*(.13+.22*fxWarm);
+          // Condensed beads at the boundary of the cleared strip; never grey the centre.
+          float lip=forwardGlass*(1.-smoothstep(.006,.026,abs(min(arcA,arcB)-.716)))*fxSnow;
+          q+=lip*.095;
           snowMask=smoothstep(.38,.64,q)*(ice.b*.35+.65)*smoothstep(.03,.26,fxSnow);
           snowMask*=mix(.18,1.,smoothstep(.20,.75,seal));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.71,.81)*(.85+.15*ice.g),snowMask*.78);
@@ -83,13 +93,22 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           // rolling/sloped edges. Upper paint whitens into a matte coating.
           float up=smoothstep(.19,.77,fxUpNormal.y);
           float high=smoothstep(.51,.86,fxObjectP.y);
-          float q=fxSnow*up*high*1.05+edgeNoise*.38;
-          snowMask=smoothstep(.32,.49,q)*smoothstep(.002,.15,fxSnow)*up*high;
+          // Shelter banks powder along the cowl; airflow combs it into long,
+          // interrupted ridges. A running engine thins the middle of the bonnet.
+          vec3 packed=texture2D(fxIce,fxObjectP.xz*vec2(1.75,.28)+vec2(.33,.51)).rgb;
+          float cowl=exp(-abs(fxObjectP.z-.93)*9.)*.13;
+          float thaw=smoothstep(.78,1.51,fxObjectP.z)*(1.-smoothstep(.35,.76,abs(fxObjectP.x)))*fxWarm;
+          float q=fxSnow*up*high*(.90+cowl-.52*thaw)+edgeNoise*.32+packed.r*.16;
+
+          snowMask=smoothstep(.425,.682,q)*smoothstep(.002,.15,fxSnow)*up*high;
           float lowerPanel=smoothstep(.15,.37,fxObjectP.y)*(1.-smoothstep(.51,.69,fxObjectP.y));
           float sides=smoothstep(.31,.78,abs(fxUpNormal.x));
           float slop=lowerPanel*sides*(1.-smoothstep(.20,1.15,abs(abs(fxObjectP.z)-1.38)));
           float salt=smoothstep(.18,.77,fxSnow*edgeNoise*1.66)*slop*.42;
-          vec3 powder=mix(vec3(.48,.59,.70),vec3(.88,.92,.95),.50+.50*grains.g);
+          // Blue-grey thin ice is visible between denser, warmer white ridges.
+          float depth=smoothstep(.39,.90,q);
+          vec3 powder=mix(vec3(.32,.425,.49),vec3(.86,.91,.94),depth)*(.86+.14*packed.g);
+          powder+=vec3(.05,.052,.045)*smoothstep(.67,.84,packed.g)*depth;
           diffuseColor.rgb=mix(diffuseColor.rgb,powder,snowMask);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.51),salt);
           snowMask=max(snowMask,salt);
@@ -103,10 +122,15 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           roughnessFactor=mix(roughnessFactor,.86,snowMask);`);
         shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
           metalnessFactor*=1.-snowMask;`);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+          #ifdef USE_CLEARCOAT
+            material.clearcoat*=1.-snowMask;
+          #endif
+        `);
       }
     }
   };
-  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice3':'powder3'}${cheap?'/phong':''}`;
+  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder4'}${cheap?'/phong':''}`;
   mat.needsUpdate=true;
 }
 

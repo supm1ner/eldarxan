@@ -43,3 +43,29 @@ export function civicSignalSurface(mat:Finish,frame:T.Matrix4,lights:{value:T.Ve
   mat.customProgramCacheKey=()=>key+'/civic-turn';
   mat.needsUpdate=true;
 }
+
+// Fluted moulding and a segmented reflector on the *existing* untextured
+// lamp faces. At highway distances fwidth averages the optics to a solid
+// warm/cool signature instead of blinking pixels. Never used on the BMW atlas.
+const etched=new WeakSet<T.Material>();
+export function lensOptics(mat:Finish){
+ if(etched.has(mat)||! /^(Head|Tail|Indicator|SignalLeft|SignalRight|Lens)$/.test(mat.name))return;
+ etched.add(mat);
+ const prior=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.onBeforeCompile=function(shader,renderer){
+   prior.call(this,shader,renderer);
+   shader.vertexShader='varying vec3 opticPoint;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nopticPoint=position;');
+   shader.fragmentShader='varying vec3 opticPoint;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+     vec2 cell=vec2(opticPoint.x*73.+opticPoint.z*11.,opticPoint.y*88.);
+     vec2 closeDetail=1.-smoothstep(vec2(.18),vec2(.72),fwidth(cell));
+     float fluting=sin(cell.x*6.283)*closeDetail.x;
+     float coil=cos((cell.y+.14*fluting)*6.283)*closeDetail.y;
+     float opticLight=.83+.11*fluting+.06*coil;
+     diffuseColor.rgb*=opticLight;
+   `);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=opticLight;');
+ };
+ mat.customProgramCacheKey=()=>key+'/moulded-optic';mat.needsUpdate=true;
+}
