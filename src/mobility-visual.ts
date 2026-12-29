@@ -1,21 +1,22 @@
 import * as T from "three";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
-import {MOBILITY_SPECS,type MobilityId,type MobilityPoint,type MobilityPose} from "./mobility";
+import {MOBILITY_SPECS,type MobilityId,type MobilityPoint,type MobilityPose} from "./mobility.ts";
 type Wheel={group:T.Group;radius:number};
 type XYZ=[number,number,number];
 /** Original low-cost 3D models. Local -Z means forward, like city yaw zero. */
 export function createMobilityVisual(id:MobilityId){
   const root=new T.Group(),body=new T.Group();root.name="mobility-"+id;root.add(body);
-  const paint=new T.MeshStandardMaterial({color:id==="gyro"?0x263c58:id==="scooter"?0x243136:0x34415a,metalness:.45,roughness:.34});
+  const paint=new T.MeshStandardMaterial({color:id==="gyro"?0x237078:id==="scooter"?0x694942:0x2f4d75,metalness:.45,roughness:.34});
   const frame=new T.MeshStandardMaterial({color:0x242a2e,metalness:.45,roughness:.54});
   const alloy=new T.MeshStandardMaterial({color:0x9eaeb9,metalness:.66,roughness:.36});
   const rubber=new T.MeshStandardMaterial({color:0x17191c,roughness:.96});
   const pad=new T.MeshStandardMaterial({color:0x32383f,roughness:.88});
-  const accent=new T.MeshStandardMaterial({color:0xa8fa42,metalness:.14,roughness:.38});
+  const accent=new T.MeshStandardMaterial({color:id==="gyro"?0x8bcfc5:id==="chair"?0xe4a969:0xe6b184,metalness:.14,roughness:.38});
   const whiteLight=new T.MeshStandardMaterial({color:0xe0f6ff,emissive:0x9ad7ff,emissiveIntensity:1.5,roughness:.3});
   const redLight=new T.MeshStandardMaterial({color:0x972b2d,emissive:0xf52924,emissiveIntensity:.9});
-  const coat=new T.MeshStandardMaterial({color:0x253b50,roughness:.85});
-  const coatPanel=new T.MeshStandardMaterial({color:0x778c9d,roughness:.8});
+  const coat=new T.MeshStandardMaterial({color:id==="chair"?0x785044:id==="scooter"?0x39464d:0x31425c,roughness:.85});
+  const coatPanel=new T.MeshStandardMaterial({color:id==="chair"?0xaf8370:id==="scooter"?0xa89b80:0x839bab,roughness:.8});
   const jeans=new T.MeshStandardMaterial({color:0x2b3039,roughness:.91});
   const skin=new T.MeshStandardMaterial({color:0xcfa587,roughness:.72});
   const helmet=new T.MeshStandardMaterial({color:0x252f3d,metalness:.12,roughness:.46});
@@ -39,6 +40,21 @@ export function createMobilityVisual(id:MobilityId){
     const from=new T.Vector3(...a),to=new T.Vector3(...b),v=to.clone().sub(from);
     const m=mesh(parent,new T.CapsuleGeometry(r,Math.max(.025,v.length()-r*1.65),4,8),mat);
     m.position.copy(from).add(to).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return m;
+  }
+  // Curved guards stay rigid with the frame, independent of tyre rotation.
+  function guard(parent:T.Object3D,x:number,y:number,z:number,r:number,w:number,mat:T.Material,span=1.92){
+    const p=[],ix=[];for(let i=0;i<=12;i++){
+      const a=span*(i/12-.5),dy=Math.cos(a),dz=Math.sin(a);
+      for(const [side,h] of [[-.5,0],[-.40,.012],[.40,.012],[.5,0]]){
+        p.push(side*w,dy*(r+h),dz*(r+h));
+      }
+      if(i)for(let j=0;j<3;j++){const k=i*4+j;ix.push(k-4,k,k-3,k-3,k,k+1);}
+    }
+    const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();
+    return mesh(parent,g,mat,x,y,z);
+  }
+  function ellipsoid(parent:T.Object3D,mat:T.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number){
+    const o=mesh(parent,new T.SphereGeometry(1,16,10),mat,x,y,z);o.scale.set(sx,sy,sz);return o;
   }
   function wheel(parent:T.Object3D,x:number,y:number,z:number,r:number,w:number,spokes=false){
     const g=new T.Group();g.position.set(x,y,z);parent.add(g);wheels.push({group:g,radius:r});
@@ -75,28 +91,58 @@ export function createMobilityVisual(id:MobilityId){
   function rider(seated:boolean,feet:readonly XYZ[],hands:readonly XYZ[]){
     const hipY=seated?.78:1.02,shoulderY=seated?1.13:1.48,hipZ=seated?.11:.13,shoulderZ=seated?.06:.035;
     // Tailored winter jacket, sleeves, trousers and a restrained original helmet.
-    const jacket=box(body,.36,shoulderY-hipY+.18,.23,coat,0,(hipY+shoulderY)/2,hipZ-.045,.075);
-    jacket.rotation.x=seated?-.06:-.12;
-    box(body,.30,.065,.242,coatPanel,0,shoulderY-.05,shoulderZ,.02);
-    box(body,.022,.34,.016,accent,0,(hipY+shoulderY)/2,hipZ-.17,.006);
-    const headY=shoulderY+.28;
+    // A fitted continuous torso: hem and seat overlap the trouser hips;
+    // rounded shoulders flow under the sleeves (no floating capsule joints).
+    const p=[],ind=[],steps=18;
+    const rings=[[hipY-.078,.146,.11],[hipY-.042,.177,.125],[hipY+.027,.169,.117],
+       [shoulderY-.184,.184,.128],[shoulderY-.094,.199,.127],[shoulderY-.05,.177,.111],
+       [shoulderY-.014,.100,.082],[shoulderY+.014,.070,.062]];
+    for(let i=0;i<rings.length;i++)for(let j=0;j<steps;j++){
+      const [y,rx,rz]=rings[i],a=2*Math.PI*j/steps;
+      const t=T.MathUtils.clamp((y-hipY)/(shoulderY-hipY),0,1);
+      const z=T.MathUtils.lerp(hipZ-.024,shoulderZ-.012,t);
+      p.push(Math.cos(a)*rx,y,z+Math.sin(a)*rz);
+      if(i){const k=i*steps+j,l=i*steps+(j+1)%steps;ind.push(k-steps,k,l-steps,l-steps,k,l);}
+    }
+    const torso=new T.BufferGeometry();torso.setAttribute("position",new T.Float32BufferAttribute(p,3));torso.setIndex(ind);torso.computeVertexNormals();mesh(body,torso,coat);
+    ellipsoid(body,jeans,0,hipY-.091,hipZ,.159,.091,.111);
+    // Sleeved shoulders and a folded hood visible from the pursuit camera.
+    ellipsoid(body,coatPanel,0,shoulderY-.085,hipZ+.053,.157,.064,.043);
+    ellipsoid(body,coat,0,shoulderY-.039,hipZ+.073,.118,.074,.055);
+    box(body,.185,.012,.014,alloy,0,shoulderY-.116,hipZ+.096,.004);
+    box(body,.083,.045,.009,accent,-.075,shoulderY-.145,hipZ+.095,.002);
+    const zip=(y:number,z:number):XYZ=>[0,y,z];
+    rod(body,zip(hipY-.040,hipZ-.153),zip(shoulderY-.184,shoulderZ-.119),.0045,frame);
+    rod(body,zip(shoulderY-.184,shoulderZ-.119),zip(shoulderY-.094,shoulderZ-.139),.0045,frame);
+    box(body,.013,.024,.009,alloy,0,shoulderY-.108,shoulderZ-.145,.003);
+    const headY=shoulderY+.216;
     const hz=shoulderZ-.045;
     rod(body,[0,shoulderY-.015,shoulderZ],[0,headY-.075,hz],.058,skin);
-    box(body,.16,.082,.15,coat,0,shoulderY+.055,hz,.026);
+    ellipsoid(body,coat,0,shoulderY+.024,hz,.087,.063,.078);
     mesh(body,new T.SphereGeometry(.128,16,12),skin,0,headY,hz);
     // Concentric shell avoids intersecting cap and head surfaces.
     mesh(body,new T.SphereGeometry(.151,18,12,0,Math.PI*2,0,Math.PI*.54),helmet,0,headY,hz);
-    box(body,.245,.028,.13,helmet,0,headY+.015,hz-.147,.012);
+    ellipsoid(body,helmet,0,headY+.023,hz-.102,.137,.04,.063);
+    // Smoky wrap-around goggles and an insulated chinpiece; not a blank face.
+    ellipsoid(body,frame,0,headY-.020,hz-.062,.131,.044,.077);
+    ellipsoid(body,paint,0,headY-.012,hz-.084,.121,.030,.061);
+    for(const side of [-1,1]){
+      rod(body,[side*.126,headY+.005,hz-.044],[side*.091,headY-.093,hz+.004],.008,rubber);
+      box(body,.017,.024,.044,accent,side*.143,headY+.018,hz+.012,.004);
+    }
     for(const side of [-1,1])mesh(body,new T.SphereGeometry(.009,7,5),frame,side*.039,headY-.045,hz-.113);
     mesh(body,new T.SphereGeometry(.022,9,6),skin,0,headY-.068,hz-.109);
     for(const [index,side] of [-1,1].entries()){
       const hip:[number,number,number]=[side*.10,hipY-.07,hipZ];
       const f=feet[index];
       const knee:XYZ=seated?[side*.117,.62,-.32]:[f[0],(hipY+f[1])*.51,f[2]-.045];
-      limb(body,hip,knee,.081,jeans);limb(body,knee,[f[0],f[1]+.08,f[2]],.068,jeans);foot(...f);
+      limb(body,hip,knee,.083,jeans);limb(body,knee,[f[0],f[1]+.065,f[2]],.069,jeans);
+      ellipsoid(body,jeans,...knee,.071,.075,.069);foot(...f);
       const shoulder:XYZ=[side*.195,shoulderY-.10,shoulderZ];
       const hand=hands[index];const elbow:XYZ=[side*.24,(shoulder[1]+hand[1])*.5-.055,(shoulder[2]+hand[2])*.5+.045];
-      limb(body,shoulder,elbow,.058,coat);limb(body,elbow,hand,.051,coat);
+      ellipsoid(body,coat,...shoulder,.068,.071,.064);
+      limb(body,shoulder,elbow,.065,coat);limb(body,elbow,hand,.054,coat);
+      ellipsoid(body,coat,...elbow,.056,.058,.055);
       mesh(body,new T.SphereGeometry(.055,9,7),rubber,...hand);
     }
   }
@@ -107,19 +153,33 @@ export function createMobilityVisual(id:MobilityId){
     box(body,.30,.032,.25,pad,.14,.218,0,.022);
     for(const side of [-1,1]){
       wheel(body,side*.36,.145,0,.145,.13,false);
-      box(body,.145,.028,.20,paint,side*.36,.285,0,.012);
+      guard(body,side*.36,.145,0,.156,.159,paint);
+      for(let j=0;j<4;j++)box(body,.16,.008,.013,frame,side*.17,.237,(j-1.5)*.045,.003);
       box(body,.12,.023,.018,whiteLight,side*.20,.155,-.171,.007);
       box(body,.10,.024,.014,redLight,side*.20,.155,.17,.006);
     }
-    box(body,.12,.035,.10,accent,0,.224,0,.018);
+    // Exposed centre hinge, twin collar rings and centre status tick.
+    rod(body,[-.075,.193,0],[.075,.193,0],.053,alloy);
+    for(const s of [-1,1])box(body,.012,.075,.11,frame,s*.053,.193,0,.005);
+    box(body,.048,.009,.062,accent,0,.249,0,.004);
     rider(false,[[-.14,.275,-.015],[.14,.275,.015]],[[-.31,1.02,.035],[.31,1.02,.035]]);
   }else if(id==="scooter"){
     wheel(body,0,.13,.44,.13,.062,false);
     frontFork=new T.Group();frontFork.position.set(0,.13,-.52);body.add(frontFork);
     wheel(frontFork,0,0,0,.13,.062,false);
+    guard(frontFork,0,0,0,.144,.085,paint,2.0);
+    guard(body,0,.13,.44,.147,.089,paint,2.12);
     box(body,.20,.105,.91,paint,0,.153,.02,.05);
     box(body,.18,.024,.76,pad,0,.221,.045,.012);
-    box(body,.175,.065,.13,redLight,0,.178,.485,.016);
+    box(body,.105,.032,.019,redLight,0,.236,.465,.007);
+    for(const side of [-1,1]){
+      box(body,.010,.018,.13,accent,side*.099,.163,.22,.004);
+      for(let i=0;i<5;i++)box(body,.015,.006,.42,pad,side*(.015+.015*i),.234,.04);
+    }
+    // Rear brake cable traces the stem then dips to the deck.
+    for(const [a,b] of [[[-.19,.945,.15],[-.12,.825,.19]],[[-.12,.825,.19],[-.046,.70,.16]],[[-.046,.70,.16],[-.041,.31,.077]]]){
+      rod(frontFork,a as XYZ,b as XYZ,.009,rubber);
+    }
     rod(frontFork,[-.055,.05,.005],[-.055,.28,.052],.024,alloy);
     rod(frontFork,[.055,.05,.005],[.055,.28,.052],.024,alloy);
     rod(frontFork,[0,.24,.053],[0,.97,.16],.034,paint);
@@ -144,13 +204,17 @@ export function createMobilityVisual(id:MobilityId){
       rod(body,[side*.27,.28,.21],[side*.22,.28,-.40],.029,alloy);
       rod(body,[side*.25,.60,-.24],[side*.25,.60,.32],.025,alloy);
       rod(body,[side*.255,.62,.26],[side*.255,1.03,.35],.027,alloy);
+      rod(body,[side*.255,1.03,.35],[side*.255,1.07,.445],.037,rubber);
       box(body,.11,.075,.36,pad,side*.272,.83,-.01,.027);
       rod(body,[side*.27,.59,-.19],[side*.27,.80,-.19],.022,alloy);
       rod(body,[side*.25,.4,-.28],[side*.20,.20,-.55],.024,frame);
     }
     box(body,.53,.09,.50,pad,0,.65,.07,.035);
     box(body,.50,.40,.10,pad,0,.94,.34,.035);
-    box(body,.46,.08,.20,frame,0,.17,-.53,.022);
+    for(const side of [-1,1])box(body,.215,.045,.22,frame,side*.117,.18,-.53,.012);
+    rod(body,[-.265,.28,-.24],[.265,.62,.14],.019,alloy);rod(body,[.265,.28,-.24],[-.265,.62,.14],.019,alloy);
+    box(body,.34,.19,.075,paint,0,.89,.428,.021);
+    for(const side of [-1,1])box(body,.056,.019,.009,accent,side*.09,.951,.468,.003);
     box(body,.48,.16,.34,paint,0,.39,.24,.038);
     box(body,.25,.028,.21,accent,0,.48,.28,.012);
     for(const side of [-1,1])box(body,.10,.065,.05,redLight,side*.16,.47,.43,.012);
@@ -162,8 +226,36 @@ export function createMobilityVisual(id:MobilityId){
     }
     rider(true,[[-.12,.25,-.53],[.12,.25,-.53]],[[-.265,.86,-.10],[.265,.86,-.10]]);
   }
-  const shadowMat=new T.MeshBasicMaterial({color:0x07101b,transparent:true,opacity:.27,depthWrite:false});
-  const shadow=mesh(root,new T.CircleGeometry(1,24),shadowMat,0,.012,0);shadow.rotation.x=-Math.PI/2;shadow.scale.set(.53,id==="chair"?.74:.66,1);
+  // Merge opaque rigid details per material family, independently inside each
+  // animated body/wheel/fork. Embossing costs triangles, not hundreds of calls.
+  const satin=new T.MeshStandardMaterial({vertexColors:true,metalness:.43,roughness:.43,side:T.DoubleSide});
+  const cloth=new T.MeshStandardMaterial({vertexColors:true,metalness:.015,roughness:.84,side:T.DoubleSide});
+  const metalSet=new Set<T.Material>([paint,frame,alloy,accent,helmet]),clothSet=new Set<T.Material>([rubber,pad,coat,coatPanel,jeans,skin]);
+  parts.add(satin);parts.add(cloth);
+  function batch(group:T.Object3D){
+    const buckets=new Map<T.Material,T.BufferGeometry[]>();
+    for(const o of group.children.slice()){
+      if(o instanceof T.Group){batch(o);continue;}
+      if(!(o instanceof T.Mesh)||Array.isArray(o.material))continue;
+      const source=o.material as T.Material,mat=metalSet.has(source)?satin:clothSet.has(source)?cloth:undefined;
+      if(!mat)continue;
+      o.updateMatrix();const raw=o.geometry as T.BufferGeometry;
+      const g=raw.index?raw.toNonIndexed():raw.clone();raw.dispose();g.applyMatrix4(o.matrix);g.deleteAttribute("uv");
+      const len=g.getAttribute("position").count,colors=new Float32Array(3*len),col=(source as T.MeshStandardMaterial).color;
+      for(let j=0;j<len;j++){colors[3*j]=col.r;colors[3*j+1]=col.g;colors[3*j+2]=col.b;}
+      g.setAttribute("color",new T.BufferAttribute(colors,3));o.removeFromParent();
+      if(!buckets.has(mat))buckets.set(mat,[]);buckets.get(mat)!.push(g);
+    }
+    for(const [mat,geos] of buckets){const out=mergeGeometries(geos)!;for(const g of geos)g.dispose();
+      const m=new T.Mesh(out,mat);m.castShadow=true;m.receiveShadow=true;group.add(m);}
+  }
+  batch(body);
+  const bytes=new Uint8Array(32*32*4);
+  for(let i=0;i<32*32;i++){const x=((i%32)+.5)/16-1,z=(Math.floor(i/32)+.5)/16-1;
+    bytes[i*4]=bytes[i*4+1]=bytes[i*4+2]=255;bytes[i*4+3]=255*Math.max(0,1-x*x-z*z)**1.4;}
+  const contact=new T.DataTexture(bytes,32,32,T.RGBAFormat);contact.needsUpdate=true;contact.magFilter=contact.minFilter=T.LinearFilter;
+  const shadowMat=new T.MeshBasicMaterial({color:0x07101b,map:contact,transparent:true,opacity:.43,depthWrite:false});
+  const shadow=mesh(root,new T.PlaneGeometry(2,2),shadowMat,0,.012,0);shadow.rotation.x=-Math.PI/2;shadow.scale.set(.53,id==="chair"?.74:.66,1);
   shadow.castShadow=false;shadow.receiveShadow=false;
   let disposed=false;
   return {
@@ -172,7 +264,7 @@ export function createMobilityVisual(id:MobilityId){
       if(disposed)return;
       root.position.set(pose.x-origin.x,0,pose.z-origin.z);root.rotation.y=-pose.yaw;
       body.position.y=pose.jumpY;body.rotation.order="YXZ";body.rotation.y=-pose.airSpin;body.rotation.z=pose.lean;
-      shadowMat.opacity=.27*Math.max(.32,1-pose.jumpY*.72);shadow.scale.set(.53*(1+pose.jumpY*.25),(id==="chair"?.74:.66)*(1+pose.jumpY*.25),1);
+      shadowMat.opacity=.43*Math.max(.32,1-pose.jumpY*.72);shadow.scale.set(.53*(1+pose.jumpY*.25),(id==="chair"?.74:.66)*(1+pose.jumpY*.25),1);
       for(const wheel of wheels)wheel.group.rotation.x=-pose.wheelRoll*MOBILITY_SPECS[id].wheel/wheel.radius;
       if(frontFork)frontFork.rotation.y=-pose.steer*.39;
       boost.visible=id==="chair"&&pose.boosting;
@@ -181,7 +273,7 @@ export function createMobilityVisual(id:MobilityId){
       if(disposed)return;disposed=true;
       const geometries=new Set<T.BufferGeometry>();
       root.traverse(o=>{if(o instanceof T.Mesh)geometries.add(o.geometry)});
-      for(const g of geometries)g.dispose();for(const m of parts)m.dispose();root.removeFromParent();
+      for(const g of geometries)g.dispose();for(const m of parts)m.dispose();contact.dispose();root.removeFromParent();
     },
   };
 }
