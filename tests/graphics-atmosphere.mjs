@@ -162,3 +162,41 @@ test("sky azimuth wrap uses a filtered periodic cloud field without derivative-d
  assert.match(file,/texture2D\(strata,vec2\(az,/);
  assert.doesNotMatch(file,/texture2D\(strata,vec2\(fract\(az\)/);
 });
+
+import {CITY_MAP} from "../src/citymap.ts";
+import {rankLuminaires,storeLuminaires,practicalSlots} from "../src/city-luminaires.ts";
+import {storePoint,planStoreDistrict} from "../src/citystore-layout.ts";
+test("parking geometry and shaded receivers share the exact same physical lamp head and height",()=>{
+ const store=CITY_MAP.landmarks.find(l=>l.kind==="department-store");
+ const plan=planStoreDistrict(store),sources=storeLuminaires(store);
+ assert.ok(sources.length>=8);assert.equal(sources.length,plan.lamps.length);
+ for(let i=0;i<plan.lamps.length;i++){
+   const a=plan.lamps[i],l=sources[i],p=storePoint(store,a.u+a.toward*1.39,a.v);
+   assert.equal(l.tipX,p.x);assert.equal(l.tipZ,p.z);assert.equal(l.height,a.h-.18);
+   assert.equal(lampMood(l).hex,0xffe6c6);
+   const nearby=rankLuminaires(sources,p.x,p.z);assert.strictEqual(nearby[0],l);
+   const uniforms=practicalLight(true);uniforms.update(nearby,155.5);
+   assert.ok(Math.abs(uniforms.heights[0]-l.height)<1e-5);assert.equal(uniforms.lamps[0].y,p.z+155.5);
+ }
+});
+test("local material highlights keep fixture IDs through reorder and fade before reassignment",()=>{
+ const q=i=>({x:i*15,z:12,tipX:i*15+1,tipZ:12,heading:1,radius:14});
+ const [a,b,c]=[q(0),q(1),q(2)],track=practicalSlots();
+ const snap=(ls,dt)=>track(ls,dt).map(s=>[s.at,s.power]);
+ assert.deepEqual(snap([a,b],0),[[a,1],[b,1]]);
+ assert.deepEqual(snap([b,a],1/60),[[a,1],[b,1]]);
+ let state=snap([b,c],1/60);assert.deepEqual(state,[[a,.875],[b,1]]);
+ for(let i=0;i<6;i++)state=snap([b,c],1/60);
+ assert.deepEqual(state,[[a,.125],[b,1]]);
+ assert.deepEqual(snap([b,c],1/60),[[c,.125],[b,1]]);
+ for(let i=0;i<15;i++)state=snap([],1/60);
+ assert.deepEqual(state,[[null,0],[null,0]]);
+});
+test("real material shader chains incidence, beam cutoff and exposure",()=>{
+ const l=practicalLight(true),a=new T.MeshBasicMaterial();l.install(a);const b=T.ShaderLib.basic;
+ const p={vertexShader:b.vertexShader,fragmentShader:b.fragmentShader,uniforms:{}};a.onBeforeCompile(p,{});
+ l.beam.set(8,0,Math.PI/2,1);assert.deepEqual(p.uniforms.dippedDriver.value.toArray(),[8,0,Math.PI/2,1]);
+ assert.equal((p.vertexShader.match(/practicalWash=streetWash/g)||[]).length,1);
+ for(const token of ["dFdx(practicalWorld)","dippedBody(practicalWorld)","#include <tonemapping_fragment>"])assert.ok(p.fragmentShader.includes(token));
+ l.beam.w=0;assert.equal(p.uniforms.dippedDriver.value.w,0);
+});
