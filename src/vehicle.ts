@@ -64,6 +64,7 @@ export class Vehicle {
   private brakeInput = 0;
   private rearLock = 0;
   private handbrakeWasDown = false;
+  private handbrakeArmed = false;
   private flickSide = 0;
   private flickAge = 0;
   private driveDirection = 1;
@@ -82,6 +83,7 @@ export class Vehicle {
   }
   drive(dt: number, keys: Set<string>) {
     if(!Number.isFinite(dt)||dt<=0)return;
+    dt=Math.min(.25,dt);
     const steps=Math.max(1,Math.ceil(dt*120-1e-8));
     for(let i=0;i<steps;i++)this.driveTick(dt/steps,keys);
   }
@@ -109,20 +111,35 @@ export class Vehicle {
     this.gasInput += (driveCommand-this.gasInput)*(1-Math.exp(-dt*(driveCommand?15:30)));
     if(reverse)this.driveDirection=-1;
     else if(gas)this.driveDirection=1;
-    const power = this.braking||this.gasInput<=.025 ? 0 : this.driveDirection<0
+    const requestedPower = this.braking||this.gasInput<=.025 ? 0 : this.driveDirection<0
       ? -Math.max(0,4800-abs*490)*this.gasInput
       : Math.min(9900,183000/Math.max(1,abs))*this.gasInput;
     const sideslip = Math.atan2(v,Math.max(3,abs));
+    // Traction-control limits excessive powered wheelspin, not body angle.
+    // Progressively ease engine torque beyond the rear-tyre slip band;
+    // the recovering tyre itself provides the lateral force.
+    const excessive=clamp((Math.abs(this.slip)-.51)/.32,0,1)*clamp(this.slide*1.35,0,1);
+    const torqueDelivery=1-.42*excessive;
+    const power=requestedPower>0?requestedPower*torqueDelivery:requestedPower;
+    // Short, nimble models retain their stronger turn-in. At motorway
+    // speed their extra drift gain tapers progressively toward stock grip.
+    const fast=clamp((abs-19)/22,0,1);
+    const effectiveDrift=this.tuning.drift>1
+      ? 1+(this.tuning.drift-1)*(1-.83*fast):this.tuning.drift;
     const speedGate=clamp((u-5.5)/4,0,1);
     // A real handbrake tap or deliberate steering feint is needed to
     // initiate oversteer. A single ordinary lane-shift is never auto-drift.
+    if(this.handbrake&&!this.handbrakeWasDown)this.handbrakeArmed=true;
+    if(!this.handbrake)this.handbrakeArmed=false;
     this.flickAge=Math.max(0,this.flickAge-dt);
     if(rawTurn&&this.flickSide&&rawTurn!==this.flickSide&&Math.abs(turn)>.29)
       this.flickAge=.28;
     if(rawTurn)this.flickSide=rawTurn;
     if(!this.slideSide||this.slide<.055&&Math.abs(this.slip)<.13){
       const feint=gas&&!stop&&this.flickAge>0&&Math.abs(sideslip)>.095&&u>10&&rawTurn&&rawTurn*r>=-.15;
-      if(speedGate>0&&rawTurn&&((this.handbrake&&!this.handbrakeWasDown)||feint))this.slideSide=rawTurn;
+      if(speedGate>0&&rawTurn&&((this.handbrake&&this.handbrakeArmed)||feint)){
+        this.slideSide=rawTurn;this.handbrakeArmed=false;
+      }
       else if(this.slide<.055&&!this.handbrake)this.slideSide=0;
     }
     const opposing=!!rawTurn&&!!this.slideSide&&this.slide>.035&&rawTurn!==this.slideSide;
@@ -138,7 +155,7 @@ export class Vehicle {
     const lockRequest=Number(this.handbrake)*(opposing?.18:1);
     this.rearLock+=(lockRequest-this.rearLock)*(1-Math.exp(-dt*(lockRequest>this.rearLock?32:11)));
     this.handbrakeWasDown=this.handbrake;
-    const maxAngle=(.565/(1+.0078*u*u)+.009+this.slide*.20*this.tuning.drift)*this.tuning.steer;
+    const maxAngle=(.565/(1+.0078*u*u)+.009+this.slide*.20*effectiveDrift)*this.tuning.steer;
     // On the straight procedural highway the assist guides velocity toward a
     // manageable lateral pace; parking/free manoeuvres keep full body physics.
     const angle=this.yaw-this.assistHeading;
@@ -146,9 +163,9 @@ export class Vehicle {
     const roadWeight=this.roadAssist
       ? clamp((u-6)/9,0,1)*clamp((1.9-Math.abs(heading))/.78,0,1)
       : 0;
-    const pathSpeed=turn*5.3*(1-this.slide*.86)*this.tuning.steer;
+    const pathSpeed=turn*5.3*(clamp(1-this.slide*1.08,.06,1))*this.tuning.steer;
     const lateralAim=clamp(pathSpeed/Math.max(9,u),-.23,.23);
-    const desiredSlip=-this.slideSide*this.slide*.40*this.tuning.drift;
+    const desiredSlip=-this.slideSide*this.slide*.40*effectiveDrift;
     const aimHeading=lateralAim-desiredSlip;
     const headingError=aimHeading-heading;
     const roadAngle=clamp(headingError*(3.7*wheelbase/Math.max(9,abs)), -maxAngle,maxAngle);
@@ -160,7 +177,7 @@ export class Vehicle {
     // as rear angle develops. A/D left/right reversal remains immediate.
     const rackBlend=clamp(this.slide*1.35,0,1)*clamp((u-5)/6,0,1);
     const freeYawTarget=this.slideSide*clamp(7.5/Math.max(8,abs),.12,.65);
-    const roadYawTarget=clamp(headingError*4.4,-1.30,1.30);
+    const roadYawTarget=clamp(headingError*1.8,-1.30,1.30);
     const yawTarget=freeYawTarget*(1-roadWeight)+roadYawTarget*roadWeight;
     const axleHeading=Math.atan2(v+1.37*r,Math.max(2.4,u));
     const rearSlip=Math.atan2(v-1.48*r,Math.max(2.4,u));
@@ -168,13 +185,13 @@ export class Vehicle {
     const initiateRack=turn*maxAngle;
     // Finite tyre slip: more angle asks for earlier countersteer and yaw
     // braking, less angle keeps the front axle pulling into the corner.
-    const catchRack=axleHeading+clamp((yawTarget-r)*.21
+    const catchRack=axleHeading+clamp((yawTarget-r)*.18
       +this.slideSide*clamp(-slipError*.64-.06,-.18,.06),-.29,.29);
     const lockedRack=initiateRack+(catchRack-initiateRack)*clamp(Math.abs(rearSlip)/.40,0,1)*.86;
     const driftRack=opposing?(catchingOnPower
       ? catchRack+rawTurn*.075:axleHeading+rawTurn*.18):(initiating?lockedRack:catchRack);
     const target=clamp((requested+assist)*(1-rackBlend)+driftRack*rackBlend,-.56,.56);
-    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?14:19)*this.tuning.response));
+    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?12+2*rackBlend:19)*this.tuning.response));
     // Friction circles at four contact patches. Load shifts with measured acceleration.
     let fx = -0.43 * u * abs - 195 * Math.tanh(u * 2),
       fy = 0,
@@ -215,8 +232,8 @@ export class Vehicle {
       // The transition between sliding and rolling grip is continuous, so
       // releasing the handbrake doesn't jump from a locked tyre to full grip.
       const lock=front?0:this.rearLock;
-      const driftDrive=this.slide*this.gasInput*(1-lock);
-      const rollingGrip=normal*this.tuning.grip*(front?.96:.96-driftDrive*.12*this.tuning.drift);
+      const driftDrive=this.slide*this.gasInput*torqueDelivery*(1-lock);
+      const rollingGrip=normal*this.tuning.grip*(front?.96:.96-driftDrive*.12*effectiveDrift);
       const grip=rollingGrip*(1-lock)+normal*this.tuning.grip*.59*lock;
       let drive =
         power *
@@ -226,7 +243,7 @@ export class Vehicle {
       // Powered rear tyres retain longitudinal traction but lose lateral
       // authority as the contact patch enters combined slip.
       let corner = -grip * Math.tanh((front ? 10 : 12) * slip)*
-        (front?1:Math.max(.09,1-driftDrive*.86*this.tuning.drift));
+        (front?1:Math.max(.09,1-driftDrive*.855*effectiveDrift));
       if(lock>.001){
         const scale=grip/Math.max(1,Math.hypot(longitudinal,transverse));
         drive=drive*(1-lock)-longitudinal*scale*lock;
