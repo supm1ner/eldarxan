@@ -9,6 +9,7 @@ import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
 import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urbanassets.ts";
 import { streetAtlas,StreetDetails } from "./citydetails.ts";
+import {avenueMaterials,addAvenue} from "./cityavenue.ts";
 import {Architecture,architectureMaterial} from "./cityarchitecture.ts";
 import { nightSky } from "./world.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
@@ -30,7 +31,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const signMap=new T.CanvasTexture(signCanvas);signMap.colorSpace=T.SRGBColorSpace;
  const crossSignMat=new T.MeshBasicMaterial({map:signMap,side:T.DoubleSide}),signGeo=new T.PlaneGeometry(.86,.86);
  const benchTemplate=urbanProp(assets.bench,0,0,0,1.8,.04,.82),utilityTemplate=urbanProp(assets.utility,0,0,0,1.15,.04,.82);
- const humanScale=streetAtlas();
+ const humanScale=streetAtlas(),avenue=avenueMaterials();
  const corona=document.createElement("canvas");corona.width=corona.height=32;const cc=corona.getContext("2d")!;
  const gradient=cc.createRadialGradient(16,16,0,16,16,16);
  for(const [a,b] of [[0,"#ffffff"],[.11,"#ffe1b9cc"],[.31,"#efbb7f54"],[.65,"#d89d571d"],[1,"#00000000"]] as const)gradient.addColorStop(a,b);
@@ -75,6 +76,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
       details.tree(p.x+u*cs+n*sn,p.z-u*sn+n*cs,6.2+(v%19)*.14,p.angle+v*.01,v%3);
     }
   }
+  owned.push(...addAvenue(g,c,avenue));
   const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[],lights:number[]=[];
   for(const l of c.lamps){
     const d=Math.hypot(l.x-l.tipX,l.z-l.tipZ);
@@ -90,7 +92,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     // straddling a station emit only once; never cover intersection aprons.
     const ring=["mkad","ttk","garden","boulevard"].indexOf(s.road.id.split(":")[0]);
     const station=78+Math.ceil((s.s0-78)/590)*590;
-    if(ring>=0&&station>=70&&station<s.s0+s.length&&station<s.road.length-65){
+    if(ring>0&&station>=70&&station<s.s0+s.length&&station<s.road.length-65){
       const t=station-s.s0,x=s.a.x+s.ux*t,z=s.a.z+s.uz*t,h=s.road.width*.5;
       const a=Math.atan2(-s.ux,-s.uz),inner=ring===3,step=inner?3.9:6.25;
       for(const d of [-1,1]){
