@@ -89,11 +89,61 @@ export class Architecture {
    this.rect([x1,y,z1],[x1,y,z2],[a,peak,z],[a,peak,z],12,c,.75);
    this.rect([x2,y,z2],[x2,y,z1],[b,peak,z],[b,peak,z],12,c,.67);
  }
+ // Extrude the *actual* skyline, not a flat ornament pasted on a box.
+ // Profile runs left to right with a flat base. Repeated steep glazed rises
+ // on workshop roofs face north in local space, with a masonry end gable.
+ private roofMonitor(x:number,y:number,z:number,w:number,d:number,rise:number,teeth:number,frontSign:number,wall:number){
+   const face=z+frontSign*d*.5,back=z-frontSign*d*.5,interval=w/teeth,l=x-w*.5;
+   for(let i=0;i<teeth;i++){
+    const a=l+i*interval,b=a+interval*.25,c=a+interval,top=y+rise;
+    for(const [zz,light] of [[face,.94],[back,.63]] as const)this.rect([a,y,zz],[c,y,zz],[b,top,zz],[b,top,zz],3,wall,light);
+    this.rect([b,top,face],[c,y,face],[c,y,back],[b,top,back],12,0x80939d,.88);
+    this.rect([a,y,back],[a,y,face],[b,top,face],[b,top,back],5,0xb5c6cb,.98);
+    const bars=this.high?4:2;
+    for(let j=0;j<=bars;j++){
+      const zz=face+(back-face)*j/bars,k=zz+(j===bars?1:-1)*frontSign*.09;
+      this.rect([a,y+.012,k],[a,y+.012,zz],[b,top+.015,zz],[b,top+.015,k],15,0x7f9199,.87);
+    }
+    this.rect([b-.06,top+.014,face],[b+.12,top+.014,face],[b+.12,top+.014,back],[b-.06,top+.014,back],15,0xafbdc0,.95);
+   }
+ }
+ // Chamfered mansard with inset dormers and standing seams. The front
+ // profile has two slopes, so even an entirely unlit roof has a real eave.
+ private mansard(wg:Wing,y:number,sign:number,col:number){
+   const {x,z,w,d}=wg,rise=Math.min(3.55,w*.32,d*.29),hip=Math.min(w*.16,1.9);
+   const ring=(sx:number,sz:number,h:number):V[]=>[[-1,1],[1,1],[1,-1],[-1,-1]].map(([i,j])=>[x+i*sx*.5,h,z+j*sz*.5]);
+   const e=ring(w+.06,d+.06,y),k=ring(w-hip,d-Math.min(d*.28,3.8),y+rise*.78),c=ring(w-hip*1.72,d*.41,y+rise);
+   for(let i=0;i<4;i++){const j=(i+1)%4;this.rect(e[i],e[j],k[j],k[i],12,0x758785,i%2?.86:.98);this.rect(k[i],k[j],c[j],c[i],12,0x8c9996,.84);}
+   this.rect(c[0],c[1],c[2],c[3],12,0x8c9996,.94);
+   const count=w>10.9?2:1,depth=Math.min(d*.07,.7);
+   for(let i=0;i<count;i++){
+    const cx=x+(i-(count-1)*.5)*w*.36,cz=z+sign*(d*.5-depth),face=cz+sign*.22,behind=cz-sign*1.12,span=Math.min(1.66,w*.20),bottom=y+.13,lintel=y+rise*.51,crown=lintel+.48,l=cx-span*.5,r=cx+span*.5;
+    this.rect([l,bottom,face],[r,bottom,face],[r,lintel,face],[l,lintel,face],15,col,.85);
+    this.rect([l+.14,bottom+.14,face+sign*.012],[r-.14,bottom+.14,face+sign*.012],[r-.14,lintel-.08,face+sign*.012],[l+.14,lintel-.08,face+sign*.012],(wg.slot+i)%3===0?9:5,0xdedbc8,.96);
+    this.rect([l,lintel,face],[r,lintel,face],[cx,crown,face],[cx,crown,face],0,col,.91);
+    this.rect([l-.12,lintel,face+sign*.09],[cx,crown+.04,face+sign*.09],[cx,crown+.04,behind],[l-.12,lintel,behind],12,0x657879,.91);
+    this.rect([cx,crown+.04,face+sign*.09],[r+.12,lintel,face+sign*.09],[r+.12,lintel,behind],[cx,crown+.04,behind],12,0x80908f,.96);
+   }
+ }
+ // Prefabricated stair tower: split landings in a continuous vertical
+ // recess distinguish a stairwell from neighboring flats, even at distance.
+ private stairwell(x:number,z:number,w:number,d:number,y:number,h:number,sign:number,col:number,seed:number){
+   if(h-y<5.2)return;
+   const cw=Math.min(3.6,w*.34),center=x+(seed%2?1:-1)*w*.19,face=z+sign*(d*.5+.035),front=face+sign*.22,behind=face-sign*.72,bottom=y+.15,cap=h+1.55,steps=Math.max(2,Math.round((cap-bottom)/3.12));
+   this.rect([center-cw*.5,bottom,front],[center+cw*.5,bottom,front],[center+cw*.5,cap,front],[center-cw*.5,cap,front],2,col,.82);
+   for(const e of [-1,1]){const xx=center+cw*.5*e;this.rect([xx,bottom,behind],[xx,bottom,front],[xx,cap,front],[xx,cap,behind],15,col,.64);}
+   const strip=cw*.31,face2=front+sign*.02;
+   for(let j=0;j<steps;j++){
+     const yy=bottom+(j+.21)*(cap-bottom)/steps,hh=(cap-bottom)/steps*.47,land=center+(j%2?1:-1)*cw*.13,hol=j%3===seed%3;
+     this.rect([land-strip*.5,yy,face2],[land+strip*.5,yy,face2],[land+strip*.5,yy+hh,face2],[land-strip*.5,yy+hh,face2],hol?9:5,hol?0xdbd3b3:0xc2cccf,hol?.90:.76);
+   }
+   this.box(center,cap+.15,face-sign*d*.095,cw+.38,.30,d*.2+.53,12,0x79868a);
+ }
  private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails,partySides=0){
    const B=this.current,ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
    for(let face=0;face<4;face++){
     const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-(kind===2?.18:.30);
-    const front=(face===0&&B.front>0)||(face===2&&B.front<0),fine=this.high&&(front||face%2===1&&kind===2),shade=[.88,.75,.66,.82][face],wall=pal[0],edge=pal[1],tile=kind===0||kind===3?0:kind===1?2:1;
+    const front=(face===0&&B.front>0)||(face===2&&B.front<0),fine=this.high&&(front||face%2===1&&kind===2),shade=[.88,.75,.66,.82][face],wall=pal[0],edge=pal[1],tile=kind===3?3:kind===0?0:kind===1?2:1;
     const commercial=!!ground&&!!details&&(front||((kind===0||kind===3)&&face%2===1&&seed%5===1));
     const P=(u:number,v:number,ext:number):V=>[x+tx*u+nx*ext,v,z+tz*u+nz*ext];
     const q=(l:number,b:number,r:number,t:number,dep:number,slot:number,col:number,light=shade)=>this.rect(P(l,b,dep),P(r,b,dep),P(r,t,dep),P(l,t,dep),slot,col,light);
@@ -166,6 +216,16 @@ export class Architecture {
       // Recessed doors, sign over the actual shop width, and real stone piers
       // between units. A corner block can wrap its front onto the side street.
       details.panel(B.x+pos[0]*cs+pos[2]*sn,pos[1],B.z-pos[0]*sn+pos[2]*cs,f.width-.09,shopH,B.angle+face*Math.PI/2,f.slot);
+      // Folded metal shop canopy has a visible underside, fascia and
+      // return at either end; units not open at night keep their shutter.
+      if((f.slot===1||f.slot===3||f.slot===6)&&kind!==2){
+       const left=f.left+.09,right=f.left+f.width-.09,from=back+.08,to=depth+.46,hh=lower+shopH*.74,
+             fabric=f.slot===3?0x7b3936:f.slot===6?0x485b4d:0x705952;
+       this.rect(P(left,hh+.14,from),P(right,hh+.14,from),P(right,hh-.01,to),P(left,hh-.01,to),15,fabric,1.05);
+       q(left,hh-.15,right,hh-.015,to,15,fabric,.81);
+       this.rect(P(left,hh+.14,from),P(left,hh-.15,to),P(left,hh-.008,to),P(left,hh-.008,to),15,fabric,.82);
+       this.rect(P(right,hh+.14,from),P(right,hh-.15,to),P(right,hh-.008,to),P(right,hh-.008,to),15,fabric,.67);
+      }
       const pier=.12;
       if(this.high){
        trim(f.left-pier,lower,f.left+.08,top,back,depth+.045,15,pal[1]);
@@ -195,8 +255,11 @@ export class Architecture {
      const wp=makePalette(wing.slot),height=base+wing.h;
      this.facade(wing.x,wing.z,wing.w,wing.d,base,wing.h,k,wp,s+wing.slot*23,undefined,(i<wings.length-1?1:0)|(i>0?2:0));
      if(k===0){
-       this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
+       if(wing.slot%3!==0)this.mansard(wing,height+.06,p.front,wp[1]);
+       else this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
        if(wing.slot%3===1)this.box(wing.x-wing.w*.17,height+1.10,wing.z+wing.d*.08,.62,1.95,.88,0,wp[0]);
+     }else if((s+i)%4<2){
+       this.roofMonitor(wing.x,height+.10,wing.z,wing.w*.94,wing.d*.84,Math.min(2.75,wing.w*.22),(wing.w>12?3:2),p.front,wp[0]);
      }else if(wing.slot%3!==0){
        this.roof(wing.x,height+.07,wing.z,wing.w+.05,wing.d+.05,Math.min(1.75,wing.w*.12));
      }else this.box(wing.x,height+.27,wing.z,Math.min(2.6,wing.w*.28),.53,wing.d*.26,12,wp[2]);
@@ -213,9 +276,11 @@ export class Architecture {
    this.facade(0,0,w,d,0,base,k,pal,s,details);
    this.facade(dir*w*.245,-p.front*d*.048,w*.43,d*.88,base,upper,k,makePalette((s+2)%6),s+7);
    this.facade(-dir*w*.24,-p.front*d*.064,w*.443,d*.83,base,upper-step,k,makePalette((s+5)%6),s+19);
+   this.stairwell(dir*w*.245,-p.front*d*.048,w*.43,d*.88,base,h,p.front,makePalette((s+4)%6)[1],s);
    this.box(dir*w*.245,h+.50,0,p.roof,.96,p.roof*.78,15,pal[2]);this.box(-dir*w*.24,h-step+.48,0,p.roof*.85,.85,p.roof*.72,12,pal[2]);
   }else{
    this.facade(0,0,w,d,0,h,k,pal,s,details);
+   this.stairwell(0,0,w,d,Math.min(h*.60,3.6),h,p.front,pal[1],s);
    this.box(-w*.20,h+.51,0,p.roof,1.02,p.roof*.88,15,pal[2]);
   }
  }
