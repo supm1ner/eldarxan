@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const html=await readFile(new URL('../dist/ELDARHANKA.html',import.meta.url),'utf8');
 assert.ok(Buffer.byteLength(html)<32*1024*1024,'Portable HTML exceeds 32 MiB');
-assert.match(html,/<small id="version">[^<]*V0\.4\.5<\/small>/);
+assert.match(html,/<small id="version">[^<]*V0\.4\.6<\/small>/);
 assert.match(html,/<template id="asset-notices">/);assert.match(html,/OpenStreetMap contributors/);
 assert.match(html,/Ddiaz Design/);assert.match(html,/CC BY-NC-SA 4\.0/);
 const models=[...html.matchAll(/"\.\/models\/[^"\n]+?\.glb":"data:model\/gltf-binary;base64,([A-Za-z0-9+/=]+)"/g)];
