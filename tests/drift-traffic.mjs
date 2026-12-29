@@ -363,3 +363,24 @@ test("clean countersteer crosses a neutral gap without points and links the next
  for(let i=0;i<8;i++){assert.deepEqual(judgeTicks(j,24),[]);assert.deepEqual(judgeTicks(j,20,1,{lateral:0,slip:0}),[]);}
  assert.equal(j.segments,0);
 });
+
+import {CityRace} from "../src/cityrace.ts";
+test("city graph: left and right slides pay only once per completed section, then actual countersteer settles",()=>{
+ for(const speed of [15,25,40])for(const side of ["KeyA","KeyD"]){
+   const r=new CityRace({roadId:"mkad:0",offset:100});r.speed=speed;
+   step(r,48,"KeyW",side,"Space");assert.equal(r.points,0);
+   step(r,126,"KeyW",side);
+   const awards=r.drainEvents();
+   assert.ok(awards.length>=1&&awards.every(e=>e.type==="drift"));
+   assert.ok(awards.every(e=>e.seconds>=DRIFT_SECONDS&&Math.sign(e.angle)===(side==="KeyA"?1:-1)));
+   assert.ok(r.points>15&&r.isOnRoad);
+   const credited=r.points;
+   step(r,42,"KeyW",side==="KeyA"?"KeyD":"KeyA");step(r,240,"KeyW");
+   assert.equal(r.driftStatus.state,"idle");
+   assert.ok(Math.abs(r.driftStatus.angle)<1&&r.isOnRoad);
+   assert.ok(r.drainEvents().every(e=>e.type!=="impact"));
+   const settled=r.points;
+   step(r,60,"KeyW");
+   assert.ok(settled>=credited&&r.points===settled);
+ }
+});
