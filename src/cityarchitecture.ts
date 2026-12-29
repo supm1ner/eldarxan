@@ -190,7 +190,8 @@ export class Architecture {
     q(0,1,yy,yy+pitch,0,kind===0?0:15,col);
     q(kind===0?.12:.025,kind===0?.88:.975,yy+pitch*(kind===0?.21:.12),yy+pitch*.85,.016,win,0xe3e6e1);
     if(i===1&&this.high)q(.485,.511,yy+pitch*.15,yy+pitch*.85,.035,15,kind===0?col:0x5d7079);
-    q(0,1,yy+pitch*.9,yy+pitch*.96,.05,15,col,side*1.12);
+    // The narrow second drip lip is subpixel at the far tier.
+    if(this.high||j%2===0)q(0,1,yy+pitch*.9,yy+pitch*.96,.05,15,col,side*1.12);
    }
    q(-.016,1.016,t-.07,t+.13,.055,15,col,side*1.13);
    this.rect(path(a,k,0,t+.13,.055),path(a,k,1,t+.13,.055),[x+k[0],t+.22,z],[x+a[0],t+.22,z],12,0x84949a,.99);

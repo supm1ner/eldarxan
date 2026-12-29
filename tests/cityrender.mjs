@@ -164,3 +164,13 @@ test("windows carry a bounded world-space tangent; roof and oriel profiles are n
  assert.ok(angledGlass>6,"canted bays present from real parcels");
  assert.ok(pitchedRoofs>6,"three-dimensional roof profiles");
 });
+
+test("the largest real stepped-office parcel stays inside both geometry budgets",async()=>{
+ const {Architecture}=await import("../src/cityarchitecture.ts"),{StreetDetails}=await import("../src/citydetails.ts");
+ const p=[...cityChunks().values()].flatMap(c=>c.buildings).find(b=>b.variant===42268);
+ assert.ok(p,"reference office parcel remains in the city plan");
+ for(const [fine,limit] of [[true,6500],[false,4800]]){
+   const b=new Architecture();b.build(p,new StreetDetails(),fine);
+   assert.ok(b.index.length/3<limit,`parcel ${p.variant}, fine=${fine}: ${b.index.length/3} faces`);
+ }
+});
