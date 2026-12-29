@@ -6,9 +6,16 @@ import { repeatTexture, type UrbanAssets } from "./urbanassets.ts";
 
 export type Surface=0|1|2|3|4; // asphalt, white, yellow, pavers, frozen water
 export class SurfaceBuilder{
-  readonly vertices:number[]=[];readonly kinds:number[]=[];
+  readonly vertices:number[]=[];readonly kinds:number[]=[];readonly laneCoords:number[]=[];
+  axis:RoadSlice|undefined;
+  private uv(p:CityPoint){
+    const s=this.axis;if(!s){this.laneCoords.push(0,0,-1);return}
+    const dx=p.x-s.a.x,dz=p.z-s.a.z;
+    const along=s.s0+dx*s.ux+dz*s.uz;
+    this.laneCoords.push(((dx*s.nx+dz*s.nz)+s.road.width*.5)/(s.road.width/s.road.lanes),along,Math.min(along,s.road.length-along)-s.road.width*.5);
+  }
   tri(a:CityPoint,b:CityPoint,c:CityPoint,y:number,kind:Surface){
-    this.vertices.push(a.x,y,a.z,b.x,y,b.z,c.x,y,c.z);this.kinds.push(kind,kind,kind);
+    this.vertices.push(a.x,y,a.z,b.x,y,b.z,c.x,y,c.z);this.kinds.push(kind,kind,kind);this.uv(a);this.uv(b);this.uv(c);
   }
   quad(a:CityPoint,b:CityPoint,c:CityPoint,d:CityPoint,y:number,kind:Surface){this.tri(a,b,c,y,kind);this.tri(a,c,d,y,kind);}
   disk(center:CityPoint,r:number,y:number,kind:Surface,n=20){
@@ -24,7 +31,7 @@ export class SurfaceBuilder{
   geometry(){
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(this.vertices,3));
-    g.setAttribute("surfaceKind",new T.Float32BufferAttribute(this.kinds,1));g.computeBoundingSphere();return g;
+    g.setAttribute("laneCoords",new T.Float32BufferAttribute(this.laneCoords,3));g.setAttribute("surfaceKind",new T.Float32BufferAttribute(this.kinds,1));g.computeBoundingSphere();return g;
   }
 }
 function section(s:RoadSlice,t0:number,t1:number,b:SurfaceBuilder,half:number,offset:number,y:number,k:Surface){
@@ -38,12 +45,12 @@ export function roadsInChunk(c:Chunk){
     b.strip(s.a,s.b,s.nx,s.nz,CITY_MAP.river.width/2,-.018,4);b.disk(s.a,CITY_MAP.river.width/2,-.018,4,12);
   }
   for(const s of c.roads){
-    const r=s.road,h=r.width*.5;
+    b.axis=s;const r=s.road,h=r.width*.5;
     // A strip plus round joins matches the union of finite-width segment
     // capsules used by insideDrivable, even on turns/intersections.
     b.strip(s.a,s.b,s.nx,s.nz,h,.008,0);
-    b.disk(s.a,h,.008,0,12);
-    if(s.s0+s.length>=r.length-1e-5)b.disk(s.b,h,.008,0,12);
+    b.disk(s.a,h,.006,0,12);
+    if(s.s0+s.length>=r.length-1e-5)b.disk(s.b,h,.006,0,12);
     const junction=Math.min(r.length*.28,Math.max(8,h+5));
     const lo=Math.max(0,junction-s.s0),hi=Math.min(s.length,r.length-junction-s.s0);
     if(hi<=lo)continue;
@@ -69,6 +76,7 @@ export function roadsInChunk(c:Chunk){
       }
     }
   }
+  b.axis=undefined;
   for(const q of c.crossings){
     const P=(along:number,across:number)=>({x:q.point.x+q.axis.x*along+q.normal.x*across,z:q.point.z+q.axis.z*along+q.normal.z*across});
     // Raised only above the road paint; a full 3.4m zebra across the actual
@@ -107,12 +115,12 @@ export function citySurfaceMaterial(assets:UrbanAssets){
     lamps:{value:lamps},driver:{value:new T.Vector4()},clock:{value:0}
    },
    vertexShader:`
-    attribute float surfaceKind;varying float k;varying vec2 absolute;varying vec3 sceneP;
-    void main(){k=surfaceKind;absolute=position.xz;sceneP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+    attribute float surfaceKind;attribute vec3 laneCoords;varying vec3 lane;varying float k;varying vec2 absolute;varying vec3 sceneP;
+    void main(){lane=laneCoords;k=surfaceKind;absolute=position.xz;sceneP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
    `,
    fragmentShader:`
     uniform sampler2D road,normalMap0,roughMap0,tiles;uniform vec4 lamps[12],driver;uniform float clock;
-    varying float k;varying vec2 absolute;varying vec3 sceneP;
+    varying float k;varying vec2 absolute;varying vec3 lane;varying vec3 sceneP;
     void main(){
       vec2 uv=absolute*.5;
       vec3 sampleRoad=texture2D(road,uv).rgb;
@@ -128,12 +136,32 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         float wave=sin(absolute.x*.71+absolute.y*.34+clock*.14)*sin(absolute.y*.77-absolute.x*.15);
         base=vec3(.009,.027,.044)*(1.+wave*.11);
       }
-      float pool=0.;
+      vec3 viewDir=normalize(cameraPosition-sceneP);
+      vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
+      float coarse=texture2D(roughMap0,absolute*.081).r,mottle=texture2D(road,absolute*.059).g;
+      float wet=clamp((1.-rough)*.46+coarse*.61+mottle*1.6-.22,.08,.91);
+      if(k<.5){
+        float track=abs(abs(fract(lane.x)-.5)-.225);
+        float linearRun=smoothstep(7.,28.,lane.z);
+        float tire=(1.-smoothstep(.038,.175,track))*(.29+.71*coarse)*linearRun;
+        wet=clamp(wet+.18*tire,0.,1.);base*=1.-.14*tire;
+        float tar=1.-smoothstep(.015,.056,abs(fract(lane.y/61.+.043*sin(absolute.x*.48))-.5));
+        base*=1.-tar*.12*linearRun;
+      }
+      if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);
+      float pool=0.,streak=0.;
       for(int i=0;i<12;i++){
         vec2 q=absolute-lamps[i].xy;
         float rad=lamps[i].z;
         float d=dot(q,q)/(rad*rad);
         float a=max(0.,1.-d*.25);pool+=lamps[i].w*a*a/(1.+d*1.75);
+        // Lamp glints broaden across the viewing axis and stretch towards
+        // the eye. No reflection render target or additional scene pass.
+        float longitudinal=dot(q,alongView),crosswise=dot(q,acrossView)+relief.x*.24;
+        float footprint=.52+max(longitudinal,0.)*.061;
+        float crossTerm=max(0.,1.-abs(crosswise)/footprint);
+        streak+=lamps[i].w*crossTerm*crossTerm*smoothstep(-1.7,2.4,longitudinal)/(1.+longitudinal*longitudinal*.0075);
+
       }
       pool=min(pool,1.35);
       vec2 p=absolute-driver.xy;
@@ -144,12 +172,13 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       vec3 color=base*(vec3(.16,.20,.30)+pool*vec3(1.15,.74,.4));
       color+=h*(base*1.85+vec3(.022,.032,.044));
       if(k<.5){
-        float fresnel=1.-abs(normalize(cameraPosition-sceneP).y);
-        color+=pool*pow(fresnel,4.)*(1.-rough*.62)*vec3(.025,.016,.008);
+        float fresnel=1.-abs(viewDir.y);
+        color+=pool*fresnel*fresnel*wet*vec3(.034,.025,.018);
+        color+=streak*wet*(.50+.50*rough)*fresnel*fresnel*vec3(.48,.32,.18);
       }
       if(k>3.5)color+=vec3(.004,.008,.015)+pool*.022;
-      float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.000082);
-      gl_FragColor=vec4(mix(color,vec3(.005,.008,.018),fog),1.);
+      float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.000061);
+      gl_FragColor=vec4(mix(color,vec3(.0065,.011,.022),fog),1.);
       #include <colorspace_fragment>
     }
     `
