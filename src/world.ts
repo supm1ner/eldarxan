@@ -62,7 +62,10 @@ function cloudMap(){
     const density=.47*f(u,v,10,8)+.31*f(u,v,21,17)+.16*f(u,v,45,33)+.06*f(u,v,80,54);
     const i=4*(y*w+x);data.data[i]=density*255;data.data[i+1]=f(u+.1,v,14,22)*255;data.data[i+2]=0;data.data[i+3]=255;
   }
-  c.putImageData(data,0,0);clouds=new T.CanvasTexture(c.canvas);clouds.wrapS=T.RepeatWrapping;return clouds;
+  c.putImageData(data,0,0);clouds=new T.CanvasTexture(c.canvas);clouds.wrapS=T.RepeatWrapping;
+  // The field is low-frequency. A mipmap's implicit azimuth derivatives at
+  // atan's branch cut would select one coarser tile and draw a vertical seam.
+  clouds.generateMipmaps=false;clouds.minFilter=T.LinearFilter;return clouds;
 }
 export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
   const dome=new T.Mesh(new T.SphereGeometry(290,40,24),new T.ShaderMaterial({
@@ -77,7 +80,7 @@ export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
     void main(){
       vec3 ray=normalize(dir-cameraPosition);float y=max(ray.y,0.);
       float az=atan(ray.x,ray.z)/6.28318530718+.5;
-      vec2 clouds=texture2D(strata,vec2(fract(az),clamp(y*.91+.23,0.,1.))).rg;
+      vec2 clouds=texture2D(strata,vec2(az,clamp(y*.91+.23,0.,1.))).rg;
       float bank=smoothstep(.36,.66,clouds.x)*(.72+.28*clouds.y);
       float nearH=exp(-y*9.);
       vec3 sky=mix(vec3(.0019,.0038,.0102),vec3(.012,.019,.032),nearH);
@@ -96,7 +99,7 @@ export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
         float elevation=asin(clamp(ray.y,-1.,1.));
         float band=(elevation+.015)/(.19+.015);
         if(band>=0.&&band<=1.){
-          vec4 skyline=texture2D(skylineMap,vec2(fract(az),band));
+          vec4 skyline=texture2D(skylineMap,vec2(az,band));
           sky=mix(sky,skyline.rgb,skyline.a*.93);
         }
       #endif
