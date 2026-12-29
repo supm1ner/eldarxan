@@ -148,6 +148,7 @@ export class Race extends Vehicle {
     const recent=this.recentContacts.get(source);
     if(recent && recent.until>this.simTime && severity<recent.peak+.15)return;
     this.recentContacts.set(source,{until:this.simTime+.38,peak:severity});
+    this.interruptDriftCarry();
     this.clearDrift();
     this.emit({
       type: "impact",
