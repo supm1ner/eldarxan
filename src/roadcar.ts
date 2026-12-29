@@ -210,7 +210,7 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      // Finite thickness black ceramic border, not a second plate covering the opening.
      const edge=.016;const dv=Math.min(.09,.012/(b-a));
      for(const [u0,u1,v0,v1] of [[0,edge,0,1],[1-edge,1,0,1],[edge,1-edge,0,dv],[edge,1-edge,1-dv,1]])
-       grid(body,2,6,(u,v)=>pane(u0+(u1-u0)*u,v0+(v1-v0)*v,.003),m.Ink,s<0);
+       grid(body,detail?2:u1-u0<.05?1:3,detail?6:v1-v0<.10?1:4,(u,v)=>pane(u0+(u1-u0)*u,v0+(v1-v0)*v,.003),m.Ink,s<0);
      grid(body,detail?5:3,detail?16:6,(u,v)=>pane(edge+(1-2*edge)*u,dv+(1-2*dv)*v,.004),m.Window,s<0);
    }
    skinStrip(prev,hi,0,1);
@@ -223,7 +223,7 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  const roofA=van?-2.12:wagon?-1.75:-.70;
  const roofB=van?.64:wagon?.44:.34;
  for(const [a,b,material] of [[lo,roofA,m.Window],[roofA,roofB,m.Paint],[roofB,hi,m.Window]] as const){
-    grid(body,detail?18:10,detail?24:12,(u,v)=>{
+    grid(body,detail?18:8,detail?24:10,(u,v)=>{
       const z=a+(b-a)*v,[,y]=windowAt(1,z,1),w=sample(roofSections,z,3),t=u*2-1;
       return [t*w,y+.038*(1-t*t),z];
     },material,true);
@@ -237,7 +237,24 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  // van divider and (traffic only) a driver occupy real depths and occlude
  // one another as the camera passes. Fold them into the existing trim draw.
  const fabric=(p:P,sz:P,tone:number,r=.02)=>{
-   const q=box(body,p,sz,m.Ink,r);q.userData.trimColor=tone;return q;
+   // The traffic LOD pays for actual seats by avoiding dozens of bevel strips
+   // on furniture behind tinted glass. Four octagonal rings keep the rounded
+   // silhouette (60 triangles versus 108 in a subdivided rounded cube).
+   let q:T.Mesh;
+   if(!detail&&r>=.016){
+     const xyz:number[]=[],tri:number[]=[];
+     const outline=[[-.78,-1],[-1,-.72],[-1,.72],[-.78,1],[.78,1],[1,.72],[1,-.72],[.78,-1]];
+     for(const [y,scale] of [[-.5,.82],[-.34,1],[.36,1],[.5,.78]]){
+       for(const [x,z] of outline)xyz.push(x*sz[0]*.5*scale,y*sz[1],z*sz[2]*.5*scale);
+     }
+     for(let j=0;j<3;j++)for(let i=0;i<8;i++){
+       const a=j*8+i,b=j*8+(i+1)%8;tri.push(a,b,b+8,a,b+8,a+8);
+     }
+     for(let i=1;i<7;i++)tri.push(0,i+1,i,24,24+i,25+i);
+     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+     g.setIndex(tri);g.computeVertexNormals();q=matMesh(body,g,m.Ink,p);
+   }else q=box(body,p,sz,m.Ink,r);
+   q.userData.trimColor=tone;return q;
  };
  const rearZ=van?-.25:wagon?-1.40:-1.10, seatZ=van?.24:.045;
  fabric([0,van?1.06:.967,rearZ-.04],[1.35,.052,van?.29:.48],0x383c3b);
@@ -278,7 +295,7 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      const crown=(.075*Math.cos(t*Math.PI*.5)+(s>0?(van?.012:.028)*Math.exp(-85*(Math.abs(t)*.5-.275)**2)*(1-Math.exp(-7*(z-1))):0))*h**3;
      return [t*w,sill(z)+(yt-sill(z))*h+crown,z+s*.010*(1-t*t)*(1-h)];
    };
-   grid(body,detail?24:14,8,(u,v)=>capAt(u*2-1,v),m.Paint,s<0);
+   grid(body,detail?24:12,8,(u,v)=>capAt(u*2-1,v),m.Paint,s<0);
    // Four millimetres of layered reflector/optic on the actual curved fascia.
    // Wrap the near end onto the adjacent fender instead of a box standing in air.
    function fittedLamp(side:number,mat:T.Material,from:number,to:number,low:number,high:number,thickness:number){
