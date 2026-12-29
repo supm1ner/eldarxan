@@ -183,3 +183,105 @@ export function roadWindow(mat:Finish,frame:T.Matrix4){
       diffuseColor.rgb*=1.-rearPane*pillar*.27;`);
   };mat.customProgramCacheKey=()=>key+'/rear-heated-glass';mat.needsUpdate=true;
 }
+
+// Authored mirror faces are already present, sharing atlas/trim geometry.
+// Mask their measured car-local surfaces; keep mesh identity and native UVs.
+export type MirrorKind='bmw-side'|'bmw-rear'|'civic-side'|'civic-rear';
+export const MIRROR_BOUNDS:Record<MirrorKind,readonly [number,number,number,number,number,number]>={
+  'bmw-side':[.822,1.039,.992,1.116,.462,.640],
+  'bmw-rear':[0,.126,1.197,1.264,.388,.427],
+  'civic-side':[.845,.991,.945,1.021,.503,.543],
+  'civic-rear':[0,.120,1.142,1.216,.016,.064]
+};
+export function nativeMirrorKind(name:string,bmw:boolean):MirrorKind|undefined{
+  if(bmw)return name==='CarP_2'?'bmw-side':name==='bmwcar_interior1'?'bmw-rear':undefined;
+  return name==='Chrome'?'civic-side':name==='Trim'?'civic-rear':undefined;
+}
+export function mirrorOptics(mat:Finish,frame:T.Matrix4,kind:MirrorKind){
+  const [x0,x1,y0,y1,z0,z1]=MIRROR_BOUNDS[kind],rear=kind.endsWith('-rear'),whole=kind==='bmw-side';
+  if(whole)mat.name='OpticalMirror';
+  mat.userData.opticalMask=true;
+  if(rear)mat.userData.opticalRear={kind,center:[0,(y0+y1)/2,(z0+z1)/2],extent:[2*x1,y1-y0]};
+  if(whole){
+    mat.color.set(0xb9c2c5);mat.map=null;
+    if(mat instanceof T.MeshStandardMaterial){mat.metalnessMap=mat.roughnessMap=null;mat.metalness=1;mat.roughness=.08;}
+    else{mat.shininess=120;mat.specular.set(0xa6b8bf);}
+  }
+  const old=mat.onBeforeCompile,key=mat.customProgramCacheKey(),normal=new T.Matrix3().getNormalMatrix(frame);
+  mat.onBeforeCompile=function(shader,r){
+    old.call(this,shader,r);
+    shader.uniforms.opticsFrame={value:frame};shader.uniforms.opticsNormal={value:normal};
+    shader.vertexShader='uniform mat4 opticsFrame; uniform mat3 opticsNormal; varying vec3 opticsLocal,opticsN;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nopticsLocal=(opticsFrame*vec4(transformed,1.)).xyz;opticsN=normalize(opticsNormal*normal);');
+    shader.fragmentShader='varying vec3 opticsLocal,opticsN;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      float opticMirrorMask=${whole?'1.':`step(${(x0-.001).toFixed(4)},abs(opticsLocal.x))*step(abs(opticsLocal.x),${(x1+.001).toFixed(4)})*
+        step(${(y0-.001).toFixed(4)},opticsLocal.y)*step(opticsLocal.y,${(y1+.001).toFixed(4)})*
+        step(${(z0-.001).toFixed(4)},opticsLocal.z)*step(opticsLocal.z,${(z1+.001).toFixed(4)})*
+        smoothstep(.60,.82,-normalize(opticsN).z)`};
+      ${rear?'float opticRearMask=opticMirrorMask;':'float opticRearMask=0.;'}
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.67,.70),opticMirrorMask); `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.065,opticMirrorMask);');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=mix(metalnessFactor,1.,opticMirrorMask);');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_fragment>','specularStrength*=opticMirrorMask;\n#include <envmap_fragment>');
+  };mat.customProgramCacheKey=()=>key+'/mirror/'+kind;mat.needsUpdate=true;
+}
+
+// Tread, narrow moulded sidewall rims and snow packed in existing grooves.
+export function moldedTyre(mat:Finish,center:T.Vector3,radius:number,halfWidth:number,snow:{value:number},packed=false){
+  const old=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.onBeforeCompile=function(shader,r){
+    old.call(this,shader,r);
+    shader.uniforms.tyreOrigin={value:center};shader.uniforms.tyreSize={value:new T.Vector2(radius,halfWidth)};shader.uniforms.tyreSnow=snow;
+    shader.vertexShader='varying vec3 tyreP,tyreN;uniform vec3 tyreOrigin;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>\ntyreP=position${packed?'':'-tyreOrigin'};tyreN=normal;`);
+    shader.fragmentShader='varying vec3 tyreP,tyreN;uniform vec3 tyreOrigin;uniform vec2 tyreSize;uniform float tyreSnow;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 localTread=${packed?'tyreP-vec3(sign(tyreP.x)*tyreOrigin.x,tyreSize.x,sign(tyreP.z)*1.45)':'tyreP'};
+      float tr=length(localTread.yz)/max(.001,tyreSize.x);
+      float sideAx=abs(localTread.x)/max(.001,tyreSize.y);
+      float theta=atan(localTread.y,localTread.z);
+      float turn=theta*16.87042397+fract(sideAx)*.38;
+      float treadFilter=1.-smoothstep(.2,.8,fwidth(turn));
+      float blocks=1.-smoothstep(.035,.12,abs(fract(turn+.5)-.5));
+      float bands=1.-smoothstep(.027,.071,abs(fract(sideAx*2.7+.35)-.5));
+      float shoulder=smoothstep(.86,.95,tr)*(1.-smoothstep(.81,1.06,sideAx))*smoothstep(.48,.82,1.-abs(normalize(tyreN).x));
+      float ribs=(1.-smoothstep(.009,.019,abs(tr-.82))+.55*(1.-smoothstep(.007,.019,abs(tr-.90))))*smoothstep(.82,.99,sideAx);
+      float cuts=clamp(.65*blocks+.78*bands,0.,1.)*shoulder*treadFilter;
+      diffuseColor.rgb*=1.-.52*cuts;
+      diffuseColor.rgb+=vec3(.006,.006,.005)*ribs;
+      float packedSnow=tyreSnow*(.21+.53*cuts)*(1.-smoothstep(.87,.99,sideAx));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.24,.25),clamp(packedSnow,0.,.52));`);
+  };mat.customProgramCacheKey=()=>key+'/moulded-tyre/'+(packed?'packed':'hub');mat.needsUpdate=true;
+}
+
+// Fine material grain on authored BMW black leather; the display atlas, UVs,
+// original normal maps and cabin geometry remain untouched.
+export function nativeInteriorFinish(mat:Finish,frame:T.Matrix4){
+ if(mat.name!=='bmwcar_interior1')return;
+ const prev=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+ mat.onBeforeCompile=function(shader,r){
+   prev.call(this,shader,r);
+   shader.uniforms.leatherFrame={value:frame};
+   shader.vertexShader='uniform mat4 leatherFrame; varying vec3 leatherP;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nleatherP=(leatherFrame*vec4(transformed,1.)).xyz;');
+   shader.fragmentShader='varying vec3 leatherP;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 atlasColor=diffuseColor.rgb;
+      float blackLeather=(1.-smoothstep(.035,.14,max(atlasColor.r,max(atlasColor.g,atlasColor.b))))*
+           (1.-smoothstep(.023,.055,max(abs(atlasColor.r-atlasColor.g),abs(atlasColor.g-atlasColor.b))));
+      float nativeDevice=0.;
+      #ifdef USE_MAP
+      nativeDevice=1.-step(.145,fract(vMapUv).y);
+      #endif
+      vec2 yarn=vec2(leatherP.x+leatherP.z*.7,leatherP.y-leatherP.z*.4)*428.;
+      vec2 gFilter=1.-smoothstep(vec2(.12),vec2(.6),fwidth(yarn));
+      float seed=sin(yarn.x*6.283+sin(yarn.y*3.14)*.45)*gFilter.x;
+      float pressed=sin(yarn.y*6.283+sin(yarn.x*3.14)*.25)*gFilter.y;
+      float grainMask=blackLeather*(1.-nativeDevice);
+      diffuseColor.rgb*=1.+grainMask*(.043*seed+.039*pressed);
+   `);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,max(.53,roughnessFactor),grainMask);');
+ };
+ mat.customProgramCacheKey=()=>key+'/soft-leather';mat.needsUpdate=true;
+}
