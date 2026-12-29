@@ -78,7 +78,7 @@ function nearProjection(v:CityTrafficVehicle,r:CityRoad,window=75){
   }
   return s;
 }
-function chooseNext(v:CityTrafficVehicle,r:CityRoad):Arc|undefined {
+function chooseNext(v:CityTrafficVehicle,r:CityRoad,focus?:CityPoint):Arc|undefined {
   const end=v.dir>0?r.to:r.from;
   const choices=(graph.get(end)??[]).filter(a=>a.road.id!==r.id);
   if(!choices.length)return {road:r,dir:v.dir>0?-1:1};
@@ -101,7 +101,8 @@ function chooseNext(v:CityTrafficVehicle,r:CityRoad):Arc|undefined {
       const right=turnAt(r,v.dir,a.arc)>0;
       return right?v.lane>=laneCount(r)-2:v.lane===0;
     });
-    const main=exits.length&&rng()<.07?exits:continuation;
+    const edge=sampleRoad(r.id,v.dir>0?r.length:0)!.point;
+    const main=exits.length&&(!focus||length(edge,focus)>CITY_TRAFFIC_RECYCLE)&&rng()<.07?exits:continuation;
     return main[Math.floor(rng()*main.length)].arc;
   }
   const pick=(rng()<.72&&straight.length?straight:suitable.length?suitable:aims);
@@ -207,6 +208,14 @@ export class CityTraffic {
       (v.id<20?62+((v.id*79)%156):225+((v.id*61)%156)):
       STREAM_NEAR+25+((v.id*61+v.generation*23)%105);
    const preferCorridor=options.some(c=>c.corridor)&&primary,alternate=options.some(c=>!c.corridor);
+   const mainFocus=corridorAt(center);
+   // The MKAD is the primary stream. A few initial outgoing feeder cars
+   // furnish the junction; don't keep injecting batches of conflicting
+   // arterial traffic into the same node. Through routes still traverse
+   // the entire finite ring, and other districts keep their local road mix.
+   const highwayStream=mainFocus?.road.kind==="mkad";
+   const filtered=highwayStream?options.filter(c=>initial&&!primary?!c.corridor&&c.alongVelocity>.20:c.corridor):[];
+   const sample=filtered.length?filtered:options;
    const pace=[.68,.84,1,1.15][v.personality]*(.94+.12*rng());
    const laneLoads=new Map<string,number>(),flows=[0,0],fronts=[0,0],focusCorridor=corridorAt(center);
    for(const o of this.vehicles){
@@ -219,7 +228,7 @@ export class CityTraffic {
      const a=(o.x-center.x)*focusCorridor.tx+(o.z-center.z)*focusCorridor.tz;
      fronts[a>0?0:1]++;
    }
-   const ranked=options.map(c=>{
+   const ranked=sample.map(c=>{
      const h=c.heading>0?0:1,a=c.along>0?0:1;
      const lane=laneLoads.get(c.road.name+":"+c.dir+":"+c.lane)??0;
      const mismatch=(preferCorridor&&!c.corridor?125:!preferCorridor&&c.corridor&&alternate?45:0);
@@ -283,13 +292,13 @@ export class CityTraffic {
    else if(v.maneuver===0)v.stalled=.29;
    return true;
  }
- private motion(v:CityTrafficVehicle,player:CityTrafficPlayer,dt:number){
+ private motion(v:CityTrafficVehicle,player:CityTrafficPlayer,focus:CityPoint,dt:number){
    const r=cityRoad(v.roadId);if(!r)return;
    v.laneCooldown=Math.max(0,v.laneCooldown-dt);
    if(v.reaction<=0&&(v.stalled>.26||v.maneuver>0)&&this.freeManeuver(v,dt))return;
    v.s=nearProjection(v,r);
    const remaining=v.dir>0?r.length-v.s:v.s;
-   if(remaining<65&&!v.next)v.next=chooseNext(v,r);
+   if(remaining<65&&!v.next)v.next=chooseNext(v,r,focus);
    const endpoint=sampleRoad(r.id,v.dir>0?r.length:0)!.point;
    const turning=!!v.next&&Math.abs(turnAt(r,v.dir,v.next))>.38;
    if(remaining<3.1&&v.next&&(!turning||length(v,endpoint)<6)){
@@ -298,7 +307,7 @@ export class CityTraffic {
    }
    const road=cityRoad(v.roadId)!;
    const remain=v.dir>0?road.length-v.s:v.s;
-   if(remain<65&&!v.next)v.next=chooseNext(v,road);
+   if(remain<65&&!v.next)v.next=chooseNext(v,road,focus);
    const tangent=lanePose(road,v.s,v.dir,v.lane);
    if(v.laneSignal&&length(tangent,v)<.42&&Math.abs(wrap(tangent.yaw-v.yaw))<.075)v.laneSignal=0;
    let blockedRecovery=false;
@@ -346,15 +355,20 @@ export class CityTraffic {
    // actual closing speed. Brake before a stopped car rather than relying
    // on a two-second gap formula that reacts too late at MKAD speeds.
    const obstacles=[...this.vehicles.filter(o=>o.active&&o!==v),{...player,speed:Math.hypot(player.vx,player.vz),id:-1}];
-   let leadBlock:number|undefined,leadGap=Infinity;
-   const lookFar=Math.max(72,35+v.speed*4);
+   let leadBlock:number|undefined,leadGap=Infinity,emergency=0;
+   const laneTX=Math.sin(tangent.yaw),laneTZ=-Math.cos(tangent.yaw);
+   const targetDelta=(tangent.x-v.x)*(-laneTZ)+(tangent.z-v.z)*laneTX;
+   const lookFar=Math.max(78,36+v.speed*v.speed/6.5),turns=next&&Math.abs(turnAt(road,v.dir,next))>.38;
    for(const o of obstacles){
      const dx=o.x-v.x,dz=o.z-v.z;if(Math.abs(dx)>lookFar||Math.abs(dz)>lookFar)continue;
-     const advance=dx*tx+dz*tz,lateral=dx*(-tz)+dz*tx;
-     if(advance>0&&advance<lookFar&&Math.abs(lateral)<2.06){
-       const lead=Math.max(0,o.vx*tx+o.vz*tz),headway=1.15+(3-v.personality)*.14;
+     const advance=dx*laneTX+dz*laneTZ,lateral=dx*(-laneTZ)+dz*laneTX;
+     const movingAcross=v.laneSignal!==0;
+     const relevant=movingAcross?lateral>=Math.min(0,targetDelta)-2.15&&lateral<=Math.max(0,targetDelta)+2.15:Math.abs(lateral)<2.15;
+     if(advance>0&&advance<lookFar&&relevant){
+       const lead=Math.max(0,o.vx*laneTX+o.vz*laneTZ),headway=1.15+(3-v.personality)*.14;
        const gap=Math.max(0,advance-6.1),closing=Math.max(0,v.speed-lead);
-       const brakingLimit=Math.sqrt(lead*lead+2*3.35*gap);
+       const brakingLimit=Math.max(0,Math.sqrt(lead*lead+2*3.3*gap)-closing*.09);
+       if(closing>2)emergency=Math.min(emergency,-Math.min(10.2,closing*closing/(2*Math.max(1,gap))));
        const following=lead+Math.max(0,gap-lead*headway)/headway;
        const limit=Math.max(0,Math.min(brakingLimit,following,lead+gap*.68));
        if(limit<desired){desired=limit;if(closing>1.5||lead+5<lanePace(road,v.lane,v.personality,v.desired)){leadBlock=o.id;leadGap=advance;}}
@@ -362,33 +376,35 @@ export class CityTraffic {
      // Opposite carriageways of the same ring never yield to each other.
      // Only cars genuinely crossing a different road at a junction defer.
      const crossing="roadId" in o&&o.roadId!==road.id&&cityRoad(o.roadId)?.name!==road.name;
-     const turns=next&&Math.abs(turnAt(road,v.dir,next))>.38;
      if(crossing&&turns&&remain<32&&Math.hypot(dx,dz)<14&&advance>-.8&&advance<14&&Math.abs(wrap(o.yaw-v.yaw))>.63)
        desired=Math.min(desired,Math.max(0,(Math.hypot(dx,dz)-8)*1.0));
    }
    // A turning car yields before the shoulder of a wide destination road.
-   if(next&&remain<Math.max(65,next.road.width+32)&&Math.abs(turnAt(road,v.dir,next))>.38){
+   if(next&&remain<Math.max(115,next.road.width+64)&&turns){
      const end=sampleRoad(road.id,v.dir>0?road.length:0)!.point;
-     const stopLine=next.road.width*.5+5,entryTime=Math.max(0,remain-stopLine)/Math.max(4,v.speed);
+     const stopLine=next.road.width*.5+8,entryTime=Math.max(0,remain-stopLine)/Math.max(3,v.speed);
      const conflict=obstacles.some(o=>{
        if(!("roadId" in o)||o.roadId===road.id||cityRoad(o.roadId)?.name===road.name)return false;
-       const dx=end.x-o.x,dz=end.z-o.z,d=Math.hypot(dx,dz);
-       if(d>Math.max(35,Math.hypot(o.vx,o.vz)*4.0))return false;
+       const dx=end.x-o.x,dz=end.z-o.z,d=Math.hypot(dx,dz),speed=Math.hypot(o.vx,o.vz);
+       if(d>Math.max(45,speed*8.0))return false;
        const toward=(o.vx*dx+o.vz*dz)/Math.max(1,d);
-       return d<next.road.width*.74+6||toward>1&&d/toward<entryTime+3.1;
+       return d<next.road.width*.75+8||toward>1&&d/toward<entryTime+6.6;
      });
-     if(conflict&&remain>stopLine-2)desired=Math.min(desired,Math.sqrt(Math.max(0,2*3.1*(remain-stopLine))));
+     if(conflict&&remain>next.road.width*.5+1)desired=Math.min(desired,Math.sqrt(Math.max(0,2*1.9*(remain-stopLine))));
+
    }
    // Pass only on a safe adjacent MKAD lane. Existing swept steering moves
    // the car smoothly; never snap to a lane center or overtake near a turn.
-   if(road.kind==="mkad"&&leadBlock!==undefined&&leadGap<Math.max(68,v.speed*2.7)&&
+   if(road.kind==="mkad"&&leadBlock!==undefined&&leadGap<Math.max(100,v.speed*3.6)&&
      !v.recovering&&!v.laneSignal&&v.reaction<=0&&!v.laneCooldown&&remain>112&&Math.abs(error)<.18){
      const choices=[v.lane-1,v.lane+1].filter(l=>l>=0&&l<laneCount(road));
      for(const lane of choices){
-       const dest=lanePose(road,v.s,v.dir,lane),delta=(dest.x-v.x)*(-tz)+(dest.z-v.z)*tx;
+       const dest=lanePose(road,v.s,v.dir,lane),delta=(dest.x-v.x)*(-laneTZ)+(dest.z-v.z)*laneTX;
        const safe=obstacles.every(o=>{
-         const dx=o.x-v.x,dz=o.z-v.z,a=dx*tx+dz*tz,c=dx*(-tz)+dz*tx,otherSpeed=Math.max(0,o.vx*tx+o.vz*tz);
-         return Math.abs(c-delta)>2.35||a>Math.max(24,v.speed*1.35)||a<-Math.max(24,otherSpeed*1.6);
+         const dx=o.x-v.x,dz=o.z-v.z,a=dx*laneTX+dz*laneTZ,c=dx*(-laneTZ)+dz*laneTX,otherSpeed=Math.max(0,o.vx*laneTX+o.vz*laneTZ);
+         const frontGap=Math.max(34,v.speed*2.2+Math.max(0,v.speed-otherSpeed)*1.5);
+         const rearGap=Math.max(32,otherSpeed*2.0+Math.max(0,otherSpeed-v.speed)*1.4);
+         return Math.abs(c-delta)>2.45||a>frontGap||a<-rearGap;
        });
        if(!safe)continue;
        v.laneSignal=lane>v.lane?1:-1;v.lane=lane;v.laneCooldown=4+v.personality*.6;break;
@@ -407,7 +423,7 @@ export class CityTraffic {
      v.rate*=Math.exp(-dt*2.55);
    }else{
      if(Math.abs(error)>.8)desired=Math.min(desired,4.5+Math.abs(Math.cos(error))*3);
-     const accel=clamp((desired-speed)*1.65,-6.8,1.55+v.personality*.42);
+     const accel=Math.min(clamp((desired-speed)*1.65,-7.0,1.55+v.personality*.42),emergency<-.6?emergency:Infinity);
      speed=Math.max(0,speed+accel*dt);
      v.brake=accel<-.7;
      // Bounded curvature; high-speed bends should not spin the car in place.
@@ -477,7 +493,7 @@ export class CityTraffic {
  step(dt:number,player:CityTrafficPlayer,focus:CityPoint=player):CityTrafficImpact[]{
    if(!Number.isFinite(dt)||dt<=0)return [];
    const impacts:CityTrafficImpact[]=[];
-   for(const v of this.vehicles)if(v.active)this.motion(v,player,dt);
+   for(const v of this.vehicles)if(v.active)this.motion(v,player,focus,dt);
    for(const v of this.vehicles){const hit=this.playerContact(player,v);if(hit)impacts.push(hit);}
    for(let i=0;i<this.vehicles.length;i++)for(let j=i+1;j<this.vehicles.length;j++)this.npcContacts(this.vehicles[i],this.vehicles[j]);
    // Prioritize an unseen departing actor instead of a useful inbound
@@ -488,7 +504,7 @@ export class CityTraffic {
      const safe=this.vehicles.map(v=>{
        const dx=v.x-focus.x,dz=v.z-focus.z,d=Math.hypot(dx,dz);
        const outbound=d>1?(v.vx*dx+v.vz*dz)/d:0;
-       const farPlayer=Math.hypot(v.x-player.x,v.z-player.z)>CITY_TRAFFIC_RECYCLE;
+       const farPlayer=Math.hypot(v.x-player.x,v.z-player.z)>55;
        const allowed=!v.active||d>CITY_TRAFFIC_RECYCLE&&farPlayer&&
          (outbound>3||d>STREAM_FAR+55||v.reaction>0&&d>STREAM_FAR);
        return {v,d,allowed,score:(!v.active?1e6:0)+d+Math.max(0,outbound)*7};
