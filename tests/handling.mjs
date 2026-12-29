@@ -115,3 +115,77 @@ test("short steering taps remain responsive, and low-speed garage steering stays
   drive(low, 1.2, "KeyW", "KeyA");
   assert.ok(low.yaw < -.6);
 });
+
+// Real stock profiles selected by the garage, including the comparatively
+// responsive Civic (which used to overshoot badly after preloading the rack).
+const STOCK_DRIFT_TUNES={
+  bmw:{},
+  sedan:{power:.94,grip:1.05,brakes:1.02,response:1.12,drift:.94,steer:1.02},
+  wagon:{power:.98,grip:.96,brakes:1.04,response:.92,drift:.90,steer:.97},
+  van:{power:.80,grip:.92,brakes:1.07,response:.82,drift:.78,steer:.91},
+  civic:{power:.88,grip:1.08,brakes:1.02,response:1.25,drift:1.15,steer:1.10},
+};
+function stockDriftTrace(tune,speed,road,intro,sign,hz){
+  const v=new Vehicle();v.setTuning(tune);v.speed=speed;v.roadAssist=road;
+  const turn=sign<0?"KeyA":"KeyD",counter=sign<0?"KeyD":"KeyA";
+  let peak=0,above=0;
+  const run=(seconds,buttons,record=false)=>{
+    for(let i=0;i<Math.round(seconds*hz);i++){
+      v.drive(1/hz,new Set(buttons));
+      if(record){peak=Math.max(peak,-sign*v.slip);if(-sign*v.slip>.19)above+=1/hz;}
+      assert.ok([v.speed,v.lateral,v.yaw,v.rate,v.steering,v.x,v.distance].every(Number.isFinite));
+    }
+  };
+  if(intro==="brake-first")run(.2,["KeyW","Space"]);
+  if(intro==="turn-first")run(.1,["KeyW",turn]);
+  run(.4,["KeyW",turn,"Space"],true);run(.8,["KeyW",turn],true);
+  const retained=v.speed/speed,heading=v.yaw;
+  run(.4,["KeyW",counter]);run(1.3,["KeyW"]);
+  return {peak,above,retained,heading,v};
+}
+test("five garage profiles hold a real, recoverable slide with three input orders in free and assisted drive",()=>{
+  for(const [id,tune] of Object.entries(STOCK_DRIFT_TUNES))
+    for(const speed of [15,25,40])
+      for(const road of [true,false])
+        for(const intro of ["simultaneous","turn-first","brake-first"]){
+          const a=stockDriftTrace(tune,speed,road,intro,-1,120);
+          const b=stockDriftTrace(tune,speed,road,intro,1,120);
+          const context=id+"/"+speed+"/"+road+"/"+intro;
+          for(const result of [a,b]){
+            assert.ok(result.peak>.26&&result.peak<.72,context+" bounded visible rear slide");
+            assert.ok(result.above>=.42,context+" sustained physical slip");
+            assert.ok(result.retained>.82,context+" retains forward speed without forced acceleration");
+            assert.ok(Math.abs(result.v.slip)<.035&&Math.abs(result.v.rate)<.09,context+" clean exit");
+            if(road)assert.ok(Math.abs(result.v.yaw)<.04,context+" recover road heading");
+          }
+          assert.ok(Math.abs(a.v.x+b.v.x-4)<1e-7&&Math.abs(a.v.yaw+b.v.yaw)<1e-7,context+" mirrored physics");
+        }
+});
+test("120Hz tyre integration keeps 30/60/120Hz callers aligned without frame-dependent boost",()=>{
+  for(const [id,tune] of Object.entries(STOCK_DRIFT_TUNES))
+    for(const road of [true,false]){
+      const baseline=stockDriftTrace(tune,25,road,"turn-first",-1,120);
+      for(const hz of [30,60]){
+        const sample=stockDriftTrace(tune,25,road,"turn-first",-1,hz);
+        for(const k of ["speed","lateral","yaw","rate","x","distance","steering"])
+          assert.ok(Math.abs(sample.v[k]-baseline.v[k])<1e-6,id+" dt-invariant "+k);
+        assert.ok(Math.abs(sample.peak-baseline.peak)<.025,id+" peak measured at caller cadence");
+      }
+    }
+});
+test("rear tyre controller never latches a drift in reverse and throttle-free steering cannot add driving speed",()=>{
+  const back=new Vehicle();
+  drive(back,2,"KeyS");
+  assert.ok(back.speed<-.8);
+  drive(back,.4,"KeyS","KeyD","Space");drive(back,.8,"KeyS","KeyD");
+  assert.equal(back.driftAmount,0);
+  assert.ok(back.speed<0&&Number.isFinite(back.yaw));
+  for(const road of [true,false]){
+    const v=new Vehicle();v.roadAssist=road;v.speed=25;
+    let peak=v.magnitude;
+    for(let n=0;n<150;n++){
+      v.drive(1/120,new Set(n<48?["KeyA","Space"]:[]));peak=Math.max(peak,v.magnitude);
+    }
+    assert.ok(peak<25.1,"no invented speed with no gas");
+  }
+});

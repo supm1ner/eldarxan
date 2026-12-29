@@ -183,7 +183,7 @@ export class Vehicle {
     // as rear angle develops. A/D left/right reversal remains immediate.
     const rackBlend=clamp(this.slide*1.35,0,1)*clamp((u-5)/6,0,1);
     const freeYawTarget=this.slideSide*clamp(7.5/Math.max(8,abs),.12,.65);
-    const roadYawTarget=clamp(headingError*1.8,-1.30,1.30);
+    const roadYawTarget=clamp(headingError*1.0,-1.30,1.30);
     const yawTarget=freeYawTarget*(1-roadWeight)+roadYawTarget*roadWeight;
     const axleHeading=Math.atan2(v+1.37*r,Math.max(2.4,u));
     const rearSlip=Math.atan2(v-1.48*r,Math.max(2.4,u));
@@ -197,7 +197,7 @@ export class Vehicle {
     const driftRack=opposing?(catchingOnPower
       ? catchRack+rawTurn*.075:axleHeading+rawTurn*.18):(initiating?lockedRack:catchRack);
     const target=clamp((requested+assist)*(1-rackBlend)+driftRack*rackBlend,-.56,.56);
-    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?(initiating?19:12+2*rackBlend):19)*this.tuning.response));
+    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?(initiating?19:12+8*rackBlend):19)*this.tuning.response));
     // Friction circles at four contact patches. Load shifts with measured acceleration.
     let fx = -0.43 * u * abs - 195 * Math.tanh(u * 2),
       fy = 0,
