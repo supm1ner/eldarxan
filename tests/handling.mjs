@@ -57,7 +57,7 @@ test("steer-and-throttle catch recovers on the actual highway and earns one drif
     const opposite = direction < 0 ? "KeyD" : "KeyA";
     raceStep(r, .35, "KeyW", turn, "Space");
     raceStep(r, .65, "KeyW", turn);
-    const initial = r.drainEvents();
+    const initial = [...r.drainEvents()];
     if(speed>=40){
       // A high-speed entry builds a little longer; body-slip time, rather
       // than how long the key was held, decides payment.
