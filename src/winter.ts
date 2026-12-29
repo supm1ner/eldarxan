@@ -1,6 +1,6 @@
 import * as T from "three";
 import {lightSnow} from "./light-snow.ts";
-import {winterTree,ploughBank,ploughGrain} from "./winter-tree.ts";
+import {winterTree,ploughBank,ploughGrain,snowSpruce,snowCrust} from "./winter-tree.ts";
 import { cafeOffset } from "./route.ts";
 import { urbanProp, type UrbanAssets } from "./urbanassets";
 
@@ -85,12 +85,14 @@ export function* winterStages(
     roughness: 0.72,
   });
   const blocks:T.Group[]=[];
-  const birch=winterTree(),berm=ploughBank(),birchMaterial=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
+  const birches=[winterTree(0),winterTree(1),winterTree(2)],spruces=[snowSpruce(0),snowSpruce(1)],berms=[ploughBank(),ploughBank(1),ploughBank(2)],birchMaterial=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide});
   const bermMaterial=new T.MeshBasicMaterial({vertexColors:true,map:ploughGrain(),side:T.DoubleSide});
+  const crust=snowCrust(),crustMat=new T.MeshBasicMaterial({vertexColors:true,map:ploughGrain(),side:T.DoubleSide,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const cityCube=new T.BoxGeometry(1,1,1);
   const cityMats:Record<string,T.Material>={
     UrbanBrick:faces[3],UrbanPanel:faces[4],UrbanIndustrial:faces[5],
     UrbanRoof:new T.MeshBasicMaterial({color:0x454852}),
+    UrbanRoofSnow:new T.MeshBasicMaterial({color:0x838b95}),
     UrbanBase:new T.MeshBasicMaterial({color:0x373b42}),
     UrbanGlass:new T.MeshBasicMaterial({color:0x5c513f}),
     UrbanSign:new T.MeshBasicMaterial({color:0x9e8756}),
@@ -143,6 +145,8 @@ export function* winterStages(
           if(i!==2||blockId%3!==1){
             add(name,xx,h*.5,z,w,h,long,0);
             add("UrbanRoof",xx,h+.13,z,w+.34,.28,long+.34);
+            add("UrbanRoofSnow",xx,h+.274,z+long*.44,w*.91,.035,long*.060);
+            add("UrbanRoofSnow",xx-side*w*.45,h+.278,z,w*.075,.040,long*.77);
             add("UrbanBase",xx,.58,z,w+.34,1.16,long+.32);
             add("UrbanRoof",xx+side*.8,h+.8,z-long*.21,3.2,1.25,4.7);
             add("UrbanRoof",xx-side*1.6,h+.57,z+long*.23,2.7,.72,2.4);
@@ -161,24 +165,27 @@ export function* winterStages(
         // Trees in periodic planted pockets, rather than an endless wall.
         for(let i=0;i<5;i++){
           const k=.68+random()*.64,z=13-i*20+random()*4;
-          add((i+blockId)%3?"Birch":"Spruce",side*((side<0?15:34)+random()*2),-.20,z,k,k,k,random()*6);
+          add((i+blockId)%3?"Birch"+((i+blockId)%3):"Spruce"+(blockId%2),side*((side<0?15:34)+random()*2),-.20,z,k,k,k,random()*6);
         }
       }
       // Broken banks behind the outer kerb, never along the café entrance.
       for(let j=0;j<3;j++){
-        add("Bank",-15.8,0,8-j*31,1.18,.74+.16*random(),.74+random()*.24,.025);
+        add("Bank"+((j+blockId)%3),-15.8,0,8-j*31,1.05,.74+.16*random(),.70+random()*.24,.025);
+        add("Bank"+((j+1+blockId)%3),-17.5,0,5-j*31,1.4,.15,.46,.12);
+        for(let l=0;l<3;l++)add("Crust",-15.8-random()*1.7,.008,13-j*31-l*8,
+          .70+random()*.8,.30,2.4+random()*1.8,random()*.28-.14);
       }
       if(assets){
         const box=urbanProp(assets.utility,-13.8,-17,.24,1.1,.08,.85);
         parent.add(box);
       }
     } else {
-      add("Bank", 0, 0, 24, 1, 1.3, 1, Math.PI / 2);
+      add("Bank0", 0, 0, 24, 1, 1.3, 1, Math.PI / 2);
       for (const s of [-1, 1]) {
         for (let i = 0; i < 6; i++) {
           const scale = 0.54 + random() * 0.66;
           add(
-            i%3?"Birch":"Spruce",
+            i%3?"Birch"+(i%3):"Spruce"+((i+1)%2),
             s * (34 + random() * 2),
             -0.46,
             20 - i * 12,
@@ -188,7 +195,11 @@ export function* winterStages(
             random() * 6,
           );
         }
-        add("Bank", s * 32, 0, -3, 0.97, 1.33, 1);
+        add("Bank1", s * 32, 0, -3, 0.97, 1.33, 1);
+        for(let n=0;n<6;n++)add("Crust",s*(10.3+n*3.35),.005,-42.7+Math.sin(n*2.7)*.65,
+          1.35+random()*.55,.26,1.55+random()*.95,.08*n);
+        for(let n=0;n<7;n++)add("Crust",s*(30.0-Math.sin(n*2.3)*.51),.008,13-n*8,
+          .61+random()*.6,.22,2.7+random()*1.6,.02*n);
       }
       for (let j = 0; j < 7; j++) {
         for (const side of [-1, 1])
@@ -250,14 +261,14 @@ export function* winterStages(
       }
     }
     for (const [name, transforms] of matrices) {
-      const isCity=name.startsWith("Urban"),isBirch=name==="Birch",isBank=name==="Bank";
+      const isCrust=name==="Crust",isCity=name.startsWith("Urban"),isBirch=name.startsWith("Birch"),isSpruce=name.startsWith("Spruce"),isBank=name.startsWith("Bank");
       const source=kit.getObjectByName(name) as T.Mesh;
-      const mat=isBank?bermMaterial:isBirch?birchMaterial:isCity?cityMats[name]:name.startsWith("Facade")
+      const mat=isCrust?crustMat:isBank?bermMaterial:isBirch||isSpruce?birchMaterial:isCity?cityMats[name]:name.startsWith("Facade")
         ? faces[Number(name.at(-1))]
         : name.startsWith("Roof")
           ? trim
           : snow;
-      const mesh = new T.InstancedMesh(isBank?berm:isBirch?birch:isCity?cityCube:source.geometry,mat,transforms.length);
+      const mesh = new T.InstancedMesh(isCrust?crust:isBank?berms[Number(name.at(-1))]:isBirch?birches[Number(name.at(-1))]:isSpruce?spruces[Number(name.at(-1))]:isCity?cityCube:source.geometry,mat,transforms.length);
       transforms.forEach((v, i) => mesh.setMatrixAt(i, v));
       parent.add(mesh);
     }
