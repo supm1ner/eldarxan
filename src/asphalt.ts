@@ -118,10 +118,12 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       beam*=1./(1.+max(ahead,0.)*.035);
       float pole=mod(p.y-offset+12.,24.)-12.;
       float transverse=lot>.5?abs(abs(p.x)-28.):abs(abs(p.x)-6.1);
-      float pool=exp(-pole*pole*.034-transverse*transverse*.038);
-      float centerPool=exp(-pole*pole*.026-transverse*transverse*.026)*.22;
-      vec3 ambient=lot>.5?vec3(.35,.40,.50):vec3(.17,.20,.28);
-      vec3 lit=base*(ambient+(pool+centerPool)*vec3(1.10,.80,.56));
+      float pool=exp(-pole*pole*.025-transverse*transverse*.034);
+      float centerPool=exp(-pole*pole*.022-transverse*transverse*.027)*.16;
+      vec3 ambient=lot>.5?vec3(.26,.33,.43):vec3(.123,.176,.263);
+      // Opposite physical lamps mix old warm sodium and neutral LED.
+      vec3 lightColor=mix(vec3(1.34,.83,.45),vec3(.88,1.03,1.18),smoothstep(-2.,8.,p.x));
+      vec3 lit=base*(ambient+(pool+centerPool)*lightColor);
       lit+=beam*car.w*(vec3(.028,.037,.049)+base*1.85+paint*vec3(.045,.052,.062));
       float dist=length(cameraPosition-point);
       float roughness=photo>.5?texture2D(groundRough,uv).r:.76;
@@ -131,8 +133,14 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       // Retroreflective paint stays matte away from light; close tire tracks
       // catch the real car/gantry reflection more strongly than salt and snow.
       gloss*=1.-paint*.46;
-      vec3 result=lit+mirror*gloss;
-      gl_FragColor=vec4(mix(result,vec3(.0065,.011,.022),1.-exp(-dist*dist*.000061)),1.);
+            // Small ribbons of reflected fixtures stretch toward the eye in the
+      // wetter tracks; keep the rest of the aggregate matte.
+      vec2 groundView=normalize(cameraPosition.xz-point.xz+vec2(.00003,.00001));
+      float grazingStreak=pow(max(0.,grazing),3.);
+      float roughWet=clamp((1.-roughness)*.70+noise.y*.95,.10,.95)*(1.-slush*.80);
+      float localGlint=pool*grazingStreak*roughWet*(.035+.034*abs(groundView.y));
+      vec3 result=lit+mirror*gloss*1.04+lightColor*localGlint;
+      gl_FragColor=vec4(mix(result,vec3(.010,.015,.025),1.-exp(-dist*dist*.0000355)),1.);
       #include <colorspace_fragment>
     }`,
       },

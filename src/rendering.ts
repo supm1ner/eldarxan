@@ -136,8 +136,8 @@ export function headlampOptics(){
   const cookie=new T.DataTexture(b,n,n,T.RGBAFormat);
   cookie.name='Dipped beam cutoff';cookie.magFilter=cookie.minFilter=T.LinearFilter;cookie.needsUpdate=true;
   for(const s of [-1,1]){
-    const lamp=new T.SpotLight(0xfff4e4,420,53,.43,.48,1.5);
-    lamp.position.set(s*.65,.69,2.1);lamp.target.position.set(s*1.25,.04,21);
+    const lamp=new T.SpotLight(0xfff3e5,590,68,.44,.49,1.7);
+    lamp.position.set(s*.65,.69,2.1);lamp.target.position.set(s*1.25,.06,28);
     lamp.map=cookie;lamp.castShadow=false;rig.add(lamp,lamp.target);
   }
   return rig;
