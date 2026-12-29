@@ -234,7 +234,6 @@ export class Vehicle {
         transverse,
         Math.max(2.4, Math.abs(longitudinal)),
       );
-      const locked = this.handbrake && !front;
       // The transition between sliding and rolling grip is continuous, so
       // releasing the handbrake doesn't jump from a locked tyre to full grip.
       const lock=front?0:this.rearLock;
@@ -255,7 +254,7 @@ export class Vehicle {
         drive=drive*(1-lock)-longitudinal*scale*lock;
         corner=corner*(1-lock)-transverse*scale*lock;
       }
-      if(!locked)this.wheels[i]+=(longitudinal*dt*(1-lock))/.338;
+      this.wheels[i]+=(longitudinal*dt*(1-lock))/.338;
       const saturation = Math.max(1, Math.hypot(drive, corner) / grip);
       const f = (drive * c - corner * s) / saturation,
         t = (drive * s + corner * c) / saturation;

@@ -40,7 +40,7 @@ test("brake to standstill, then engage reverse", () => {
   step(r, 120, "KeyS");
   assert.ok(r.speed < 0);
 });
-test("handbrake locks rear wheels; countersteering recovers traction", () => {
+test("handbrake suppresses rear wheel rotation; progressive pressure relief and countersteering recover traction", () => {
   const drift = new Race(),
     normal = new Race();
   for (const r of [drift, normal]) {
@@ -50,10 +50,15 @@ test("handbrake locks rear wheels; countersteering recovers traction", () => {
   step(normal, 60, "KeyA");
   step(drift, 60, "KeyA", "Space");
   assert.ok(Math.abs(drift.slip) > 3 * Math.abs(normal.slip));
-  assert.equal(drift.wheels[2], 0);
-  assert.ok(drift.wheels[0] > 0);
+  // The actual rear tyre is nearly locked, not forcibly frozen by a key.
+  // Some rotation during pressure ramp and subsequent relief is real.
+  assert.ok(drift.wheels[2]>=0&&drift.wheels[2]<normal.wheels[2]*.20);
+  assert.ok(drift.wheels[3]>=0&&drift.wheels[3]<normal.wheels[3]*.20);
+  assert.ok(drift.wheels[0]>normal.wheels[0]*.8);
+  const rearBeforeCatch=drift.wheels[2];
   step(drift, 60, "KeyD");
   step(drift, 60);
+  assert.ok(drift.wheels[2]-rearBeforeCatch>10);
   assert.ok(
     Math.abs(drift.slip) < 0.04 &&
       Math.abs(drift.rate) < 0.1 &&
