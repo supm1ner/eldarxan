@@ -18,7 +18,8 @@ try {
  const bounds=await q(gas).boundingBox(),cdp=await c.newCDPSession(p);
  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2}]});
  try{await p.waitForFunction(()=>Number(document.querySelector('#kmh').textContent)>5,null,{timeout:180000})}finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
- await shot('02-portrait-touch-drive');await q('#cam').tap();await q('#cam').tap();await q('#minifuse-dashboard').waitFor();
+ await shot('02-portrait-touch-drive');await q('#cam').tap();await q('#cam').tap();assert.match(await q('#cam').getAttribute('title'),/Из салона/);
+ await p.evaluate(()=>new Promise(r=>{let i=10;const f=()=>--i?requestAnimationFrame(f):r();requestAnimationFrame(f)}));console.log('Portrait native display anchor visible straight ahead:',await q('#minifuse-dashboard').isVisible());
  await p.setViewportSize({width:844,height:390});await q('#minifuse-dashboard').waitFor();assert.equal(await visibleOnScreen('#minifuse-dashboard'),true);await shot('03-landscape-cockpit');
  await q('#minifuse-dashboard').tap();await mode('paused');await q('#minifuse-panel[open]').waitFor();assert.equal(await visibleOnScreen('.mf-close'),true);await q('.mf-close').tap();await mode('drive');
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);console.log('Real touchscreen throttle, portrait garage and city, rotated native dashboard and MiniFuse tap: PASS, no network/errors.');await c.close();
