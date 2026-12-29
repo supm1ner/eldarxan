@@ -2,6 +2,14 @@
 import { CITY_MAP, insideDrivable, sampleRoad, type CityPoint, type CityRoad, type Landmark } from "./citymap.ts";
 export const CITY_CHUNK=208;
 export type RoadSlice={road:CityRoad;a:CityPoint;b:CityPoint;s0:number;length:number;ux:number;uz:number;nx:number;nz:number};
+/** Affine lane coordinates, with lane count constant on each road slice.
+ * The shader derives the nonlinear distance to the edge after interpolation. */
+export function surfaceLaneCoords(s:RoadSlice|undefined,p:CityPoint):[number,number,number,number]{
+ if(!s)return [0,0,-1,-1];
+ const dx=p.x-s.a.x,dz=p.z-s.a.z;
+ const along=s.s0+dx*s.ux+dz*s.uz;
+ return [((dx*s.nx+dz*s.nz)+s.road.width*.5)/(s.road.width/s.road.lanes),along,Math.min(along,s.road.length-along)-s.road.width*.5,s.road.lanes];
+}
 export type RiverSlice={a:CityPoint;b:CityPoint;nx:number;nz:number;length:number};
 export type StreetLamp={x:number;z:number;tipX:number;tipZ:number;heading:number;radius:number};
 export type CityBuilding={x:number;z:number;w:number;d:number;h:number;angle:number;style:number;roof:number;front:number;variant:number};
