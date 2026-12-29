@@ -37,7 +37,13 @@ export class SurfaceBuilder{
   detail(a:CityPoint,b:CityPoint,c:CityPoint,d:CityPoint,kind:8|9|10){
     const y=kind===10?.014:.020;
     const add=(p:CityPoint,u:number,v:number)=>{this.vertices.push(p.x,y,p.z);this.kinds.push(kind);this.laneCoords.push(u,v,-1,-1);};
-    add(a,-1,-1);add(b,-1,1);add(c,1,1);add(a,-1,-1);add(c,1,1);add(d,1,-1);
+    if(kind===8){
+      // A tiny 12-sided disc is already round at gameplay distance and
+      // avoids discard/late-depth testing on the entire full-screen road.
+      const m={x:(a.x+c.x)/2,z:(a.z+c.z)/2};
+      const P=(u:number,v:number)=>({x:m.x+(d.x-a.x)*u/2+(b.x-a.x)*v/2,z:m.z+(d.z-a.z)*u/2+(b.z-a.z)*v/2});
+      for(let j=0;j<12;j++){const t=j*Math.PI/6,t1=(j+1)*Math.PI/6,u=Math.cos(t),v=Math.sin(t),u1=Math.cos(t1),v1=Math.sin(t1);add(m,0,0);add(P(u,v),u,v);add(P(u1,v1),u1,v1);}
+    }else{add(a,-1,-1);add(b,-1,1);add(c,1,1);add(a,-1,-1);add(c,1,1);add(d,1,-1);}
   }
   geometry(){
     const g=new T.BufferGeometry();
@@ -201,8 +207,11 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       // aggregate repeats at 2 m. The two domains keep distant asphalt
       // varied without inflating the authored textures or scene geometry.
       vec3 condition=texture2D(conditionMap,absolute*.03125).rgb;
-      float abrasion=texture2D(conditionMap,absolute*.153+vec2(.13,.41)).b;
-      float chips=smoothstep(.22,.62,abrasion*.67+gray*.7+rough*.13);
+      float chips=0.;
+      if(k>.5&&k<2.5){
+        float abrasion=texture2D(conditionMap,absolute*.153+vec2(.13,.41)).b;
+        chips=smoothstep(.22,.62,abrasion*.67+gray*.7+rough*.13);
+      }
       if(k>.5&&k<1.5)base=mix(pavement,vec3(.54,.54,.495),.52+.46*chips);
       if(k>1.5&&k<2.5)base=mix(pavement,vec3(.58,.39,.135),.55+.41*chips);
       if(k>2.5&&k<3.5) {
@@ -222,7 +231,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       if(k>6.5&&k<7.5)base=texture2D(tiles,absolute/2.1).rgb*vec3(.57,.61,.65);
       vec3 viewDir=normalize(cameraPosition-sceneP);
       vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
-      float coarse=texture2D(roughMap0,absolute*.081).r,mottle=texture2D(road,absolute*.059).g;
+      float coarse=texture2D(roughMap0,absolute*.081).r;
       float broken=texture2D(normalMap0,absolute*vec2(.13,.41)).x;
       float damp=smoothstep(.36,.67,condition.r+.09*(coarse-.5));
       float wet=.065+.70*damp+.13*(1.-rough);
@@ -257,7 +266,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         // Tread fades before it aliases. Hardware is never self-lit.
         float pixel=max(fwidth(st.x),fwidth(st.y)),detail=1.-smoothstep(.045,.15,pixel);
         if(k<8.5){
-          float radius=length(st);if(radius>1.) discard;
+          float radius=length(st);
           float rim=1.-smoothstep(.025,.065,abs(radius-.84));
           vec2 crosshatch=mat2(.707,.707,-.707,.707)*st;
           vec2 lattice=abs(fract(crosshatch*7.0)-.5);
