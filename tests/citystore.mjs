@@ -83,3 +83,19 @@ test("winter maintenance geometry keeps the refuge and parking circulation trave
   assert.ok(colors.getW(i)>=0&&colors.getW(i)<=1);assert.ok(g.attributes.normal.getY(i)>0);}
  g.dispose();mesh.material.dispose();
 });
+
+import {parkedRoofDust} from "../src/place-snow.ts";
+import * as T from "three";
+test("winter roof dust lies on the real roof profiles and doesn't float over glass",()=>{
+ const sections={sedan:[-.76,.40,1.43,1.45,.58],wagon:[-1.57,.46,1.50,1.51,.58],van:[-1.73,.58,1.83,1.78,.70]};
+ for(const [model,[a,b,y0,y1,w]] of Object.entries(sections)){
+   const mesh=parkedRoofDust([{model,pose:new T.Matrix4(),seed:0}]),v=mesh.geometry.attributes.position;
+   assert.ok(v.count<200&&v.count>120);
+   for(let i=0;i<v.count;i++){
+    const z=v.getZ(i),roofY=y0+(y1-y0)*(z-a)/(b-a),dy=v.getY(i)-roofY;
+    assert.ok(z>a&&z<b&&Math.abs(v.getX(i))<w);
+    assert.ok(dy>.007&&dy<.031);assert.ok(mesh.geometry.attributes.normal.getY(i)>.97);
+   }
+   mesh.geometry.dispose();mesh.material.dispose();
+ }
+});

@@ -81,3 +81,36 @@ export function parkingContact(){
  ctx.putImageData(im,0,0);const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
  return new T.MeshBasicMaterial({map,color:0x040608,transparent:true,opacity:.94,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
 }
+
+type ParkedModel="sedan"|"wagon"|"van";
+type ParkedRoof={model:ParkedModel;pose:T.Matrix4;seed:number};
+// These are the central, nearly horizontal sections of the actual
+// parkedcar.ts roof profiles, not generic caps over the entire model.
+const roofSections:Record<ParkedModel,{z0:number;z1:number;y0:number;y1:number;width:number}>={
+ sedan:{z0:-.76,z1:.40,y0:1.43,y1:1.45,width:1.16},
+ wagon:{z0:-1.57,z1:.46,y0:1.50,y1:1.51,width:1.16},
+ van:{z0:-1.73,z1:.58,y0:1.83,y1:1.78,width:1.40}
+};
+export function parkedRoofDust(cars:readonly ParkedRoof[]){
+ const pos:number[]=[],cols:number[]=[],ids:number[]=[],p=new T.Vector3(),c=new T.Color(),light=new T.Color(0xcfd4d9),low=new T.Color(0x8995a0);
+ for(const {model,pose,seed} of cars){
+  if(seed%4===2)continue; // a recently arrived car may be completely clear
+  const r=roofSections[model],zMid=(r.z0+r.z1)*.5,nx=10,nz=14,off=pos.length/3,hw=r.width*.5;
+  for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
+   const x=i/nx*2-1,z=j/nz*2-1,theta=Math.atan2(z,x);
+   const length=(r.z1-r.z0)*(.38+.06*(seed%3)),xx=x*hw*(.83+.025*(seed%4)),zz=z*length+zMid;
+   const y=T.MathUtils.lerp(r.y0,r.y1,(zz-r.z0)/(r.z1-r.z0));
+   // Softly irregular drift edge following roof crown; slightly thicker
+   // along a protected side. Never on tyres, glass, door or first-person view.
+   const radial=Math.pow(Math.abs(x),4)+Math.pow(Math.abs(z),4),edge=radial+.11*Math.sin(theta*8+seed)+.07*Math.sin(theta*13-seed*3);
+   const a=1-smooth(.62,.99,edge),mass=Math.max(0,1-edge);
+   p.set(xx,y+.008+.019*mass,zz).applyMatrix4(pose);pos.push(p.x,p.y,p.z);
+   c.copy(low).lerp(light,.45+.48*mass);cols.push(c.r,c.g,c.b,a);
+   if(i&&j){const k=off+j*(nx+1)+i;ids.push(k-nx-2,k-1,k,k-nx-2,k,k-nx-1);}
+  }
+ }
+ const geo=new T.BufferGeometry();geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+ geo.setAttribute("color",new T.Float32BufferAttribute(cols,4));geo.setIndex(ids);geo.computeVertexNormals();
+ const snow=new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true,transparent:true,opacity:.91,depthWrite:false,emissive:0x303940,emissiveIntensity:.39,side:T.DoubleSide}));
+ snow.name="Иней на крышах припаркованных машин";return snow;
+}

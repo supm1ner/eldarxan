@@ -5,7 +5,7 @@ import {StreetDetails} from "./citydetails.ts";
 import {SurfaceBuilder} from "./cityroad.ts";
 import {planStoreDistrict,storePoint,storeSolidSafe} from "./citystore-layout.ts";
 import {occupiedStoreStalls} from "./store-parking.ts";
-import {createStoreSnow,parkingContact} from "./place-snow.ts";
+import {createStoreSnow,parkingContact,parkedRoofDust} from "./place-snow.ts";
 import {parkedCarGeometry} from "./parkedcar.ts";
 import {urbanProp,type UrbanAssets} from "./urbanassets.ts";
 import {winterTree,snowSpruce} from "./winter-tree.ts";
@@ -93,6 +93,7 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
   const geometry=parkedCarGeometry(model),poses=cars.map(c=>matrix(c.u,c.v,.024,1,1,1,c.turn??0));
   for(const k of Object.keys(geometry) as (keyof GeometrySet)[])batch(geometry[k],carmat[k],poses,k==="body"?cars.map(c=>c.paint):undefined);
  }
+ g.add(parkedRoofDust(parked.map((c,i)=>({model:c.model,pose:matrix(c.u,c.v,.024,1,1,1,c.turn??0),seed:i+573}))));
  const plane=()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
  const shade=parkingContact();
  batch(plane(),shade,parked.map(c=>matrix(c.u,c.v,.052,2.58,1,5.40,c.turn??0)));
