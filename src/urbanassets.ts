@@ -3,6 +3,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import asphalt from "./assets/polyhaven/asphalt_03.webp?inline";
+import condition from "./assets/road_condition.webp?inline";
 import normal from "./assets/polyhaven/asphalt_03_normal.webp?inline";
 import rough from "./assets/polyhaven/asphalt_03_rough.webp?inline";
 import pavement from "./assets/polyhaven/concrete_pavement_02.webp?inline";
@@ -12,7 +13,7 @@ import utility from "./assets/polyhaven/utility_box_01.glb?url&inline";
 import bench from "./assets/polyhaven/painted_wooden_bench.glb?url&inline";
 
 export type UrbanAssets={
-  asphalt:HTMLImageElement;normal:HTMLImageElement;rough:HTMLImageElement;
+  condition:HTMLImageElement;asphalt:HTMLImageElement;normal:HTMLImageElement;rough:HTMLImageElement;
   pavement:HTMLImageElement;facade:HTMLImageElement;brick:HTMLImageElement;
   utility:T.Group;bench:T.Group;
 };
@@ -34,10 +35,10 @@ async function model(uri:string){
 }
 export function loadUrbanAssets(){
   return once??=(async()=>{
-    const [a,n,r,p,f,b,u,s]=await Promise.all([
-      image(asphalt),image(normal),image(rough),image(pavement),image(facade),image(brick),model(utility),model(bench),
+    const [a,n,r,p,f,b,u,s,c]=await Promise.all([
+      image(asphalt),image(normal),image(rough),image(pavement),image(facade),image(brick),model(utility),model(bench),image(condition),
     ]);
-    return {asphalt:a,normal:n,rough:r,pavement:p,facade:f,brick:b,utility:u,bench:s};
+    return {condition:c,asphalt:a,normal:n,rough:r,pavement:p,facade:f,brick:b,utility:u,bench:s};
   })();
 }
 export function repeatTexture(img:HTMLImageElement,scaleX=1,scaleY=1,data=false){
