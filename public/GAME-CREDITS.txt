@@ -19,3 +19,26 @@ Painted Wooden Bench: Kirill Sannikov — https://polyhaven.com/a/painted_wooden
 
 Движки: Three.js и Planck.js (MIT). Шрифты: Manrope и Unbounded (SIL Open Font License).
 Полные объявления библиотек и шрифтов встроены в автономный HTML.
+
+UNIVERMAG «KOSTROMA» — original v2 architectural reconstruction
+
+The building shown in ELDARHANKA is the user's existing reconstructed model
+from 19 December 2026, exported in its original night appearance and batched
+without mesh decimation or texture alteration. It is not an exact survey:
+the core volume's mapped dimensions are about 38 × 32.4 metres, height and
+facade details are estimated, side/back elevations are approximate, and this
+is an exterior model only.
+
+Map-derived building footprint:
+© OpenStreetMap contributors, licensed under the Open Database License 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The locally projected footprint polygons used by this produced work are
+provided separately in univermag-kostroma-footprint.json under the ODbL 1.0.
+Original OSM ways: 438543046, 438543045, 438543044, 55346299.
+
+The model uses the original procedural canvas signage, glazing and
+storefront textures, not copied photo pixels. The building appears at
+unit scale (metres, Y up, +Z facade). See univermag-kostroma.manifest.json
+for provenance, validated bounds and asset checksums.
