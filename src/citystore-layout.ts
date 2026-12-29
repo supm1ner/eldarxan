@@ -1,0 +1,63 @@
+// Plan uses the exact original department-store parking and existing graph.
+// Solid decorative assets strictly beyond the player road/walking envelope.
+import {drivableClearance,insideCityWalkable,type CityPoint,type Landmark} from "./citymap.ts";
+import {walkableCityExterior,type CityBuilding} from "./citygeometry.ts";
+export type LocalRect={u:number;v:number;w:number;d:number;turn?:number};
+export type StoreCar=LocalRect&{model:"sedan"|"wagon"|"van";paint:number};
+export function storePoint(p:Landmark,u:number,v:number):CityPoint {
+ const a=p.parking;return {x:a.center.x-a.direction.z*u+a.direction.x*v,z:a.center.z+a.direction.x*u+a.direction.z*v};
+}
+export function localStoreRect(p:Landmark,r:LocalRect,padding=0,steps=2){
+ const q:CityPoint[]=[];const a=r.turn??0,cs=Math.cos(a),sn=Math.sin(a),w=r.w*.5+padding,d=r.d*.5+padding;
+ for(let i=0;i<=steps;i++)for(let j=0;j<=steps;j++){const x=-w+i*2*w/steps,z=-d+j*2*d/steps;q.push(storePoint(p,r.u+x*cs-z*sn,r.v+x*sn+z*cs));}
+ return q;
+}
+export function storeSolidSafe(p:Landmark,r:LocalRect,padding=.12){
+ const steps=Math.max(2,Math.ceil(Math.max(r.w,r.d)/2.5));
+ return localStoreRect(p,r,padding,steps).every(x=>drivableClearance(x)<-3.45&&!insideCityWalkable(x)&&walkableCityExterior(x,.2));
+}
+export function planStoreDistrict(p:Landmark){
+ const W=p.parking.halfWidth,L=p.parking.halfLength,front=L+4;
+ const cars:StoreCar[]=[],trees:{u:number;v:number;size:number;variant:number}[]=[],lamps:{u:number;v:number;toward:number;h:number}[]=[],benches:LocalRect[]=[],buildings:CityBuilding[]=[];
+ for(const side of [-1,1]){
+   for(let i=0;i<5;i++){
+    if(i===1||i===4&&side===1)continue;
+    const c:StoreCar={u:side*(26.8+i*3.35),v:front+4.6,w:2.08,d:4.85,turn:i%2?Math.PI:0,
+      model:i===3?"wagon":i===4?"van":"sedan",paint:[0x939fa7,0x324760,0x544d4d,0x243b51,0x9a9d8b][(i+(side>0?2:0))%5]};
+    if(storeSolidSafe(p,c,.25))cars.push(c);
+   }
+   for(let i=0;i<4;i++){
+    if(i===2&&side>0)continue;
+    const c:StoreCar={u:side*(W+7.6),v:-18+i*11,w:2.08,d:4.85,turn:side*Math.PI/2,
+      model:i===0?"wagon":i===3?"van":"sedan",paint:[0xb2b9bc,0x4c6069,0x493a36,0x293848][(i+(side===1?1:0))%4]};
+    if(storeSolidSafe(p,c,.30))cars.push(c);
+   }
+   for(const v of [-20,2,23,48]){
+    const lamp={u:side*(W+4.15),v,toward:-side,h:6.25};
+    if(storeSolidSafe(p,{...lamp,w:.45,d:.45}))lamps.push(lamp);
+   }
+   for(const v of [-83,-57,-35]){
+    const lamp={u:side*9.5,v,toward:-side,h:6.7};
+    if(storeSolidSafe(p,{...lamp,w:.45,d:.45}))lamps.push(lamp);
+   }
+   for(const [u,v,size,variant] of [[W+12,-22,1.14,0],[W+12,-2,.96,1],[W+12,21,1.09,2],[W+3.9,42,.86,0],[W+3.9,56,.99,1],[29,46,.92,2],[38,54,1.13,0],[12,77,1.23,1]]) {
+    const t={u:u*side,v,size,variant};
+    if(storeSolidSafe(p,{...t,w:1.05,d:1.05},.25))trees.push(t);
+   }
+   for(const [u,v] of [[W+5.25,43],[W+5.25,54],[24.8,45]]){
+    const t={u:u*side,v,w:2.35,d:1,turn:0};
+    if(storeSolidSafe(p,t,.25))benches.push(t);
+   }
+ }
+ const parcels=[[-65,42,29,18,14,2,11128], [66,48,30,18,17,0,7144],
+   [-66,74,27,19,21,0,19523], [61,80,27,21,21,1,22321],
+   [-36,100,34,21,32,1,23195], [3,117,32,22,35,0,27423],
+   [44,113,35,23,38,1,28577],[-74,119,29,18,31,0,41424]];
+ for(const [u,v,w,d,h,style,variant] of parcels){
+   if(!storeSolidSafe(p,{u,v,w,d},.8))continue;
+   const C=storePoint(p,u,v),c=p.building.center;
+   if(Math.hypot(C.x-c.x,C.z-c.z)<Math.hypot(w*.5,d*.5)+25)continue;
+   buildings.push({x:C.x,z:C.z,w,d,h,style,variant,angle:p.building.yaw,front:1,roof:3+.5*(variant%4)});
+ }
+ return {cars,trees,lamps,benches,buildings};
+}
