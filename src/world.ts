@@ -463,7 +463,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
   const rim = new T.DirectionalLight(0x9cadff, 2.8);
   rim.position.set(-5, 3, -3);
   const ambient=new T.HemisphereLight(0xdce8ff,0x74665e,.3);scene.add(light,rim,ambient);
-  const maps=assets?{normal:repeatTexture(assets.normal,1,1,true),rough:repeatTexture(assets.rough,1,1,true)}:undefined;
+  const maps=assets?{normal:repeatTexture(assets.normal,1,1,true),rough:repeatTexture(assets.rough,1,1,true),condition:repeatTexture(assets.condition,1,1,true)}:undefined;
   const lot = pavement(paving(false,assets?.asphalt), true, software,maps),
     wet = pavement(paving(true,assets?.asphalt), false, software,maps);
   garage.add(lot.plane);

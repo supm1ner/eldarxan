@@ -29,4 +29,5 @@ for _ in range(25):
         if j==3:line([(x,y),(x+8*np.sin(phi),y-6*np.cos(phi)),(x+10*np.sin(phi),y-9*np.cos(phi))],68,1)
     line(pts,rng.integers(115,210),1)
 out=np.dstack((bytes_(.48+low*.84),np.array(cracks),bytes_(.46+salt*.91)))
+out[:,:,[0,2]]=np.minimum(255,((out[:,:,[0,2]].astype("uint16")+4)//8)*8)
 Image.fromarray(out).save(Path(__file__).resolve().parents[1]/"src/assets/road_condition.webp",lossless=True,method=6)

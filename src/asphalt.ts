@@ -3,7 +3,7 @@ import { roadRightAt, driveRightAt } from "./route.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 // A clipped second camera captures the actual scene below the contact plane.
-export function pavement(map:T.Texture,parking=false,software=false, detail?:{normal:T.Texture;rough:T.Texture}) {
+export function pavement(map:T.Texture,parking=false,software=false, detail?:{normal:T.Texture;rough:T.Texture;condition:T.Texture}) {
   // Keep both horizons paved. Vertices are sampled at immutable 4 m stations
   // and reused as the origin moves; even a sudden reverse/photo turn is safe.
   const half = 360, step = 4;
@@ -43,9 +43,9 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
     }`,
         fragmentShader: `
-    uniform sampler2D tDiffuse,surface,groundNormal,groundRough;
+    uniform sampler2D tDiffuse,surface,groundNormal,groundRough,conditionMap;
     uniform vec4 car;
-    uniform float offset,lot,photo;
+    uniform float offset,lot,photo,conditionOffset;
     varying vec4 projected;
     varying vec3 point;
     varying vec2 coord;
@@ -54,6 +54,8 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       vec2 uv=photo>.5?vec2(point.x*.5,(offset-point.z)*.5):
         (lot>.5?coord*vec2(4.,4.):vec2((point.x+8.)/4.,(offset-point.z)/16.));
       vec3 base=texture2D(surface,uv).rgb;
+      vec3 condition=photo>.5?texture2D(conditionMap,vec2(point.x,conditionOffset-point.z)*.03125).rgb:vec3(.5,0.,.5);
+      float damp=smoothstep(.35,.68,condition.r);
       if(photo>.5){
         // The scan's original warm outdoor color is graded toward dark wet
         // neutral tarmac at night; preserve aggregate and genuine roughness.
@@ -61,9 +63,10 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
         float coarse=dot(texture2D(surface,uv*.61).rgb,vec3(.2126,.7152,.0722));
         vec2 relief=texture2D(groundNormal,uv*.77).xy-.5;
         float detailLight=clamp(.92+(coarse-luminance)*4.6+dot(relief,vec2(.42,.36)),.56,1.36);
-        base=mix(base,vec3(luminance)*vec3(.91,1.0,1.08),.95)*detailLight*.72;
+        base=mix(base,vec3(luminance)*vec3(.91,1.0,1.08),.95)*detailLight*.72*mix(1.19,.67,damp)*(1.-.58*condition.g);
       }
       float slush=0.,paint=0.;
+      float chips=photo>.5?.54+.46*smoothstep(.15,.77,condition.b+base.r*.80):1.;
       if(lot<.5) {
         float x=point.x, fade=max(.025,fwidth(x)*.8);
         float division=abs(mod(x+2.,4.)-2.);
@@ -87,8 +90,8 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
         float compacted=powder*(.5+.5*texture2D(surface,uv*.2).r);
         base=mix(base,vec3(.12,.134,.153),max(compacted,clamp(.13-rut,0.,.13))*.63);
         paint=max(stripe,edge*mix(1.,dash,apron));
-        base=mix(base,vec3(.56,.56,.51),paint*.87);
-        base=mix(base,vec3(.72,.45,.15),max(left,outer*apron)*.82);
+        base=mix(base,vec3(.56,.56,.51),paint*.87*chips);
+        base=mix(base,vec3(.72,.45,.15),max(left,outer*apron)*.82*chips);
         paint=max(paint,max(left,outer*apron));
       }else if(photo>.5){
         // Clear parking rows, drawn at real bay scale on the scanned asphalt.
@@ -96,7 +99,7 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
         float marking=(1.-smoothstep(.045,.09,bay))*max(
           smoothstep(-38.,-37.8,point.z)*(1.-smoothstep(-31.2,-31.,point.z)),
           smoothstep(12.,12.2,point.z)*(1.-smoothstep(20.,20.2,point.z)));
-        base=mix(base,vec3(.48,.51,.51),marking*.8);paint=marking;
+        base=mix(base,vec3(.48,.51,.51),marking*.8*chips);paint=marking;
       }
       vec2 noise=vec2(texture2D(surface,uv*vec2(.21,1.4)).r,texture2D(surface,uv.yx*vec2(.33,1.7)).b);
       vec2 screen=projected.xy/projected.w;
@@ -132,13 +135,13 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       float gloss=(.028+.285*pow(grazing,3.))*(1.-slush*.83)*(1.-smoothstep(.14,.48,base.r))*broken;
       // Retroreflective paint stays matte away from light; close tire tracks
       // catch the real car/gantry reflection more strongly than salt and snow.
-      gloss*=1.-paint*.46;
+      gloss*=(1.-paint*.46)*mix(.44,1.35,damp);
             // Small ribbons of reflected fixtures stretch toward the eye in the
       // wetter tracks; keep the rest of the aggregate matte.
       vec2 groundView=normalize(cameraPosition.xz-point.xz+vec2(.00003,.00001));
       float grazingStreak=pow(max(0.,grazing),3.);
       float roughWet=clamp((1.-roughness)*.70+noise.y*.95,.10,.95)*(1.-slush*.80);
-      float localGlint=pool*grazingStreak*roughWet*(.035+.034*abs(groundView.y));
+      float localGlint=pool*grazingStreak*roughWet*(.36+1.25*damp)*(.035+.034*abs(groundView.y));
       vec3 result=lit+mirror*gloss*1.04+lightColor*localGlint;
       gl_FragColor=vec4(mix(result,vec3(.010,.015,.025),1.-exp(-dist*dist*.0000355)),1.);
       #include <colorspace_fragment>
@@ -158,6 +161,7 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
   const u = (plane.material as T.ShaderMaterial).uniforms;
   u.surface = { value: map };
   u.groundNormal={value:detail?.normal??map};u.groundRough={value:detail?.rough??map};u.photo={value:Number(!!detail)};
+  u.conditionMap={value:detail?.condition??map};u.conditionOffset={value:0};
   u.car = { value: new T.Vector4() };
   u.offset = { value: 0 };
   u.lot = { value: Number(parking) };
@@ -181,6 +185,7 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       }
       u.car.value.set(x, z, yaw, Number(on));
       u.offset.value = offset % 48;
+      u.conditionOffset.value = offset % 32;
     },
   };
 }

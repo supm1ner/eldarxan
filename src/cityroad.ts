@@ -159,7 +159,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
    side:T.DoubleSide,
    uniforms:{
     road:{value:repeatTexture(assets.asphalt)},normalMap0:{value:repeatTexture(assets.normal,1,1,true)},
-    roughMap0:{value:repeatTexture(assets.rough,1,1,true)},tiles:{value:repeatTexture(assets.pavement)},
+    conditionMap:{value:repeatTexture(assets.condition,1,1,true)},roughMap0:{value:repeatTexture(assets.rough,1,1,true)},tiles:{value:repeatTexture(assets.pavement)},
     lamps:{value:lamps},lampTints:{value:lampTints},driver:{value:new T.Vector4()},clock:{value:0}
    },
    vertexShader:`
@@ -167,7 +167,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
     void main(){lane=laneCoords;k=surfaceKind;absolute=position.xz;sceneP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
    `,
    fragmentShader:`
-    uniform sampler2D road,normalMap0,roughMap0,tiles;uniform vec4 lamps[12],driver;uniform vec3 lampTints[12];uniform float clock;
+    uniform sampler2D road,normalMap0,roughMap0,tiles,conditionMap;uniform vec4 lamps[12],driver;uniform vec3 lampTints[12];uniform float clock;
     varying float k;varying vec2 absolute;varying vec4 lane;varying vec3 sceneP;
     void main(){
       vec2 uv=absolute*.5;
@@ -177,32 +177,46 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       vec2 relief=texture2D(normalMap0,uv).xy-.5;
       base*=clamp(1.+dot(relief,vec2(1.7,-1.2)),.59,1.45);
       float rough=texture2D(roughMap0,uv).r;
-      if(k>.5&&k<1.5)base=vec3(.57,.56,.52);
-      if(k>1.5&&k<2.5)base=vec3(.56,.40,.14);
-      if(k>2.5&&k<3.5)base=texture2D(tiles,absolute/1.8).rgb*.8;
+      vec3 pavement=base;
+      // The condition field covers 32 real metres, whereas the scanned
+      // aggregate repeats at 2 m. The two domains keep distant asphalt
+      // varied without inflating the authored textures or scene geometry.
+      vec3 condition=texture2D(conditionMap,absolute*.03125).rgb;
+      float abrasion=texture2D(conditionMap,absolute*.153+vec2(.13,.41)).b;
+      float chips=smoothstep(.22,.62,abrasion*.67+gray*.7+rough*.13);
+      if(k>.5&&k<1.5)base=mix(pavement,vec3(.54,.54,.495),.52+.46*chips);
+      if(k>1.5&&k<2.5)base=mix(pavement,vec3(.58,.39,.135),.55+.41*chips);
+      if(k>2.5&&k<3.5) {
+        vec2 paverUV=lane.w>0.?vec2(lane.y*.52,lane.x*1.98):absolute*.52;
+        base=texture2D(tiles,paverUV).rgb*vec3(.80,.82,.83)*(.79+.37*condition.b);
+      }
       if(k>3.5&&k<4.5){
         float wave=sin(absolute.x*.71+absolute.y*.34+clock*.14)*sin(absolute.y*.77-absolute.x*.15);
         base=vec3(.009,.027,.044)*(1.+wave*.11);
       }
       if(k>4.5&&k<5.5){
         float seam=1.-smoothstep(.017,.045,abs(fract(lane.y/.77)-.5));
-        base=texture2D(tiles,absolute*.73).rgb*vec3(.69,.75,.80)*(1.-seam*.33);
+        base=texture2D(tiles,absolute*.73).rgb*vec3(.70,.77,.85)*(1.-seam*.40)*(.81+.37*condition.b);
         if(sceneP.y<.03)base*=.49;
       }
-      if(k>5.5&&k<6.5)base=vec3(.27,.33,.41)*(.82+texture2D(roughMap0,absolute*.37).r*.29);
+      if(k>5.5&&k<6.5)base=mix(vec3(.12,.135,.15),vec3(.42,.48,.54),smoothstep(.15,.80,condition.b*.64+rough*.46))*(.82+texture2D(roughMap0,absolute*.37).r*.29);
       if(k>6.5)base=texture2D(tiles,absolute/2.1).rgb*vec3(.57,.61,.65);
       vec3 viewDir=normalize(cameraPosition-sceneP);
       vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
       float coarse=texture2D(roughMap0,absolute*.081).r,mottle=texture2D(road,absolute*.059).g;
       float broken=texture2D(normalMap0,absolute*vec2(.13,.41)).x;
-      float wet=clamp((1.-rough)*.58+coarse*.71+mottle*1.6-.31,.05,.92);
-      float repair=smoothstep(.43,.50,coarse)*smoothstep(.17,.30,broken);
+      float damp=smoothstep(.36,.67,condition.r+.09*(coarse-.5));
+      float wet=.065+.70*damp+.13*(1.-rough);
+      float repair=condition.g;
       base*=mix(.87,1.11,clamp(gray*4.4+.25,0.,1.));
       if(k<.5){
         float track=abs(abs(fract(lane.x)-.5)-.225);
         float linearRun=smoothstep(7.,28.,lane.z);
-        float tire=(1.-smoothstep(.038,.175,track))*(.29+.71*coarse)*linearRun;
-        wet=clamp(wet+.26*tire,0.,1.);base*=1.-.22*tire;
+        track+=.019*sin(lane.y*.08+floor(lane.x)*2.1);
+        float tire=(1.-smoothstep(.038,.165,track))*(.47+.53*coarse)*linearRun;
+        wet=clamp(wet+.34*tire*(.3+.7*damp),0.,1.);base*=1.-.29*tire;
+        // Wet macadam becomes darker except where it reflects a lamp.
+        base*=mix(1.20,.69,damp);
         // Reconstruct edge distance after interpolation; lane.z keeps end
         // effects away from junction aprons. Approximated metres from a
         // typical 3.65m lane also scale naturally on different road widths.
@@ -212,9 +226,11 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         base=mix(base,vec3(.076,.093,.119)*(.81+.36*coarse),shoulder*.48);
         wet*=1.-shoulder*.39;
         if(lane.w>=0.)base=mix(base,vec3(.18,.22,.29)*(0.77+.22*rough),salt*.75);
-        base*=.87+.28*coarse;base*=mix(1.,.72,repair*.49);wet*=1.-repair*.30;
-        float tar=1.-smoothstep(.015,.056,abs(fract(lane.y/61.+.043*sin(absolute.x*.48))-.5));
-        base*=1.-tar*.19*linearRun;
+        base*=.83+.34*coarse;
+        base*=1.-repair*.63;wet=mix(wet,.42,repair);
+        // Dark runoff at the kerb, broken by tiny islands of salt.
+        float gutter=(1.-smoothstep(.22,.55,edge))*linearRun*step(0.,lane.w);
+        base*=1.-gutter*.27;wet+=gutter*.16*(1.-wet);
       }
       if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);
       vec3 pool=vec3(0.),streak=vec3(0.);
@@ -243,9 +259,10 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       if(k<.5){
         float fresnel=1.-abs(viewDir.y);
         color+=pool*fresnel*fresnel*wet*.032;
-        float scintillation=.53+.47*smoothstep(.25,.68,broken+relief.y*.36);
-        color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*.49;
+        float scintillation=.39+.61*smoothstep(.21,.76,broken+relief.y*.36);
+        color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*.62;
       }
+      if(k>.5&&k<2.5)color+=h*vec3(.09,.084,.064)*chips;
       if(k>3.5&&k<4.5)color+=vec3(.004,.008,.015)+pool*.022;
       float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.0000355);
       gl_FragColor=vec4(mix(color,vec3(.010,.015,.025),fog),1.);
