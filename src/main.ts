@@ -17,7 +17,7 @@ import { mountProgression } from "./progression";
 import { interactions } from "./interaction";
 import { mountInfotainment } from "./infotainment";
 import { mountSpeedFX } from "./speedfx";
-import { CityRace } from "./cityrace";
+import { CityRace,cityDepartureRun,type CityDeparture } from "./cityrace";
 import { CITY_MAP, cityRoad, projectRoad, insideCityWalkable, canRideCity, findCityDismount } from "./citymap";
 import { prepareCityWorld, cityCafeAccess, walkableCityExterior } from "./cityworld";
 import { makeCityWalkContext, cityFootStepClear, localCityWalkContext } from "./city-walk";
@@ -142,6 +142,7 @@ async function init() {
   let highwayWorld: Awaited<ReturnType<typeof prepareWorld>> | undefined;
   let cityWorld: Awaited<ReturnType<typeof prepareCityWorld>> | undefined;
   let requestedMap:MapMode=profile.map, activeMap:MapMode="highway", citySceneDistance=0;
+  let cityDeparture:CityDeparture="mkad",stagedDeparture:CityDeparture="mkad",launchingCity=false;
   const cityWalkContext=makeCityWalkContext(CITY_MAP,cityCafeAccess,insideCityWalkable,walkableCityExterior);
   let ride:MobilityRide|undefined, rideVisual:ReturnType<typeof createMobilityVisual>|undefined;
   const cityActive=()=>activeMap==="city"&&state!=="menu";
@@ -347,19 +348,26 @@ async function init() {
   const isPrepared=(mode:MapMode)=>mode==="city"?!!cityWorld:!!highwayWorld;
   function updateStart(){
     const start=$("start") as HTMLButtonElement;
-    start.disabled=!isPrepared(requestedMap)&&!failures.has(requestedMap);
-    start.textContent=failures.has(requestedMap)?"Повторить загрузку":isPrepared(requestedMap)?
+    start.disabled=launchingCity||(!isPrepared(requestedMap)&&!failures.has(requestedMap));
+    start.textContent=launchingCity?"Готовим точку старта…":failures.has(requestedMap)?"Повторить загрузку":isPrepared(requestedMap)?
       (requestedMap==="city"?"Выехать в город":"На парковку"):"Загрузка…";
   }
   function selectMap(mode:MapMode){
     requestedMap=mode;profile.map=mode;save();
     document.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mapMode===mode)));
     $("map-mode-hint").textContent=mode==="city"?"Свободная езда · город по мотивам Москвы":"Кольцевая трасса";
+    $("map-mode-hint").hidden=mode==="city";
+    $("city-departure").hidden=mode!=="city";
     dirty=true;updateStart();
   }
   document.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach(b=>b.onclick=()=>{
     if(state!=="menu")return;selectMap(b.dataset.mapMode==="city"?"city":"highway");
     void prepare(requestedMap);
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-city-departure]").forEach(b=>b.onclick=()=>{
+    if(state!=="menu"||requestedMap!=="city")return;
+    cityDeparture=b.dataset.cityDeparture==="univermag"?"univermag":"mkad";
+    document.querySelectorAll<HTMLButtonElement>("[data-city-departure]").forEach(q=>q.setAttribute("aria-pressed",String(q.dataset.cityDeparture===cityDeparture)));
   });
   selectMap(requestedMap);
   function warmCityActors(ready:Awaited<ReturnType<typeof prepareCityWorld>>){
@@ -772,9 +780,9 @@ async function init() {
     resumeRide: () => { if (state === "paused" && pausedFrom === "drive") change("drive"); },
     dirty: () => { dirty = true; }
   });
-  function newRun() {
+  function newRun(cityRun?:CityRace) {
     activeMap=requestedMap;
-    race=activeMap==="city"?new CityRace({traffic:true}):new Race();
+    race=activeMap==="city"?(cityRun??cityDepartureRun(cityDeparture)):new Race();
     if(activeMap==="highway")race.reset(true);
     citySceneDistance=activeMap==="city"?race.distance:0;
     progression.resetRun();
@@ -789,10 +797,28 @@ async function init() {
     if(activeMap==="city")syncCarPose();
   }
   $("start").onclick=async()=>{
-    const target=requestedMap;
+    if(launchingCity||state!=="menu")return;
+    const target=requestedMap,departure=cityDeparture;
     if(failures.has(target)){location.reload();return;}
     await prepare(target);
-    if(state==="menu"&&requestedMap===target&&isPrepared(target))newRun();
+    if(launchingCity||state!=="menu"||requestedMap!==target||!isPrepared(target))return;
+    if(target==="city"){
+      if(cityDeparture!==departure)return;
+      const chosen=cityDepartureRun(departure);
+      // The city is streamed, not a loaded-at-once map. Prep all nearby
+      // chunks and shaders while still in the garage before revealing a new
+      // district. Neither the old vehicle pose nor saved profile is changed.
+      if(departure==="univermag"||stagedDeparture!==departure){
+        launchingCity=true;updateStart();
+        try{
+          await new Promise<void>(r=>requestAnimationFrame(()=>r()));
+          await cityWorld!.prewarm(renderer,camera,chosen);
+          stagedDeparture=departure;
+        }catch(e){console.error("City departure preparation",e);failures.add(target);return;}
+        finally{launchingCity=false;updateStart();}
+      }
+      if(state==="menu"&&requestedMap===target&&cityDeparture===departure)newRun(chosen);
+    }else newRun();
   };
   $("hold").onclick = pause;
   $("resume").onclick = pause;

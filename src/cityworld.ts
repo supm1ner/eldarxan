@@ -218,7 +218,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  scene.add(ambient,moonlight,...street);
  const fog=new T.FogExp2(0x1a2230,.00595),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
  let clock=0,lastLampX=Infinity,lastLampZ=Infinity;
- const slots=practicalSlots();
+ let slots=practicalSlots();
  let selected:Luminaire[]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
  function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean,car?:{x:number;distance:number;yaw:number}){
    const z=-distance;
@@ -258,12 +258,22 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  update(true,-spawn.point.z,0,0,spawn.point.x,Math.atan2(spawn.tangent.x,-spawn.tangent.z),true);
  return {
    update,
-   async prewarm(renderer:T.WebGLRenderer,_camera:T.Camera){
+   async prewarm(renderer:T.WebGLRenderer,_camera:T.Camera,focus?:{x:number;distance:number;yaw:number}){
+    if(focus){
+      slots=practicalSlots();
+      ensure(focus.x,-focus.distance,true);
+      update(true,focus.distance,0,0,focus.x,focus.yaw,true,focus);
+    }
     const was=scene.visible,env=scene.environment,stage=scene.parent instanceof T.Scene?scene.parent:null;
     const target=new T.WebGLRenderTarget(64,40);
     const cam=new T.PerspectiveCamera(57,1.6,.06,380);
-    cam.position.set(spawn.point.x-spawn.tangent.x*7,2.6,-spawn.tangent.z*7);
-    cam.lookAt(spawn.point.x+spawn.tangent.x*35,1.2,spawn.tangent.z*35);
+    if(focus){
+      const dx=Math.sin(focus.yaw),dz=-Math.cos(focus.yaw);
+      cam.position.set(focus.x-dx*7,2.6,-dz*7);cam.lookAt(focus.x+dx*35,1.2,dz*35);
+    }else{
+      cam.position.set(spawn.point.x-spawn.tangent.x*7,2.6,-spawn.tangent.z*7);
+      cam.lookAt(spawn.point.x+spawn.tangent.x*35,1.2,spawn.tangent.z*35);
+    }
     try{
       let compiled:Promise<unknown>;
       try{scene.visible=true;scene.environment=stage?.environment??env;compiled=renderer.compileAsync(scene,cam);}

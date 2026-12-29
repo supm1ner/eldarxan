@@ -11,6 +11,15 @@ import {
   CITY_MAP, type CityPoint, type Landmark, cityRoad, sampleRoad, projectRoad,
   footprintInside, cityCollisionClearance, parkedClearance, navigateToLandmark,
 } from "./citymap.ts";
+export type CityDeparture="mkad"|"univermag";
+/** Public departure choices use the graph's ordinary lane pose and solver.
+ * The retail destination starts stationary on the clear central access lane:
+ * 14 m before the lot's centre, looking along the frontage rather than at
+ * the back of a parked car or into any occupied parking stall. */
+export function cityDepartureRun(choice:CityDeparture="mkad") {
+  const approach=choice==="univermag"?cityRoad("parking-univermag"):undefined;
+  return new CityRace(approach?{roadId:approach.id,offset:approach.length-14,traffic:true}:{traffic:true});
+}
 type Pose={x:number;distance:number;yaw:number};
 type Start=Readonly<{roadId?:string; offset?:number; reverse?:boolean; traffic?:boolean}>;
 const angleDelta=(a:number,b:number)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));

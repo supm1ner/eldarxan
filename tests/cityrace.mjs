@@ -264,3 +264,39 @@ test("normal steering and throttle drive through live MKAD traffic for nearly a 
  assert.ok(r.travelled>850&&r.travelled<1120,{travelled:r.travelled});
  assert.ok(both>=frameCount*.9&&maxStep<.36&&recycled>=15&&hits===0,{both,frameCount,maxStep,hits,recycled});
 });
+
+import {cityDepartureRun} from "../src/cityrace.ts";
+import {insideCityWalkable,parkedClearance} from "../src/citymap.ts";
+import {cityCafeAccess,walkableCityExterior} from "../src/citygeometry.ts";
+import {makeCityWalkContext,localCityWalkContext,cityFootClear,cityFootStepClear} from "../src/city-walk.ts";
+test("city departure chooser keeps the original MKAD start and adds the actual store approach",()=>{
+ const standard=new CityRace({traffic:true}),highway=cityDepartureRun("mkad"),store=cityDepartureRun("univermag");
+ assert.deepEqual(highway.worldPoint,standard.worldPoint);assert.equal(highway.yaw,standard.yaw);
+ const poi=CITY_MAP.landmarks.find(p=>p.id==="univermag"),p=store.worldPoint;
+ assert.equal(projectRoad(p).roadId,"parking-univermag");
+ assert.equal(store.arrivedLandmark()?.id,poi.id);
+ const dx=poi.building.door.x-p.x,dz=poi.building.door.z-p.z,doorDistance=Math.hypot(dx,dz);
+ assert.ok(doorDistance>37&&doorDistance<50);
+ assert.ok((dx*Math.sin(store.yaw)-dz*Math.cos(store.yaw))/doorDistance>.99);
+ assert.ok(parkedClearance(p)>10);
+ assert.ok(store.isOnRoad&&store.magnitude===0&&store.travelled===0&&store.points===0&&store.combo===1);
+ assert.ok(store.cityTraffic.filter(v=>v.active).length>=19);
+ assert.deepEqual(store.drainEvents(),[]);
+ for(const npc of store.cityTraffic.filter(v=>v.active))assert.ok(Math.hypot(npc.x-p.x,npc.z-p.z)>20);
+});
+test("all five garage cars can drive, open the door and reset on the univermag access lane",()=>{
+ const walk=makeCityWalkContext(CITY_MAP,cityCafeAccess,insideCityWalkable,walkableCityExterior);
+ for(const id of ["bmw","sedan","wagon","van","civic"]){
+   const r=cityDepartureRun("univermag");r.setCarModel(id,id==="civic"?{halfWidth:.88,halfLength:2.05}:undefined);
+   const p=r.worldPoint,yaw=Math.PI-r.yaw,c=Math.cos(yaw),s=Math.sin(yaw);
+   const local=localCityWalkContext(walk,p,106),atCar=(x,z)=>({x:p.x+x*c+z*s,z:p.z-x*s+z*c});
+   const door=atCar(1.47,.02),stepIn=atCar(1.78,-.41);
+   assert.ok(cityFootClear(door,local)&&cityFootStepClear(door,stepIn,local),id+" actual door and foot entry are clear");
+   assert.ok(r.isOnRoad,id+" valid hull");
+   step(r,240,"KeyW");
+   assert.ok(r.travelled>8&&r.isOnRoad&&r.speed>8,id+" can move along the aisle");
+   assert.deepEqual(r.drainEvents().filter(e=>e.type==="impact"),[],id+" no spawn collision");
+   r.reset();
+   assert.deepEqual(r.worldPoint,p);assert.equal(r.points,0);assert.equal(r.travelled,0);assert.ok(r.isOnRoad);
+ }
+});
