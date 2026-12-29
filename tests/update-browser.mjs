@@ -61,6 +61,7 @@ try {
   const read = key => page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
   const mode = name => page.waitForSelector('body[data-state="'+name+'"]',{state:"attached"});
   const ready = async()=>{
+    if(await locator("#net-entry").isVisible())await locator("#net-solo").click();
     await page.waitForSelector("#start:enabled");
     assert.match(await locator("#start").innerText(),/На парковку/u);
     await mode("menu");

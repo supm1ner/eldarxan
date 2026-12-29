@@ -20,7 +20,7 @@ try{for(const quality of (process.env.ELDARHANKA_MODES||'eco,clear').split(','))
  const marker=()=>q('[data-city-player=mini]').getAttribute('transform');
  const nums=t=>(t.match(/-?\d+(?:\.\d+)?/g)||[]).map(Number);
  const snap=async(name)=>{const pose=await marker(),speed=+(await q('#kmh').textContent());await p.screenshot({path:join(dir,quality+'-'+name+'.png')});return {pose,speed};};
- await p.goto(url);await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
+ await p.goto(url);if(await q('#net-entry').isVisible())await q('#net-solo').click();await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
  await q('.rt-trigger').click();await q('[data-quality='+quality+']').click();assert.equal(await q('[data-quality='+quality+']').getAttribute('aria-pressed'),'true');await q('.rt-trigger').click();await q('[data-map-mode=city]').click();await p.waitForFunction(()=>document.querySelector('#start').textContent==='Выехать в город'&&!document.querySelector('#start').disabled);await q('#start').click();await mode('drive');await q('#citymap-toggle').waitFor();const spawn=await marker(),xy=nums(spawn);assert.equal(Number(await q('#kmh').textContent()),0);
  await p.keyboard.press('n');await q('#citymap-dialog[open]').waitFor();await q('[data-city-destination=univermag]').click();const route=await q('#citymap-dialog .cm-route-line').getAttribute('d');assert.ok(route.length>20);assert.equal(await marker(),spawn);await p.keyboard.press('Escape');await mode('drive');
  const runs=results.runs[quality]={spawn,routeLength:route.length,buffer:await q('#view').evaluate(c=>[c.width,c.height]),checkpoints:{}};

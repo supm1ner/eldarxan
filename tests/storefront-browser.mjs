@@ -15,7 +15,7 @@ const report={};try{for(const mobile of [false,true]){
  await c.route(/^https?:\/\//i,r=>{if(r.request().url()===url)return r.continue();network.push(r.request().url());return r.abort()});
  const q=s=>p.locator(s),tap=s=>mobile?q(s).tap():q(s).click(),mode=v=>p.waitForFunction(v=>document.body.dataset.state===v,v);
  const raf=n=>p.evaluate(n=>new Promise(r=>{const f=()=>--n?requestAnimationFrame(f):r();requestAnimationFrame(f)}),n),shot=async tag=>{await raf(3);assert.deepEqual(errors,[]);await p.screenshot({path:join(out,name+'-'+tag+'.png')})};
- await p.goto(url);await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);assert.equal(await q('#city-departure').isVisible(),false);
+ await p.goto(url);if(await q('#net-entry').isVisible())await q('#net-solo').click();await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);assert.equal(await q('#city-departure').isVisible(),false);
  if(!mobile){await tap('.rt-trigger');await tap('[data-quality=clear]');await tap('.rt-trigger')}
  await tap('[data-map-mode=city]');const target='[data-city-departure=univermag]';await q(target).waitFor();assert.equal(await q('[data-city-departure=mkad]').getAttribute('aria-pressed'),'true');await tap(target);
  assert.equal(await q(target).getAttribute('aria-pressed'),'true');await q('#start:enabled').waitFor();await tap('#start');await mode('drive');await q('#citymap-toggle').waitFor();

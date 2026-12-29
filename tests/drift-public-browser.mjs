@@ -20,7 +20,7 @@ try{for(const scenario of (process.env.DRIFT_SCENES||'city,highway').split(','))
  const q=s=>p.locator(s),click=s=>mobile?q(s).tap():q(s).click(),mode=s=>p.waitForFunction(v=>document.body.dataset.state===v,s,{timeout});
  const frame=n=>p.evaluate(n=>new Promise(r=>{const f=()=>--n?requestAnimationFrame(f):r();requestAnimationFrame(f)}),n);
  const wait=fn=>p.waitForFunction(fn,null,{timeout,polling:'raf'});
- await p.goto(url);await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
+ await p.goto(url);if(await q('#net-entry').isVisible())await q('#net-solo').click();await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
  await click('.rt-trigger');await click('[data-quality=eco]');await click('.rt-trigger');
  if(city){await click('[data-map-mode=city]');await q('#start:enabled').waitFor();}
  await click('#start');
