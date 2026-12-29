@@ -89,3 +89,15 @@ test('Clear rearview is bounded, disables recursion and restores renderer state'
   assert.equal(car.visible,true);assert.equal(plane.onBeforeRender,callback);
   rear.update(fake,true,401);assert.equal(count,3);
 });
+
+import {showroomPostMask} from '../src/showroom.ts';
+test('portrait and zoomed showroom preserve far columns without foreground obstruction',()=>{
+  assert.equal(showroomPostMask(2,8),0xffff);
+  for(const a of [0,.25,1.2,2.4,3.8,5.7]){
+    const x=24.5*Math.sin(a),z=24.5*Math.cos(a),mask=showroomPostMask(x,z);
+    assert.ok(mask>0&&mask!==0xffff);
+    for(let i=0;i<16;i++)if(mask&(1<<i)){
+      const q=2*Math.PI*i/16;assert.ok(x*Math.sin(q)+z*Math.cos(q)<=1e-8,'Visible post is behind stage');
+    }
+  }
+});

@@ -1,6 +1,16 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
+// Keep foreground pillars out of the optical path when portrait/zoom places
+// the viewing camera outside the circular wall. The far ring stays physical.
+export function showroomPostMask(cameraX:number,cameraZ:number){
+  if(Math.hypot(cameraX,cameraZ)<18)return 0xffff;
+  let mask=0;for(let i=0;i<16;i++){
+    const a=2*Math.PI*i/16;
+    if(cameraX*Math.sin(a)+cameraZ*Math.cos(a)<=0)mask|=1<<i;
+  }return mask;
+}
+
 // A quiet automotive photography stage: continuous cyclorama, charcoal panels,
 // high rectangular softboxes and an inlaid turntable, drawn in two opaque calls.
 export function showroom(parent: T.Group) {
@@ -78,14 +88,22 @@ export function showroom(parent: T.Group) {
     new T.MeshPhongMaterial({color:0x242a31,shininess:13,specular:0x313a43}),16);
   const kick=new T.InstancedMesh(new T.BoxGeometry(.78,.20,.89),
     new T.MeshPhongMaterial({color:0x313b43,shininess:22}),16);
-  const dummy=new T.Object3D();
-  for(let i=0;i<16;i++){
-    const a=2*Math.PI*i/16;dummy.rotation.y=a;
-    dummy.position.set(20.37*Math.sin(a),2.625,20.37*Math.cos(a));dummy.updateMatrix();posts.setMatrixAt(i,dummy.matrix);
-    dummy.position.y=.10;dummy.updateMatrix();kick.setMatrixAt(i,dummy.matrix);
+  const dummy=new T.Object3D();posts.frustumCulled=kick.frustumCulled=false;
+  let lastMask=-1;
+  function updateDecor(cameraX:number,cameraZ:number){
+    const mask=showroomPostMask(cameraX,cameraZ);if(mask===lastMask)return;lastMask=mask;
+    let n=0;for(let i=0;i<16;i++){
+      if(!(mask&(1<<i)))continue;
+      const a=2*Math.PI*i/16;dummy.rotation.y=a;
+      dummy.position.set(20.37*Math.sin(a),2.625,20.37*Math.cos(a));dummy.updateMatrix();posts.setMatrixAt(n,dummy.matrix);
+      dummy.position.y=.10;dummy.updateMatrix();kick.setMatrixAt(n,dummy.matrix);n++;
+    }
+    posts.count=kick.count=n;posts.instanceMatrix.needsUpdate=kick.instanceMatrix.needsUpdate=true;
   }
+  updateDecor(0,0);
   parent.add(posts,kick);
   const key=new T.DirectionalLight(0xffead8,2.42);key.position.set(1.5,5,4);
   const rim=new T.DirectionalLight(0xb7d8ff,1.85);rim.position.set(-2.2,3,-4.5);
   parent.add(key,rim,new T.HemisphereLight(0xe6edf8,0x62584f,.72));
+  return updateDecor;
 }

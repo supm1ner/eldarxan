@@ -152,7 +152,7 @@ async function init() {
   const studio = new T.Group();
   scene.add(studio, outside, cityOutside);
   cityOutside.visible=false;
-  showroom(studio);
+  const updateShowroomDecor=showroom(studio);
   const car = new T.Group();
   bmw.scale.setScalar(100);
   car.add(bmw, plates);
@@ -891,6 +891,7 @@ async function init() {
       const d = Math.max(6.6, (wide ? 16.8 : 11.2) / camera.aspect) * look.zoom;
       camera.position.set(-Math.sin(look.yaw) * d, .88 + Math.max(.035, Math.sin(.11 + look.pitch)) * d, Math.cos(look.yaw) * d);
       camera.lookAt(0, .88, 0);
+      updateShowroomDecor(camera.position.x,camera.position.z);
       camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth * .144 : 0, wide ? 0 : innerHeight * .05, innerWidth, innerHeight);
       camera.updateProjectionMatrix();
     }
