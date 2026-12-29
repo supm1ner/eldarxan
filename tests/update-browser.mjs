@@ -2,6 +2,7 @@
  * Black-box offline HTML smoke. Run after npm run offline:
  *   CHROMIUM=/usr/bin/chromium node tests/update-browser.mjs
  * Optional ELDARHANKA_HTML (file path), ELDARHANKA_QA_OUT (screenshots folder).
+ * ELDARHANKA_LOCAL_HTTP=1 serves those same bytes on a temporary loopback origin.
  * A fresh, temporary browser context is essential: no real user save or profile.
  */
 import { chromium } from "playwright-core";
@@ -9,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { resolve, join } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 
 const gameFile = resolve(process.env.ELDARHANKA_HTML || "dist/ELDARHANKA.html");
 const output = process.env.ELDARHANKA_QA_OUT;
@@ -16,6 +18,12 @@ const timeout = 180_000;
 const PROGRESS = "eldarhanka:garage:1";
 const PROFILE = "eldarhanka-01";
 const day = new Date().toISOString().slice(0,10);
+const server=process.env.ELDARHANKA_LOCAL_HTTP==="1"?createServer(async(req,res)=>{
+  if(req.url!=="/ELDARHANKA.html"){res.writeHead(404).end();return;}
+  res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"});res.end(await readFile(gameFile));
+}):null;
+if(server) await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+const localOrigin=server?`http://127.0.0.1:${server.address().port}`:null;
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
   args: ["--enable-unsafe-swiftshader","--use-angle=swiftshader"],
@@ -29,19 +37,20 @@ try {
   const network = [];
   // This is genuinely usable offline: any HTTP request fails.
   await context.route(/^https?:\/\//i, async route=>{
+    if(localOrigin&&new URL(route.request().url()).origin===localOrigin){await route.continue();return;}
     network.push(route.request().url());
     await route.abort();
   });
   // Synthetic balance for purchase-path coverage, ONLY this disposable context.
   // The save survives reload; no monkey-patching physics, DOM, or game state.
-  await context.addInitScript(({key, day})=>{
-    if (location.protocol === "file:" && !localStorage.getItem(key)) {
+  await context.addInitScript(({key, day, localOrigin})=>{
+    if ((location.protocol === "file:" || location.origin===localOrigin) && !localStorage.getItem(key)) {
       localStorage.setItem(key, JSON.stringify({
         v:1, coins:150, earned:150, cars:{}, bestSeries:0, passes:0, slides:0,
         lab:{day,round:0,bonus:0}
       }));
     }
-  }, {key:PROGRESS,day});
+  }, {key:PROGRESS,day,localOrigin});
   const page = await context.newPage();
   page.setDefaultTimeout(timeout);
   page.setDefaultNavigationTimeout(timeout);
@@ -68,7 +77,7 @@ try {
     finally {await page.keyboard.up(key)}
   };
   const click = sel => locator(sel).click();
-  await page.goto(pathToFileURL(gameFile).href);
+  await page.goto(localOrigin?localOrigin+"/ELDARHANKA.html":pathToFileURL(gameFile).href);
   await ready();
   let s=await read(PROFILE);
   const first=s.car, firstName=await locator("#garage-name").innerText();
@@ -295,4 +304,5 @@ try {
   await context.close();
 } finally {
   await browser.close();
+  server?.close();
 }
