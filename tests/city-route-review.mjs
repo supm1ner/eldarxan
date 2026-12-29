@@ -12,7 +12,7 @@ const dir=resolve(process.env.ELDARHANKA_QA_OUT||'dist/city-route');await mkdir(
 const server=createServer((req,res)=>{if(req.url!=='/ELDARHANKA.html'){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html)});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port+'/ELDARHANKA.html';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
-const results={viewport:[960,600],vehicle:'BMW',course:'mkad:0 -> univermag (initial straight, normal W input)',renderer:'Chrome headless with SwiftShader',runs:{}};
+const results={viewport:[960,600],vehicle:'BMW',course:'mkad:0 normal forward spawn; univermag destination selected, not the full route',renderer:'Chrome headless with SwiftShader',runs:{}};
 try{for(const quality of (process.env.ELDARHANKA_MODES||'eco,clear').split(',')){
  const c=await browser.newContext({viewport:{width:960,height:600},deviceScaleFactor:1,reducedMotion:'reduce'}),p=await c.newPage(),errors=[],network=[];p.setDefaultTimeout(180000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
  await c.route(/^https?:\/\//,r=>{if(r.request().url()===url)return r.continue();network.push(r.request().url());return r.abort()});
