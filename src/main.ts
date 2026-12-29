@@ -985,7 +985,7 @@ async function init() {
         const riding=!!ride&&(state==="mobility"||(state==="paused"&&pausedFrom==="mobility"));
         const point=riding?ride!.point:onFoot?walk.worldPoint:race.worldPoint;
         const yaw=riding?ride!.yaw:onFoot?Math.PI-driver.rotation.y:race.yaw;
-        world.update(true,citySceneDistance,frozen?0:dt,state==="drive"?race.magnitude:riding?Math.abs(ride!.speed):0,point.x,yaw,state==="drive"&&headlights.visible);
+        cityWorld!.update(true,citySceneDistance,frozen?0:dt,state==="drive"?race.magnitude:riding?Math.abs(ride!.speed):0,point.x,yaw,headlights.visible,race);
         maps.update({...point,yaw,mode:state,speed:riding?ride!.speed:state==="drive"?race.speed:0});
       }else{
         world.update(!race.parking,race.distance,frozen?0:dt,state==="drive"?race.magnitude:0,race.x,race.yaw,headlights.visible);

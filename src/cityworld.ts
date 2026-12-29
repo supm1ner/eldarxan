@@ -220,8 +220,11 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  let clock=0,lastLampX=Infinity,lastLampZ=Infinity;
  const slots=practicalSlots();
  let selected:Luminaire[]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
- function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean){
+ function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean,car?:{x:number;distance:number;yaw:number}){
    const z=-distance;
+   // Streaming follows the viewer. Headlight photons always originate on
+   // the actual parked/driven car, including a paused/photo/from-foot view.
+   const lightX=car?.x??x,lightZ=car?-car.distance:z,lightYaw=car?.yaw??yaw;
    root.position.z=distance;sky.position.set(x,0,0);terrain.position.x=x;horizon.update(x,z);
    snowMap.offset.set(((x%8)+8)%8/8,((distance%8)+8)%8/8);
    scene.fog=fog;scene.environmentIntensity=.27;clock+=Math.max(0,dt);
@@ -240,13 +243,13 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
      });
      nearestCoffee=CITY_MAP.landmarks.filter(p=>p.kind==="coffee").find(p=>Math.hypot(p.building.door.x-x,p.building.door.z-z)<95);
    }
-   practical.update(selected,distance);practical.beam.set(x,0,yaw,Number(headlights));
+   practical.update(selected,distance);practical.beam.set(lightX,lightZ+distance,lightYaw,Number(headlights));
    const live=slots(selected,dt);street.forEach((l,i)=>{
      const {at:p,power}=live[i];
      if(p){const mood=lampMood(p);l.position.set(p.tipX,p.height??8.32,p.tipZ+distance);l.color.setHex(mood.hex);l.intensity=(p.family==="lot"?195:310)*mood.power*power;}
      else l.intensity=0;
    });
-   surfaces.mat.uniforms.driver.value.set(x,z,yaw,Number(headlights));
+   surfaces.mat.uniforms.driver.value.set(lightX,lightZ,lightYaw,Number(headlights));
    surfaces.mat.uniforms.clock.value=clock;
    for(const {p,g,life} of landmarks){const d=Math.hypot(p.parking.center.x-x,p.parking.center.z-z);g.visible=d<520;life.update(clock,d<112);}
    snowfall(dt,distance,speed,nearestCoffee,practical.lamps);flight(dt,x,z);
