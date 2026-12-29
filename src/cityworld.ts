@@ -14,6 +14,7 @@ import {avenueMaterials,addAvenue} from "./cityavenue.ts";
 import {Architecture,architectureMaterial} from "./cityarchitecture.ts";
 import { nightSky } from "./world.ts";
 import { cityHorizon, practicalLight, lampMood } from "./night-atmosphere.ts";
+import {storeLuminaires,rankLuminaires,practicalSlots,type Luminaire} from "./city-luminaires.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
 
 export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,software:boolean,assets:UrbanAssets){
@@ -22,7 +23,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const active=new Map<string,{group:T.Group;owned:T.BufferGeometry[];arch:T.Group;fine:boolean;chunk:Chunk}>();
  const surfaces=citySurfaceMaterial(assets);
  const box=new T.BoxGeometry(1,1,1),archMat=architectureMaterial(assets);
- const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffe0a9});
+ const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffffff});
  const bridgeMat=new T.MeshBasicMaterial({color:0x63717e});
  const signCanvas=document.createElement("canvas");signCanvas.width=signCanvas.height=128;
  const cx=signCanvas.getContext("2d")!;cx.fillStyle="#184a9e";cx.fillRect(0,0,128,128);
@@ -36,14 +37,14 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const humanScale=streetAtlas(),avenue=avenueMaterials();
  const corona=document.createElement("canvas");corona.width=corona.height=32;const cc=corona.getContext("2d")!;
  const gradient=cc.createRadialGradient(16,16,0,16,16,16);
- for(const [a,b] of [[0,"#ffffff"],[.11,"#ffe1b9cc"],[.31,"#efbb7f54"],[.65,"#d89d571d"],[1,"#00000000"]] as const)gradient.addColorStop(a,b);
+ for(const [a,b] of [[0,"#ffffff"],[.11,"#ffffffcc"],[.31,"#ffffff54"],[.65,"#ffffff1d"],[1,"#ffffff00"]] as const)gradient.addColorStop(a,b);
  cc.fillStyle=gradient;cc.fillRect(0,0,32,32);
- const lightDust=new T.PointsMaterial({map:new T.CanvasTexture(corona),color:0xffe6c6,size:2.55,transparent:true,opacity:.66,blending:T.AdditiveBlending,depthWrite:false});
+ const lightDust=new T.PointsMaterial({map:new T.CanvasTexture(corona),color:0xffffff,vertexColors:true,size:2.55,transparent:true,opacity:.66,blending:T.AdditiveBlending,depthWrite:false});
  const dummy=new T.Object3D();
- function batch(g:T.Group,material:T.Material,matrices:T.Matrix4[]){
+ function batch(g:T.Group,material:T.Material,matrices:T.Matrix4[],tints?:number[]){
   if(!matrices.length)return;
   const mesh=new T.InstancedMesh(box,material,matrices.length);
-  for(let i=0;i<matrices.length;i++)mesh.setMatrixAt(i,matrices[i]);
+  for(let i=0;i<matrices.length;i++){mesh.setMatrixAt(i,matrices[i]);if(tints)mesh.setColorAt(i,new T.Color(tints[i]));}
   mesh.computeBoundingSphere();g.add(mesh);
  }
  function transform(x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
@@ -79,7 +80,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     }
   }
   owned.push(...addAvenue(g,c,avenue));
-  const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[],lights:number[]=[];
+  const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[],lights:number[]=[],lightRgb:number[]=[],bulbTints:number[]=[];
   for(const l of c.lamps){
     const d=Math.hypot(l.x-l.tipX,l.z-l.tipZ);
     poles.push(transform(l.x,4.25,l.z,.145,8.5,.145),transform(l.x,.62,l.z,.29,1.22,.29));
@@ -88,6 +89,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     poles.push(transform(l.tipX,8.48,l.tipZ,.38,.16,1.11,l.heading));
     bulbs.push(transform(l.tipX,8.37,l.tipZ,.32,.075,.88,l.heading));
     lights.push(l.tipX,8.32,l.tipZ);
+    const col=new T.Color(lampMood(l).hex);lightRgb.push(col.r,col.g,col.b);bulbTints.push(col.lerp(new T.Color(0xffffff),.60).getHex());
   }
   for(const s of c.roads){
     // Place real graph-labelled overhead signs on long ring links. Slices
@@ -134,9 +136,9 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
       const util=utilityTemplate.clone(true);util.position.set(q.sidewalk.x+q.axis.x*3,.04,q.sidewalk.z+q.axis.z*3);util.rotation.y=bench.rotation.y;g.add(util);
     }
   }
-  if(lights.length){const geom=new T.BufferGeometry();geom.setAttribute("position",new T.Float32BufferAttribute(lights,3));owned.push(geom);g.add(new T.Points(geom,lightDust));}
+  if(lights.length){const geom=new T.BufferGeometry();geom.setAttribute("position",new T.Float32BufferAttribute(lights,3));geom.setAttribute("color",new T.Float32BufferAttribute(lightRgb,3));owned.push(geom);g.add(new T.Points(geom,lightDust));}
   const detailMesh=details.bake(humanScale);if(detailMesh){owned.push(detailMesh.geometry);g.add(detailMesh);}
-  batch(g,poleMat,poles);batch(g,bulbMat,bulbs);batch(g,bridgeMat,rails);
+  batch(g,poleMat,poles);batch(g,bulbMat,bulbs,bulbTints);batch(g,bridgeMat,rails);
   active.set(c.key,{group:g,owned,arch,fine,chunk:c});
  }
  function remove(k:string){const a=active.get(k)!;dropArchitecture(a.arch);root.remove(a.group);a.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose()});for(const g of a.owned)g.dispose();active.delete(k);}
@@ -170,6 +172,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  }
  // The fixed landmark source is placed at the verified graph asset origin,
  // never recentred or rescaled. Every POI parking lot is separately rendered.
+ const lotLights:Luminaire[]=[];
  const landmarks=CITY_MAP.landmarks.map(p=>{
   const lot=new T.Mesh(parkingSurface(p).geometry(),surfaces.mat);
   const g=new T.Group();g.add(lot);root.add(g);
@@ -177,6 +180,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     const model=store.clone(true);model.name="Универмаг · оригинальная модель";
     model.position.set(p.building.assetAnchor.x,0,p.building.assetAnchor.z);
     model.rotation.y=p.building.yaw;g.add(model);
+    lotLights.push(...storeLuminaires(p));
     g.add(createStoreDistrict(p,assets,surfaces.mat,archMat,humanScale,software));
   }else g.add(cityCafe(p,assets));
   return {p,g};
@@ -195,13 +199,14 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const terrain=new T.Mesh(new T.PlaneGeometry(1300,1300),new T.MeshBasicMaterial({map:snowMap}));
  terrain.rotation.x=-Math.PI/2;terrain.position.y=-.055;scene.add(terrain);
  const practical=practicalLight(software);practical.install(terrain.material,true);practical.install(archMat);
- const ambient=new T.HemisphereLight(0xd6e4fc,0x665747,.31);
- const moonlight=new T.DirectionalLight(0xb6cceb,.26);moonlight.position.set(-22,44,12);
+ const ambient=new T.HemisphereLight(0xc5d5ef,0x574d47,.23);
+ const moonlight=new T.DirectionalLight(0xb3c9e8,.31);moonlight.position.set(27,29,-100);
  const street=[new T.PointLight(0xffc491,265,30,2),new T.PointLight(0xd7e9fc,265,30,2)];
  scene.add(ambient,moonlight,...street);
  const fog=new T.FogExp2(0x1a2230,.00595),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
  let clock=0,lastLampX=Infinity,lastLampZ=Infinity;
- let selected:Chunk["lamps"]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
+ const slots=practicalSlots();
+ let selected:Luminaire[]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
  function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean){
    const z=-distance;
    root.position.z=distance;sky.position.set(x,0,0);terrain.position.x=x;horizon.update(x,z);
@@ -210,9 +215,9 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
    ensure(x,z);
    if(Math.hypot(x-lastLampX,z-lastLampZ)>4){
      lastLampX=x;lastLampZ=z;
-     const all=chunksNear(index,x,z,275).flatMap(c=>c.lamps).sort((a,b)=>
-       Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
-     selected=all.slice(0,12);
+     const all:Luminaire[]=chunksNear(index,x,z,275).flatMap(c=>c.lamps);
+     for(const q of lotLights)if(Math.abs(q.tipX-x)<175&&Math.abs(q.tipZ-z)<175)all.push(q);
+     selected=rankLuminaires(all,x,z);
      // Optional tint adapter also works on the previous surface API.
      const tints=(surfaces as typeof surfaces&{lampTints?:T.Vector3[]}).lampTints;
      surfaces.lamps.forEach((l,i)=>{
@@ -222,10 +227,11 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
      });
      nearestCoffee=CITY_MAP.landmarks.filter(p=>p.kind==="coffee").find(p=>Math.hypot(p.building.door.x-x,p.building.door.z-z)<95);
    }
-   practical.update(selected,distance);
-   street.forEach((l,i)=>{
-     const p=selected[i];l.visible=!!p;
-     if(p){const mood=lampMood(p);l.position.set(p.tipX,8.32,p.tipZ+distance);l.color.setHex(mood.hex);l.intensity=275*mood.power;}
+   practical.update(selected,distance);practical.beam.set(x,0,yaw,Number(headlights));
+   const live=slots(selected,dt);street.forEach((l,i)=>{
+     const {at:p,power}=live[i];
+     if(p){const mood=lampMood(p);l.position.set(p.tipX,p.height??8.32,p.tipZ+distance);l.color.setHex(mood.hex);l.intensity=(p.family==="lot"?195:310)*mood.power*power;}
+     else l.intensity=0;
    });
    surfaces.mat.uniforms.driver.value.set(x,z,yaw,Number(headlights));
    surfaces.mat.uniforms.clock.value=clock;

@@ -1,5 +1,6 @@
 import * as T from "three";
-import {type Chunk,type CityBuilding,type StreetLamp} from "./citygeometry.ts";
+import type {Luminaire} from "./city-luminaires.ts";
+import {type Chunk,type CityBuilding} from "./citygeometry.ts";
 
 // Project the actual far city parcels into a tiny azimuth/elevation band. No
 // new world geometry, scene pass, camera far distance or streamed chunks.
@@ -77,8 +78,9 @@ export function highwayStations(distance:number){
 
 export type LampMood={hex:number;power:number;r:number;g:number;b:number};
 // Stable fixture families rather than random colors per frame.
-export function lampMood(l:Pick<StreetLamp,"tipX"|"tipZ"|"radius">):LampMood{
+export function lampMood(l:Pick<Luminaire,"tipX"|"tipZ"|"radius"|"family">):LampMood{
   const area=(Math.floor(l.tipX/176)*37+Math.floor(l.tipZ/176)*79)|0;
+  if(l.family==="lot")return {hex:0xffe6c6,power:.94,r:1.13,g:.97,b:.76};
   const newer=hash(area*191+5)>.54;
   const power=.91+hash(Math.round(l.tipX*11+l.tipZ*17))*.22;
   return newer?{hex:0xd9e8fc,power,r:.86,g:.98,b:1.13}:{hex:0xffc48d,power,r:1.25,g:.83,b:.48};
@@ -90,49 +92,77 @@ export function practicalLight(software=false){
   const count=software?4:6;
   const lamps=Array.from({length:count},()=>new T.Vector4(10000,10000,1,0));
   const colors=Array.from({length:count},()=>new T.Vector3(1,1,1));
-  function update(selected:readonly StreetLamp[],origin:number){
+  const heights=new Float32Array(count),beam=new T.Vector4();
+  function update(selected:readonly Luminaire[],origin:number){
     for(let i=0;i<count;i++){
       const l=selected[i];if(!l){lamps[i].w=0;continue;}
       const m=lampMood(l);lamps[i].set(l.tipX,l.tipZ+origin,l.radius,m.power);
-      colors[i].set(m.r,m.g,m.b);
+      heights[i]=l.height??8.32;colors[i].set(m.r,m.g,m.b);
     }
   }
-  const header=`uniform vec4 practicalLamps[${count}];uniform vec3 practicalColors[${count}];
-    vec3 streetWash(vec3 point){
-      vec3 sum=vec3(0.);
+  const header=`uniform vec4 practicalLamps[${count}];uniform vec3 practicalColors[${count}]; uniform float emitterY[${count}];
+    vec3 streetWash(vec3 point,out vec3 toSource){
+      vec3 sum=vec3(0.);toSource=vec3(0.);
       for(int i=0;i<${count};i++){
-        vec2 delta=point.xz-practicalLamps[i].xy;
-        float r=max(1.,practicalLamps[i].z),distance2=dot(delta,delta)/(r*r);
-        float vertical=1./(1.+pow(abs(point.y-7.5)*.123,2.));
-        float region=1.-smoothstep(.17,1.76,distance2);
-        sum+=practicalLamps[i].w*practicalColors[i]*region*region*vertical/(1.+distance2*1.6);
+        vec3 delta=vec3(practicalLamps[i].x-point.x,emitterY[i]-point.y,practicalLamps[i].y-point.z);
+        float ds=max(dot(delta,delta),.36),r=max(practicalLamps[i].z,1.);
+        vec3 L=delta*inversesqrt(ds);
+        // Full-cutoff street optics: practically no direct light on the
+        // upper storeys. Radius suppresses distant spline intersections.
+        float flux=practicalLamps[i].w*(1.-smoothstep(.72,2.1,ds/(r*r)))*
+            smoothstep(-.035,.52,L.y)*min(3.,155./(ds+12.));
+        sum+=practicalColors[i]*flux;toSource+=L*flux;
       }
-      return min(sum,vec3(1.32));
+      return min(sum,vec3(2.35));
+    }`;
+  const dipped=`uniform vec4 dippedDriver;
+    float dippedBody(vec3 p){
+      vec2 d=p.xz-dippedDriver.xy;
+      float sn=sin(dippedDriver.z),cs=cos(dippedDriver.z);
+      float a=dot(d,vec2(sn,-cs))-1.85,k=dot(d,vec2(cs,sn));
+      if(a<=.0||a>=56.||dippedDriver.w<.5)return 0.;
+      float w=.76+a*.21;
+      float across=abs(abs(k)-.66)/w;
+      float yCut=.87+.031*a+.044*a*smoothstep(-.11,.20,k/(w+1.));
+      return (1.-smoothstep(.40,1.15,across))*(1.-smoothstep(yCut,yCut+.24+a*.012,p.y))
+             *(1.-smoothstep(27.,56.,a))*smoothstep(0.,2.,a)/(1.+a*a*.0016);
     }`;
   function install(material:T.MeshBasicMaterial,terrain=false){
     const old=material.onBeforeCompile,key=material.customProgramCacheKey();
     material.onBeforeCompile=function(shader,renderer){
       old.call(this,shader,renderer);
       shader.uniforms.practicalLamps={value:lamps};shader.uniforms.practicalColors={value:colors};
+      shader.uniforms.emitterY={value:heights};shader.uniforms.dippedDriver={value:beam};
+      shader.vertexShader='varying vec3 practicalWorld;\n'+shader.vertexShader;
+      shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\npracticalWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
       if(terrain){
-        shader.vertexShader='varying vec3 practicalWorld;\n'+shader.vertexShader;
-        shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\npracticalWorld=(modelMatrix*vec4(transformed,1.)).xyz;");
-        shader.fragmentShader=header+'\nvarying vec3 practicalWorld;\n'+shader.fragmentShader;
+        shader.fragmentShader=header+dipped+'\nvarying vec3 practicalWorld;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
-          vec3 practical=streetWash(practicalWorld);
-          diffuseColor.rgb=diffuseColor.rgb*(vec3(.85)+practical*.66)+practical*vec3(.0070,.0080,.0095);`);
+          vec3 fluxDir;vec3 practical=streetWash(practicalWorld,fluxDir);
+          float groundIncidence=fluxDir.y*inversesqrt(max(dot(fluxDir,fluxDir),.0001));
+          practical*=.25+.75*max(groundIncidence,0.);
+          float dippedOnSnow=dippedBody(practicalWorld);
+          diffuseColor.rgb=diffuseColor.rgb*(vec3(.76)+practical*1.35+dippedOnSnow*2.25)
+                         +practical*vec3(.008,.010,.012)+dippedOnSnow*vec3(.019,.022,.023);`);
       }else{
-        shader.vertexShader=header+'\nvarying vec3 practicalWash;\n'+shader.vertexShader;
-        shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\npracticalWash=streetWash((modelMatrix*vec4(transformed,1.)).xyz);");
-        shader.fragmentShader='varying vec3 practicalWash;\n'+shader.fragmentShader;
+        shader.vertexShader=header+'\nvarying vec3 practicalWash,incidentV;\n'+shader.vertexShader;
+        shader.vertexShader=shader.vertexShader.replace('practicalWorld=(modelMatrix*vec4(transformed,1.)).xyz;', 'practicalWorld=(modelMatrix*vec4(transformed,1.)).xyz;practicalWash=streetWash(practicalWorld,incidentV);');
+        shader.fragmentShader=dipped+'\nvarying vec3 practicalWash,incidentV,practicalWorld;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
-          float wall=1.-smoothstep(.16,.42,dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)));
-          diffuseColor.rgb*=vec3(1.)+practicalWash*(.12+.76*wall);
-          diffuseColor.rgb+=practicalWash*wall*vec3(.0045,.0055,.0067);`);
+          // Actual triangle orientation without a new normal stream in every
+          // streamed block. Lambert cosine suppresses the unlit building side.
+          vec3 fn=cross(dFdx(practicalWorld),dFdy(practicalWorld));fn*=inversesqrt(max(dot(fn,fn),1.e-10));
+          float diffuseHit=max(dot(fn,incidentV)*inversesqrt(max(dot(incidentV,incidentV),.0001)),0.);
+          float wall=1.-smoothstep(.13,.41,dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)));
+          vec3 reflected=practicalWash*(.08+diffuseHit*1.43);
+          vec3 toCar=vec3(dippedDriver.x-practicalWorld.x,.72-practicalWorld.y,dippedDriver.y-practicalWorld.z);
+          float dippedHit=dippedBody(practicalWorld)*max(dot(fn,toCar)*inversesqrt(max(dot(toCar,toCar),.01)),0.);
+          diffuseColor.rgb=diffuseColor.rgb*(vec3(.95)+wall*(reflected+dippedHit*2.15))
+                          +wall*(reflected*vec3(.007,.009,.011)+dippedHit*vec3(.019,.022,.024));`);
       }
     };
-    material.customProgramCacheKey=()=>key+'/practical-street-v1/'+(terrain?'ground':'wall');
+    material.customProgramCacheKey=()=>key+'/practical-street-v2/'+(terrain?'ground':'wall');
     material.needsUpdate=true;
   }
-  return {lamps,colors,update,install};
+  return {lamps,colors,heights,beam,update,install};
 }

@@ -81,7 +81,11 @@ export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
       vec3 ray=normalize(dir-cameraPosition);float y=max(ray.y,0.);
       float az=atan(ray.x,ray.z)/6.28318530718+.5;
       vec2 clouds=texture2D(strata,vec2(az,clamp(y*.91+.23,0.,1.))).rg;
-      float bank=smoothstep(.36,.66,clouds.x)*(.72+.28*clouds.y);
+      // Looking along a shallow layer compresses distant features into
+      // streaks. Sample the second altitude out of phase with the first.
+      vec2 veil=texture2D(strata,vec2(az+.21,clamp(.17+sqrt(y)*.76,0.,1.))).rg;
+      float bank=smoothstep(.38,.65,clouds.x+.038*(veil.g-.5))*(.67+.33*clouds.y);
+      float layer=smoothstep(.48,.73,veil.x)*(.44+.56*veil.g);
       float nearH=exp(-y*9.);
       vec3 sky=mix(vec3(.0019,.0038,.0102),vec3(.012,.019,.032),nearH);
       vec2 urbanDirection=normalize(vec2(.72,-.37));
@@ -90,11 +94,15 @@ export function nightSky(horizon?:{texture:T.Texture;towards:T.Vector2}) {
       #endif
       float urban=pow(max(0.,dot(ray.xz,urbanDirection)),3.);
       sky+=vec3(.028,.014,.007)*(urban*.83+.17)*exp(-abs(y-.025)*13.);
-      sky+=bank*(vec3(.014,.019,.030)*(.44+.56*nearH)+vec3(.016,.010,.005)*urban*nearH);
+      // High ice catches cool moonlight; low cloud undersides return a
+      // warmer city glow only toward the built-up centre, not all around.
+      sky=mix(sky,vec3(.012,.019,.036),layer*.38);
+      sky*=1.-bank*.37;
+      sky+=bank*(vec3(.004,.006,.010)+vec3(.044,.030,.017)*urban*sqrt(nearH));
       vec3 moonDir=normalize(vec3(.27,.29,-1.));float r=distance(ray,moonDir);
       float shell=(.58*exp(-r*22.)+.13*exp(-r*7.))*.052;
       float lunar=(1.-smoothstep(.0073,.0089,r))*(.58+.42*clouds.g);
-      sky+=vec3(.54,.65,.82)*(shell+lunar*.78)*(1.-bank*.64);
+      sky+=vec3(.54,.65,.82)*(shell*(1.+layer*.6)+lunar*.78)*(1.-bank*.83)*(1.-.33*layer);
       #ifdef CITY_HORIZON
         float elevation=asin(clamp(ray.y,-1.,1.));
         float band=(elevation+.015)/(.19+.015);
@@ -661,15 +669,14 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
     ) {
       wet.update(x, 0, yaw, distance, running);
       lot.update(x, -distance, yaw, 0, running);
-      const pool = 0.5 + 0.5 * Math.cos((distance * Math.PI) / 12);
       // Fixed soft winter skylight, not a sun pulsing as you pass lamps.
       // Practical sources follow the nearby fixture coordinates.
       light.intensity=driving?.26:1.15;
       light.color.set(driving?0xcbdcf4:0xffe6da);
-      light.position.set(4,7,3);
+      if(driving)light.position.set(27,29,-100);else light.position.set(4,7,3);
       rim.intensity=driving?.31:1.55;
       ambient.intensity=driving?.34:.60;
-      scene.environmentIntensity=driving?.21+.12*pool:.75;
+      scene.environmentIntensity=driving?.24:.75;
       if(driving)localRoadLights(distance);
       signs.position.z = ((distance%400)+400)%400;
       snowfall(dt, driving ? distance : 0, speed);
