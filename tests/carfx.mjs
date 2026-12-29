@@ -278,3 +278,27 @@ test('boot and bonnet caps close the former gap at road-car lamp height in both 
    }
  }
 });
+
+test('authored mirror optics preserve native geometry and expose selective capture metadata',async()=>{
+ const {mirrorOptics,nativeMirrorKind,MIRROR_BOUNDS}=await import('../src/vehiclefinish.ts');
+ const frame=new T.Matrix4(),mat=new T.MeshPhongMaterial();
+ mat.name='bmwcar_interior1';assert.equal(nativeMirrorKind(mat.name,true),'bmw-rear');
+ mirrorOptics(mat,frame,'bmw-rear');
+ assert.equal(mat.name,'bmwcar_interior1');
+ assert.equal(mat.userData.opticalRear.kind,'bmw-rear');assert.ok(mat.userData.opticalRear.extent[0]<.26);
+ assert.ok(MIRROR_BOUNDS['bmw-rear'][2]>1.19);
+ const sh={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader};
+ mat.onBeforeCompile(sh,{});
+ assert.match(sh.fragmentShader,/float opticRearMask=opticMirrorMask/);
+ assert.match(sh.fragmentShader,/smoothstep\(\.60,\.82,-normalize\(opticsN\)\.z\)/);
+ assert.match(sh.fragmentShader,/specularStrength\*=opticMirrorMask/);
+});
+test('BMW native lamp guide separates braking and headlights by surface position',async()=>{
+ const {bmwLuminaire}=await import('../src/vehiclelamps.ts'),mat=new T.MeshStandardMaterial(),channels={value:new T.Vector3(0,1,0)};
+ mat.name='bmwcar_emissive1';bmwLuminaire(mat,new T.Matrix4(),channels);
+ const sh={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+ mat.onBeforeCompile(sh,{});assert.equal(sh.uniforms.lampChannels,channels);
+ assert.match(sh.fragmentShader,/float isNose=step\(0\.,lampP\.z\)/);
+ assert.match(sh.fragmentShader,/float braking=lampChannels.y/);
+ assert.match(sh.fragmentShader,/mix\(rearLight\*braking,warmLight\*running,isNose\)/);
+});

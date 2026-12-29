@@ -61,7 +61,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
       fxObjectP=(fxFrame*vec4(transformed,1.)).xyz;fxUpNormal=normalize(fxNormal*normal);`);
     shader.fragmentShader=shaderHeader+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      float snowMask=0.;
+      float snowMask=0.; float snowDepthField=0.;
       if(fxSnow>.002){
         vec2 topUV=fxObjectP.xz*vec2(.43,.31);
         vec3 grains=texture2D(fxIce,topUV).rgb;
@@ -104,17 +104,33 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           float lowerPanel=smoothstep(.15,.37,fxObjectP.y)*(1.-smoothstep(.51,.69,fxObjectP.y));
           float sides=smoothstep(.31,.78,abs(fxUpNormal.x));
           float slop=lowerPanel*sides*(1.-smoothstep(.20,1.15,abs(abs(fxObjectP.z)-1.38)));
-          float salt=smoothstep(.18,.77,fxSnow*edgeNoise*1.66)*slop*.42;
+          vec3 grit=texture2D(fxIce,vec2(fxObjectP.z*1.7,fxObjectP.y*4.4)).rgb;
+          float splash=exp(-pow((abs(fxObjectP.z)-1.12-.43*fxObjectP.y)/.32,2.))*sides;
+          float specks=smoothstep(.48,.68,grit.r*.75+grit.g*.25);
+          float salt=smoothstep(.15,.80,fxSnow*(edgeNoise*.74+.66*specks)*1.66)*max(slop*.45,splash*(1.-smoothstep(.42,.82,fxObjectP.y))*.57);
           // Blue-grey thin ice is visible between denser, warmer white ridges.
           float depth=smoothstep(.39,.90,q);
           vec3 powder=mix(vec3(.32,.425,.49),vec3(.86,.91,.94),depth)*(.86+.14*packed.g);
           powder+=vec3(.05,.052,.045)*smoothstep(.67,.84,packed.g)*depth;
           diffuseColor.rgb=mix(diffuseColor.rgb,powder,snowMask);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.51),salt);
+          snowDepthField=snowMask*(.0028*packed.g+.0017*grains.g+.0011*packed.r);
           snowMask=max(snowMask,salt);
         `}
       }`);
     if(!glass){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        // Real geometric lighting response of fine settled snow. View-space
+        // derivative of the metre-height field, no detached white decal.
+        if(fxSnow>.015 && snowMask>.005){
+          vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+          vec3 r1=cross(dy,normal),r2=cross(normal,dx);
+          float det=dot(dx,r1);
+          vec2 dh=vec2(dFdx(snowDepthField),dFdy(snowDepthField));
+          vec3 bump=sign(det)*(dh.x*r1+dh.y*r2);
+          if(abs(det)>1e-10)normal=normalize(abs(det)*normal-bump*.57);
+        }
+      `);
       if(cheap)shader.fragmentShader=shader.fragmentShader.replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
         specularStrength*=mix(1.,.11,snowMask);`);
       else{
@@ -130,7 +146,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
       }
     }
   };
-  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder4'}${cheap?'/phong':''}`;
+  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder5'}${cheap?'/phong':''}`;
   mat.needsUpdate=true;
 }
 
