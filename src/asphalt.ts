@@ -125,9 +125,14 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       lit+=beam*car.w*(vec3(.028,.037,.049)+base*1.85+paint*vec3(.045,.052,.062));
       float dist=length(cameraPosition-point);
       float roughness=photo>.5?texture2D(groundRough,uv).r:.76;
-      float gloss=clamp(.045+dist*.006+noise.r*.5,.045,.26)*(1.-slush*.83)*(1.-smoothstep(.14,.48,base.r))*(1.11-roughness*.62);
+      float broken=clamp(.30+.92*roughness+noise.y*.7,.30,.96);
+      float grazing=1.-abs(normalize(cameraPosition-point).y);
+      float gloss=(.028+.285*pow(grazing,3.))*(1.-slush*.83)*(1.-smoothstep(.14,.48,base.r))*broken;
+      // Retroreflective paint stays matte away from light; close tire tracks
+      // catch the real car/gantry reflection more strongly than salt and snow.
+      gloss*=1.-paint*.46;
       vec3 result=lit+mirror*gloss;
-      gl_FragColor=vec4(mix(result,vec3(.005,.008,.018),1.-exp(-dist*dist*.000083)),1.);
+      gl_FragColor=vec4(mix(result,vec3(.0065,.011,.022),1.-exp(-dist*dist*.000061)),1.);
       #include <colorspace_fragment>
     }`,
       },

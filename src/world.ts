@@ -45,32 +45,47 @@ export function environment() {
   t.mapping = T.EquirectangularReflectionMapping;
   return t;
 }
+let clouds:T.CanvasTexture|undefined;
+function cloudMap(){
+  if(clouds)return clouds;
+  // Small tileable atmospheric density field, baked once, not high-frequency
+  // per-pixel raymarching. Horizontal cells are stretched into winter strata.
+  const w=256,h=96,c=canvas(w,h),data=c.createImageData(w,h);
+  const l=(x:number,y:number,n:number,m:number)=>{const a=((x%n)+n)%n,b=Math.min(m,Math.max(0,y)),k=Math.imul(a*931+b*1717+919,1597334677);return((k^(k>>>14))>>>0)/4294967295;};
+  const f=(x:number,y:number,n:number,m:number)=>{
+    const u=x*n,v=y*m,i=Math.floor(u),j=Math.floor(v),t=u-i,k=v-j,sm=t*t*(3-2*t),sn=k*k*(3-2*k);
+    return (l(i,j,n,m)*(1-sm)+l(i+1,j,n,m)*sm)*(1-sn)+(l(i,j+1,n,m)*(1-sm)+l(i+1,j+1,n,m)*sm)*sn;
+  };
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const u=x/w,v=y/h;
+    const density=.47*f(u,v,10,8)+.31*f(u,v,21,17)+.16*f(u,v,45,33)+.06*f(u,v,80,54);
+    const i=4*(y*w+x);data.data[i]=density*255;data.data[i+1]=f(u+.1,v,14,22)*255;data.data[i+2]=0;data.data[i+3]=255;
+  }
+  c.putImageData(data,0,0);clouds=new T.CanvasTexture(c.canvas);clouds.wrapS=T.RepeatWrapping;return clouds;
+}
 export function nightSky() {
-  // World-space dome. The background used to be a camera-aligned 2D image.
-  const dome = new T.Mesh(
-    new T.SphereGeometry(290, 48, 32),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      vertexShader: `varying vec3 dir;
-    void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 dir;
+  const dome=new T.Mesh(new T.SphereGeometry(290,40,24),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,uniforms:{strata:{value:cloudMap()}},
+    vertexShader:`varying vec3 dir;varying vec2 coord;
+    void main(){coord=uv;dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform sampler2D strata;varying vec3 dir;varying vec2 coord;
     void main(){
-      vec3 ray=normalize(dir);
-      float y=max(ray.y,0.);
-      vec3 sky=mix(vec3(.0015,.0026,.0068),vec3(.014,.020,.036),exp(-y*10.));
-      sky+=vec3(.022,.009,.001)*exp(-y*34.)*(.5+.5*sin(ray.x*2.5+1.));
-      float cloud=.5+.5*sin(ray.x*10.+sin(ray.z*13.)*2.+ray.y*5.);
-      sky*=.85+.14*cloud;
-      float moon=distance(ray,normalize(vec3(.27,.29,-1.)));
-      sky+=vec3(.38,.46,.63)*(.035*exp(-moon*12.)+.72*(1.-smoothstep(.010,.0115,moon)));
+      vec3 ray=normalize(dir);float y=max(ray.y,0.);
+      vec2 clouds=texture2D(strata,vec2(coord.x,clamp(coord.y*.84+.035,0.,1.))).rg;
+      float bank=smoothstep(.35,.68,clouds.x)*(.75+.25*clouds.y);
+      float nearH=exp(-y*9.);
+      vec3 sky=mix(vec3(.0023,.0036,.0095),vec3(.010,.016,.029),nearH);
+      float urban=pow(max(0.,dot(ray.xz,normalize(vec2(.72,-.37)))),4.);
+      sky+=vec3(.032,.014,.005)*(urban*.74+.15)*exp(-abs(y-.042)*14.);
+      sky+=bank*(vec3(.013,.016,.023)*(.55+.45*nearH)+vec3(.016,.006,.002)*urban*nearH);
+      vec3 moonDir=normalize(vec3(.27,.29,-1.));float r=distance(ray,moonDir);
+      float shell=(.58*exp(-r*22.)+.13*exp(-r*7.))*.052;
+      float lunar=(1.-smoothstep(.0073,.0089,r))*(.58+.42*clouds.g);
+      sky+=vec3(.54,.65,.82)*(shell+lunar*.78)*(1.-bank*.64);
       gl_FragColor=vec4(sky,1.);
       #include <colorspace_fragment>
-    }`,
-    }),
-  );
-  dome.renderOrder = -5;
-  return dome;
+    }`
+  }));dome.renderOrder=-5;return dome;
 }
 const plane = new T.PlaneGeometry();
 export function glow(
@@ -160,7 +175,14 @@ function highwayFurniture(parent: T.Group, assets?:UrbanAssets) {
   const walkMap=assets?repeatTexture(assets.pavement,1,1):null;
   const sidewalk=batch(slots*2,walkGeo,new T.MeshBasicMaterial({map:walkMap,color:0x656d7b,side:T.DoubleSide}));
   const curb=batch(slots*2,cube,solid(0x858581));
-  const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge,sidewalk,curb];
+  const panelsCanvas=canvas(256,96);
+  const skyTint=panelsCanvas.createLinearGradient(0,0,0,96);skyTint.addColorStop(0,"#54606f");skyTint.addColorStop(.4,"#3d4d5a");skyTint.addColorStop(1,"#303d4a");
+  panelsCanvas.fillStyle=skyTint;panelsCanvas.fillRect(0,0,256,96);
+  for(let i=0;i<96;i+=5){panelsCanvas.fillStyle="#b9cddd25";panelsCanvas.fillRect(0,i,256,1);panelsCanvas.fillStyle="#1d273690";panelsCanvas.fillRect(0,i+2,256,2);}
+  for(const x of [3,65,129,193,251]){panelsCanvas.fillStyle="#252c38";panelsCanvas.fillRect(x,0,2,96);for(const y of [5,89]){panelsCanvas.fillStyle="#87939e";panelsCanvas.fillRect(x,y,2,2);}}
+  const acoustic=batch(slots*2,cube,new T.MeshBasicMaterial({map:texture(panelsCanvas),color:0xbac7cd}));
+  const noiseBase=batch(slots*2,cube,solid(0x687078)),noisePost=batch(slots*2,cube,solid(0x75808a));
+  const all=[guard,cap,post,reflect,pole,arm,bulb,pool,bloom,ridge,sidewalk,curb,acoustic,noiseBase,noisePost];
   function put(b:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,ry=0,rx=0) {
     dummy.position.set(x,y,z); dummy.rotation.set(rx,ry,0); dummy.scale.set(w,h,d);
     dummy.updateMatrix(); b.setMatrixAt(b.count++,dummy.matrix);
@@ -186,6 +208,13 @@ function highwayFurniture(parent: T.Group, assets?:UrbanAssets) {
           put(reflect,a-side*.1,.69,z,.08,.12,.25);
           put(sidewalk,mid+side*2.12,.045,z-span*.5,2.35,len,1,yaw,-Math.PI/2);
           put(curb,mid+side*3.32,.016,z-span*.5,.16,.15,len,yaw);
+          const seq=(((base+i+(side<0?19:0))%49)+49)%49;
+          if(seq>=11&&seq<=18&&apron>105){
+            const h=2.5+.17*Math.min(3,seq-11,18-seq),x=mid+side*3.68;
+            put(noiseBase,x,.32,z-span*.5,.34,.65,len,yaw);
+            put(acoustic,x,.63+h/2,z-span*.5,.17,h,len,yaw);
+            put(noisePost,a+side*3.68,(h+.64)*.5,z,.27,h+.64,.19,yaw);
+          }
         }
         if((base+i)%2===0 && (side<0||apron>27)) {
           const x=a+side*.45, tip=x-side*2.45;
@@ -465,6 +494,21 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
       ground(garage, s * 29, z, 13, 16, 0xffbf76, 0.31);
     }
   }
+  // Service wing sits beyond the existing parking barrier, not across the exit.
+  // Shutters have real corrugation, a dark soffit, weather cap and bay labels.
+  box(-20,2.4,-47.35,22.2,4.80,3.8,0x434c56);
+  box(-20,4.76,-46.76,22.7,.32,5.35,0x515e6b);
+  box(-20,4.62,-44.14,22.7,.19,.19,0x363e48);
+  for(let i=0;i<3;i++){
+    const x=-27+i*7;
+    box(x,2.35,-45.37,5.64,3.51,.17,0x303940);
+    for(let n=0;n<16;n++)box(x,.83+n*.20,-45.24,5.38,.054,.06,0x59616a);
+    box(x,4.24,-45.19,3.6,.068,.12,0xffdb9c);
+    const label=lettering("ПОСТ   0"+(i+1),"#283744","#dadbc8",2.45,.41);
+    label.position.set(x,3.89,-45.15);garage.add(label);
+  }
+  const depot=lettering("КОЛЬЦЕВАЯ   /   АВТОПАРК","#263440","#dbd3bc",8.6,.90);
+  depot.position.set(-20,5.23,-46.52);garage.add(depot);
   box(0, 0.58, 24, 64, 1.16, 0.45, 0x314265);
   finish(garage);
   yield;
@@ -530,7 +574,7 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
   face.position.y=3.1;mergeSign.add(face);
   for(const side of [-1,1]) box(side*1.8,1.42,-.07,.12,2.84,.12,0x68798a);
   finish(mergeSign);road.add(mergeSign);
-  const fog = new T.FogExp2(0x101625, 0.0092);
+  const fog = new T.FogExp2(0x131b29, 0.0078);
   const haze = new T.FogExp2(0x202636, 0.0064);
   const snowfall = yield* winterStages(scene, garage, road, kit, software,assets);
   // Default snapshot is parking. Staging buffers get valid positions even

@@ -4,7 +4,7 @@ export const CITY_CHUNK=208;
 export type RoadSlice={road:CityRoad;a:CityPoint;b:CityPoint;s0:number;length:number;ux:number;uz:number;nx:number;nz:number};
 export type RiverSlice={a:CityPoint;b:CityPoint;nx:number;nz:number;length:number};
 export type StreetLamp={x:number;z:number;tipX:number;tipZ:number;heading:number;radius:number};
-export type CityBuilding={x:number;z:number;w:number;d:number;h:number;angle:number;style:number;roof:number};
+export type CityBuilding={x:number;z:number;w:number;d:number;h:number;angle:number;style:number;roof:number;front:number;variant:number};
 export type Crossing={point:CityPoint;axis:CityPoint;normal:CityPoint;half:number;sign:CityPoint;sidewalk?:CityPoint};
 export type Chunk={key:string;cx:number;cz:number;roads:RoadSlice[];river:RiverSlice[];lamps:StreetLamp[];buildings:CityBuilding[];crossings:Crossing[]};
 const key=(x:number,z:number)=>Math.floor(x/CITY_CHUNK)+":"+Math.floor(z/CITY_CHUNK);
@@ -112,7 +112,7 @@ export function cityChunks(){
     if(neighbors(loc0.x,loc0.z).some(p=>dist(p,loc0)<.64*(r+Math.hypot(p.w,p.d)*.5)))continue;
     const inner=Math.hypot(loc0.x,loc0.z)<1600;
     const h=style===2?7+hseed*10:inner?20+hseed*42:12+hseed*26;
-    const parcel={x:loc0.x,z:loc0.z,w,d,h,angle,style,roof:2+rnd(seed*31)*3};
+    const parcel={x:loc0.x,z:loc0.z,w,d,h,angle,style,roof:2+rnd(seed*31)*3,front:-side,variant:Math.floor(rnd(seed*71)*65536)};
     at(parcel.x,parcel.z).buildings.push(parcel);
     const k=Math.floor(parcel.x/64)+":"+Math.floor(parcel.z/64),list=occupied.get(k)??[];list.push(parcel);occupied.set(k,list);
    }

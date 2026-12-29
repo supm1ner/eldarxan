@@ -8,6 +8,7 @@ import { cityCafe } from "./citycafe.ts";
 import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
 import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urbanassets.ts";
+import { streetAtlas,StreetDetails } from "./citydetails.ts";
 import { facade } from "./winter.ts";
 import { nightSky } from "./world.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
@@ -17,7 +18,25 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const sky=nightSky();scene.add(sky);
  const index=cityChunks(),active=new Map<string,{group:T.Group;owned:T.BufferGeometry[]}>();
  const surfaces=citySurfaceMaterial(assets);
- const box=new T.BoxGeometry(1,1,1),cubeMats=[facade(3,software,assets),facade(4,software,assets),facade(5,software,assets)];
+ const box=new T.BoxGeometry(1,1,1),cubeMats=[facade(3,software,assets),facade(4,software,assets),facade(5,software,assets),facade(2,software,assets)];
+ // Use the physical facade orientation and a stable parcel seed to break the
+ // obvious repeated rows. Windows stay in register (whole window columns).
+ cubeMats.forEach((m,style)=>{
+  m.onBeforeCompile=shader=>{
+    shader.vertexShader="varying float facadeShade;\n"+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`#include <uv_vertex>
+      vec3 worldN=normalize(mat3(instanceMatrix)*normal);
+      vec2 loc=instanceMatrix[3].xz;
+      float v0=fract(dot(mod(floor(loc),257.),vec2(.107,.1931)));
+      facadeShade=(.78+v0*.22)*(.87+.16*dot(worldN,normalize(vec3(-.72,.35,.55))));
+      float span=abs(normal.x)>.5?length(instanceMatrix[2].xyz):length(instanceMatrix[0].xyz);
+      float storeys=max(1.,floor(length(instanceMatrix[1].xyz)/3.35+.5));
+      vMapUv.y*=storeys/${[7,8,3,16][style]}.0;
+      vMapUv.x=(vMapUv.x*max(2.,floor(span/2.95+.5))+floor(v0*${[7,10,5,16][style]}.0))/${[7,10,5,16][style]}.0;`);
+    shader.fragmentShader="varying float facadeShade;\n"+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>","#include <map_fragment>\n diffuseColor.rgb*=facadeShade;");
+  };m.customProgramCacheKey=()=>"street-wall-shapes-"+style;
+ });
  const roofMat=new T.MeshBasicMaterial({color:0x3d4653}),baseMat=new T.MeshBasicMaterial({color:0x30353c});
  const plinthMat=new T.MeshBasicMaterial({color:0x554d3d});
  const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffe0a9});
@@ -31,6 +50,12 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const signMap=new T.CanvasTexture(signCanvas);signMap.colorSpace=T.SRGBColorSpace;
  const crossSignMat=new T.MeshBasicMaterial({map:signMap,side:T.DoubleSide}),signGeo=new T.PlaneGeometry(.86,.86);
  const benchTemplate=urbanProp(assets.bench,0,0,0,1.8,.04,.82),utilityTemplate=urbanProp(assets.utility,0,0,0,1.15,.04,.82);
+ const humanScale=streetAtlas();
+ const corona=document.createElement("canvas");corona.width=corona.height=32;const cc=corona.getContext("2d")!;
+ const gradient=cc.createRadialGradient(16,16,0,16,16,16);
+ for(const [a,b] of [[0,"#ffffff"],[.11,"#ffe1b9cc"],[.31,"#efbb7f54"],[.65,"#d89d571d"],[1,"#00000000"]] as const)gradient.addColorStop(a,b);
+ cc.fillStyle=gradient;cc.fillRect(0,0,32,32);
+ const lightDust=new T.PointsMaterial({map:new T.CanvasTexture(corona),color:0xffe6c6,size:2.55,transparent:true,opacity:.66,blending:T.AdditiveBlending,depthWrite:false});
  const dummy=new T.Object3D();
  function batch(g:T.Group,material:T.Material,matrices:T.Matrix4[]){
   if(!matrices.length)return;
@@ -46,24 +71,91 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
   const owned:T.BufferGeometry[]=[];
   const b=roadsInChunk(c);
   if(b.vertices.length){const geo=b.geometry();owned.push(geo);g.add(new T.Mesh(geo,surfaces.mat));}
-  const buildings:T.Matrix4[][]=[[],[],[]],roofs:T.Matrix4[]=[],bottoms:T.Matrix4[]=[],shopWindows:T.Matrix4[]=[];
+  const buildings:T.Matrix4[][]=[[],[],[],[]],roofs:T.Matrix4[]=[],bottoms:T.Matrix4[]=[],shopWindows:T.Matrix4[]=[];
+  const details=new StreetDetails();
   for(const p of c.buildings){
-    buildings[p.style].push(transform(p.x,p.h*.5,p.z,p.w,p.h,p.d,p.angle));
-    roofs.push(transform(p.x,p.h+.105,p.z,p.w+.34,.23,p.d+.34,p.angle));
-    roofs.push(transform(p.x+Math.cos(p.angle)*p.w*.22,p.h+.61,p.z-Math.sin(p.angle)*p.w*.22,p.roof,1.02,p.roof*.83,p.angle));
-    bottoms.push(transform(p.x,.47,p.z,p.w+.14,.95,p.d+.16,p.angle));
-    if(p.style===2)shopWindows.push(transform(p.x,2.2,p.z,p.w*.83,.22,p.d+.44,p.angle));
+    const sn=Math.sin(p.angle),cs=Math.cos(p.angle),v=p.variant,front=p.front;
+    const pos=(u:number,h:number,n:number)=>[p.x+u*cs+n*sn,h,p.z-u*sn+n*cs] as const;
+    const layer=(list:T.Matrix4[],u:number,y:number,n:number,w:number,h:number,d:number)=>
+      list.push(transform(...pos(u,y,n),w,h,d,p.angle));
+    // Keep the entire walk-collision footprint at ground level. Upper floors
+    // step back inside it, tile overhangs and shop insignia do not alter roads.
+    const setback=p.style===1&&v%3!==0?Math.min(7,p.h*.24):0;
+    layer(buildings[p.style],0,(p.h-setback)*.5,0,p.w,p.h-setback,p.d);
+    if(setback){
+      layer(roofs,0,p.h-setback+.09,0,p.w+.16,.18,p.d+.16);
+      layer(buildings[1],(v%2?1:-1)*p.w*.062,p.h-setback*.5,0,p.w*.78,setback,p.d*.75);
+      layer(roofs,(v%2?1:-1)*p.w*.062,p.h+.1,0,p.w*.78+.23,.2,p.d*.75+.23);
+    }else layer(roofs,0,p.h+.105,0,p.w+.34,.23,p.d+.34);
+    // Western office cluster: a coherent skyline with sky courts and a
+    // terraced crown, built on existing occupied parcels, not new obstacles.
+    if(p.style===1&&Math.hypot(p.x+1075,p.z-65)<265){
+      const ext=20+(v%26),dir=v%2?1:-1;
+      layer(buildings[3],dir*p.w*.055,p.h+ext*.5,0,p.w*.69,ext,p.d*.62);
+      layer(roofs,dir*p.w*.055,p.h+ext+.06,0,p.w*.70,.14,p.d*.63);
+      layer(buildings[3],dir*p.w*.105,p.h+ext+3.45,0,p.w*.45,6.8,p.d*.59);
+      layer(roofs,dir*p.w*.105,p.h+ext+6.91,0,p.w*.46,.16,p.d*.60);
+      for(const wing of [-1,1])layer(roofs,dir*p.w*.055+wing*p.w*.34,p.h+ext*.50,0,.24,ext,p.d*.64);
+    }
+    layer(roofs,p.w*.2,p.h+.67,0,p.roof,1.10,p.roof*.83);
+    if(p.style===0){ // Soviet apartment slab: recessed glazing + stacked concrete balcony edges.
+      const floors=Math.floor(p.h/3.5);
+      for(const wing of [-1,1]){
+        const u=(v%4===0?.34:.27)*p.w*wing;
+        for(let l=1;l<floors;l++){
+          const y=(l+.075)*(p.h/floors);
+          layer(roofs,u,y,front*(p.d*.5+.19),p.w*.145,.135,.55);
+          layer(bottoms,u,y+.52,front*(p.d*.5+.42),p.w*.139,.56,.11);
+        }
+      }
+    }else if(p.style===2){ // workshops: sawtooth vent housings and deep cornices
+      for(let j=0;j<3;j++)layer(bottoms,(j-1)*p.w*.23,p.h+.46,-p.d*.12,p.w*.14,.82,p.d*.21);
+      layer(roofs,0,p.h-.28,front*p.d*.5,p.w*.97,.26,.41);
+    }
+    layer(bottoms,0,.32,0,p.w+.14,.63,p.d+.16);
+    if((p.style!==2||v%3!==0)&&v%9!==1){
+      const count=p.style===2?2:v%2+1;
+      for(let j=0;j<count;j++){
+        const w=Math.min(9.75,p.w*.79/count),u=(j-(count-1)*.5)*(w+.50)+(v%2-.5)*p.w*.08;
+        layer(bottoms,u,1.69,front*(p.d*.5+.045),w+.18,2.81,.17);
+        details.panel(...pos(u,1.68,front*(p.d*.5+.143)),w,2.71,p.angle+(front<0?Math.PI:0),(v+j*5)%8);
+        layer(roofs,u,3.105,front*(p.d*.5+.20),w+.27,.14,.53);
+        layer(shopWindows,u,3.016,front*(p.d*.5+.39),w*.88,.034,.05);
+      }
+    }
+    if(v%3!==0&&p.style!==2){const [tx,,tz]=pos((v%2-.5)*p.w*.73,0,front*(p.d*.5+3.45));details.tree(tx,tz,6.2+(v%19)*.14,p.angle+v*.01,v%3);}
   }
   buildings.forEach((v,i)=>batch(g,cubeMats[i],v));batch(g,roofMat,roofs);batch(g,baseMat,bottoms);batch(g,plinthMat,shopWindows);
-  const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[];
+  const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[],lights:number[]=[];
   for(const l of c.lamps){
     const d=Math.hypot(l.x-l.tipX,l.z-l.tipZ);
-    poles.push(transform(l.x,4.25,l.z,.18,8.5,.18));
+    poles.push(transform(l.x,4.25,l.z,.145,8.5,.145),transform(l.x,.62,l.z,.29,1.22,.29));
     const rx=(l.tipX+l.x)*.5,rz=(l.tipZ+l.z)*.5;
     poles.push(transform(rx,8.48,rz,.13,.13,d+.20,l.heading));
-    bulbs.push(transform(l.tipX,8.39,l.tipZ,.32,.13,.84,l.heading));
+    poles.push(transform(l.tipX,8.48,l.tipZ,.38,.16,1.11,l.heading));
+    bulbs.push(transform(l.tipX,8.37,l.tipZ,.32,.075,.88,l.heading));
+    lights.push(l.tipX,8.32,l.tipZ);
   }
   for(const s of c.roads){
+    // Place real graph-labelled overhead signs on long ring links. Slices
+    // straddling a station emit only once; never cover intersection aprons.
+    const ring=["mkad","ttk","garden","boulevard"].indexOf(s.road.id.split(":")[0]);
+    const station=78+Math.ceil((s.s0-78)/590)*590;
+    if(ring>=0&&station>=70&&station<s.s0+s.length&&station<s.road.length-65){
+      const t=station-s.s0,x=s.a.x+s.ux*t,z=s.a.z+s.uz*t,h=s.road.width*.5;
+      const a=Math.atan2(-s.ux,-s.uz),inner=ring===3,step=inner?3.9:6.25;
+      for(const d of [-1,1]){
+        const edge=d*(h+.51);poles.push(transform(x+s.nx*edge,3.66,z+s.nz*edge,.24,7.32,.26,a));
+        if(!inner){const n=d*h*.49,px=x+s.nx*n,pz=z+s.nz*n;
+          // Two correctly oriented panels with opaque separation. From either
+          // direction the Cyrillic reads normally instead of mirror writing.
+          for(const f of [-1,1])details.panel(px+s.ux*.24*f,6.39,pz+s.uz*.24*f,step,1.76,a+(f>0?Math.PI:0),8+ring);
+        }
+      }
+      if(inner)for(const f of [-1,1])details.panel(x+s.ux*.24*f,6.4,z+s.uz*.24*f,step,1.20,a+(f>0?Math.PI:0),8+ring);
+      for(const y of [5.96,6.93])rails.push(transform(x,y,z,2*h+1.36,.16,.28,a));
+      for(let q=-h;q<=h;q+=2.8)poles.push(transform(x+s.nx*q,6.43,z+s.nz*q,.11,.95,.18,a));
+    }
     if(!s.road.bridges.some(b=>Math.abs(s.s0+s.length*.5-b.offset)<b.length*.49))continue;
     for(const side of [-1,1]){
       const k=side*(s.road.width/2-.11),midX=(s.a.x+s.b.x)*.5+s.nx*k,midZ=(s.a.z+s.b.z)*.5+s.nz*k;
@@ -81,15 +173,20 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     // GLB draw calls bounded while giving quieter sidewalks character.
     const q=c.crossings.find(q=>q.sidewalk);
     if(q?.sidewalk){
+      const heading=Math.atan2(q.normal.x,q.normal.z);
+      details.panel(q.sidewalk.x+q.axis.x*1.35,2.37,q.sidewalk.z+q.axis.z*1.35,.93,.54,heading,15);
+      poles.push(transform(q.sidewalk.x+q.axis.x*1.35,1.12,q.sidewalk.z+q.axis.z*1.35,.073,2.24,.073));
       const bench=benchTemplate.clone(true);bench.position.set(q.sidewalk.x,.04,q.sidewalk.z);
       bench.rotation.y=Math.atan2(q.normal.x,q.normal.z);g.add(bench);
       const util=utilityTemplate.clone(true);util.position.set(q.sidewalk.x+q.axis.x*3,.04,q.sidewalk.z+q.axis.z*3);util.rotation.y=bench.rotation.y;g.add(util);
     }
   }
+  if(lights.length){const geom=new T.BufferGeometry();geom.setAttribute("position",new T.Float32BufferAttribute(lights,3));owned.push(geom);g.add(new T.Points(geom,lightDust));}
+  const detailMesh=details.bake(humanScale);if(detailMesh){owned.push(detailMesh.geometry);g.add(detailMesh);}
   batch(g,poleMat,poles);batch(g,bulbMat,bulbs);batch(g,bridgeMat,rails);
   active.set(c.key,{group:g,owned});
  }
- function remove(k:string){const a=active.get(k)!;root.remove(a.group);for(const g of a.owned)g.dispose();active.delete(k);}
+ function remove(k:string){const a=active.get(k)!;root.remove(a.group);a.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose()});for(const g of a.owned)g.dispose();active.delete(k);}
  let lastX=Infinity,lastZ=Infinity,pending:Chunk[]=[];
  function ensure(x:number,z:number,force=false){
   const ix=Math.floor(x/CITY_CHUNK),iz=Math.floor(z/CITY_CHUNK);
@@ -139,7 +236,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const moonlight=new T.DirectionalLight(0xa9bded,.32);moonlight.position.set(-22,44,12);
  const street=[new T.PointLight(0xffc491,120,26,2),new T.PointLight(0xffc491,120,26,2)];
  scene.add(ambient,moonlight,...street);
- const fog=new T.FogExp2(0x101625,.0092),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
+ const fog=new T.FogExp2(0x131b29,.0078),snowfall=cityWeather(scene,software),flight=civilFlyover(root);
  let clock=0,lastLampX=Infinity,lastLampZ=Infinity;
  let selected:Chunk["lamps"]=[],nearestCoffee:typeof CITY_MAP.landmarks[number]|undefined;
  function update(_driving:boolean,distance:number,dt:number,speed:number,x:number,yaw:number,headlights:boolean){

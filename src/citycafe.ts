@@ -13,7 +13,11 @@ export function cityCafe(poi:Landmark,assets:UrbanAssets) {
  function primitive(c:number,b:T.BufferGeometry){const a=pool.get(c)??[];a.push(b);pool.set(c,a);}
  function box(x:number,y:number,z:number,w:number,h:number,d:number,c:number){primitive(c,new T.BoxGeometry(w,h,d).translate(x,y,z));}
  function cylinder(x:number,y:number,z:number,r:number,h:number,c:number){primitive(c,new T.CylinderGeometry(r,r*.94,h,16).translate(x,y,z));}
- const walnut=0x956951,steel=0x313b43,cream=0xcbb896,gold=0xffcf93,roof=0x535f6d;
+ const typ=poi.id==="coffee-north"?0:poi.id==="coffee-west"?1:2;
+ // Same accessible plan, three distinct physical buildings: timber pavilion,
+ // green enamel + steel, and a pale travertine colonnade.
+ const walnut=[0x92674e,0x596660,0x997b64][typ],steel=[0x394147,0x314b48,0x5c514b][typ],
+   cream=[0xc4b39b,0xb6aaa0,0xd4c4a8][typ],gold=[0xe7be87,0xe4c89e,0xe9d2a3][typ],roof=[0x545e68,0x3e5554,0x756e66][typ];
  const stone=repeatTexture(assets.pavement,24/1.8,14/1.8),brick=repeatTexture(assets.brick,14/1.9,4.18/1.9);
  const panel=(w:number,h:number,mat:T.Material,x:number,y:number,z:number,ry=0,rx=0)=>{
   const m=new T.Mesh(new T.PlaneGeometry(w,h),mat);m.position.set(x,y,z);m.rotation.set(rx,ry,0);g.add(m);return m;
@@ -43,6 +47,24 @@ export function cityCafe(poi:Landmark,assets:UrbanAssets) {
  const backMat=new T.MeshBasicMaterial({map:repeatTexture(assets.brick,24/1.9,4.1/1.9),color:0x8c8179,side:T.DoubleSide});
  panel(24,4.04,backMat,0,2,-14.012,Math.PI);
  panel(24,4.04,new T.MeshBasicMaterial({map:repeatTexture(assets.brick,24/1.9,4.1/1.9),color:0xc7ae92,side:T.DoubleSide}),0,2,-13.794);
+ if(typ===0){
+   // Timber brise-soleil at the ends; clear glazing on both sides of the entry.
+   for(const side of [-1,1])for(let n=0;n<11;n++)
+     box(side*(8.86+n*.26),2.02,.16,.075,3.65,.23,0x987353);
+   box(0,4.45,-7,23.94,.18,14.01,0x697683);
+ }else if(typ===1){
+   for(const side of [-1,1]){
+     box(side*8.15,3.16,.19,7.23,.14,.67,0x364b48);
+     for(const x of [4.57,8.15,11.72])box(side*x,2.01,.22,.11,3.78,.31,0x63736e);
+   }
+   for(let j=0;j<20;j++)box(-11.74+j*1.23,4.42,-7,.073,.12,14.02,0x748584);
+ }else{
+   for(const side of [-1,1])for(const x of [4.96,8.47,11.68]){
+     box(side*x,2.11,.15,.34,4.02,.47,0xb6a489);
+     box(side*x,3.94,.32,.49,.11,.73,0xd3c2a8);
+   }
+   box(0,4.45,-7,24.5,.20,14.31,0xab9f8c);
+ }
  box(0,3.48,.03,2.91,1.0,.13,walnut);
  box(0,3.93,.30,24.2,.14,1.1,steel);
  box(0,3.82,.84,23.5,.075,.06,gold);
@@ -81,7 +103,7 @@ export function cityCafe(poi:Landmark,assets:UrbanAssets) {
  }
  // Render actual selected shop label, not generic scaffolding.
  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=160;
- const ctx=canvas.getContext("2d")!;ctx.fillStyle="#402e25";ctx.fillRect(0,0,1024,160);
+ const ctx=canvas.getContext("2d")!;ctx.fillStyle=["#3c3028","#243b39","#52483f"][typ];ctx.fillRect(0,0,1024,160);
  ctx.fillStyle="#ffe0a7";ctx.textAlign="center";ctx.font="bold 82px sans-serif";ctx.fillText("КОФЕМАНИЯ",512,86);
  ctx.font="bold 27px sans-serif";ctx.fillText(poi.name.split("·")[1]?.trim().toUpperCase()+"  •  24 ЧАСА",512,128);
  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;

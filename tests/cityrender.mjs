@@ -46,3 +46,32 @@ test("urban junction crossings lie on actual drivable graph corridors, signs out
    assert.ok(insideDrivable({x:q.point.x-q.normal.x*(q.half-.9),z:q.point.z-q.normal.z*(q.half-.9)}));
  }
 });
+
+test("street-front signs wind outward, stay in atlas cells and share one mesh",async()=>{
+ const {StreetDetails}=await import("../src/citydetails.ts");
+ const {MeshBasicMaterial,Vector3}=await import("three");
+ const art=new StreetDetails();
+ for(let i=0;i<16;i++)art.panel(i*3,2,i*.1,2.4,1.3,Math.PI*.31,i);
+ const material=new MeshBasicMaterial();const mesh=art.bake(material);
+ assert.equal(mesh.geometry.attributes.position.count,16*6);
+ const uv=mesh.geometry.attributes.uv,pos=mesh.geometry.attributes.position;
+ for(let i=0;i<16;i++){
+   const ix=i%4,iy=Math.floor(i/4);
+   for(let v=i*6;v<i*6+6;v++){
+     assert.ok(uv.getX(v)>ix/4&&uv.getX(v)<(ix+1)/4);
+     assert.ok(uv.getY(v)>1-(iy+1)/4&&uv.getY(v)<1-iy/4);
+   }
+   const a=new Vector3().fromBufferAttribute(pos,i*6),b=new Vector3().fromBufferAttribute(pos,i*6+1),c=new Vector3().fromBufferAttribute(pos,i*6+2);
+   assert.ok(b.sub(a).cross(c.sub(a)).normalize().dot(new Vector3(Math.sin(Math.PI*.31),0,Math.cos(Math.PI*.31)))>.999);
+ }
+ mesh.geometry.dispose();material.dispose();
+});
+test("district dressing faces the street without changing building collision parcels",()=>{
+ const all=[...cityChunks().values()].flatMap(c=>c.buildings),styles=new Set();
+ for(const p of all){
+  assert.ok(p.front===-1||p.front===1);
+  assert.ok(p.variant>=0&&p.variant<65536&&Number.isInteger(p.variant));styles.add(p.variant%8);
+  assert.equal(walkableCityExterior(p),false);
+ }
+ assert.equal(styles.size,8);
+});
