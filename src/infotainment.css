@@ -26,3 +26,12 @@ body[data-infotainment="open"] #paused{display:none!important}
 .mf-foot{margin-top:12px;gap:6px;color:#a9bdca;font-size:10px;letter-spacing:0}
 .mf-foot>span{display:block;width:6px;height:6px;border-radius:50%;background:#a6f4dc;box-shadow:0 0 7px #a6f4dc55}
 @media(max-height:370px){#minifuse-panel{padding:12px}#minifuse-note{margin:8px 0}.mf-foot{margin-top:7px}}
+
+/* A flush head unit, not a notification badge. No remote content is loaded. */
+#minifuse-dashboard{height:32px;min-width:94px;gap:6px;border-radius:3px;padding:0 10px;background:linear-gradient(180deg,#17232c,#101820);border:1px solid #718a927e;box-shadow:0 1px 3px #020508a6,inset 0 1px #ffffff12}
+#minifuse-dashboard svg:not(.mf-arrow){color:#a1e5d8;width:16px;height:16px}
+#minifuse-dashboard .mf-arrow{display:none}
+#minifuse-dashboard:focus-visible,#minifuse-panel .mf-close:focus-visible{outline:2px solid #a6f4dc;outline-offset:2px}
+#minifuse-panel{border-radius:5px;border-top:2px solid #8adccb;background:linear-gradient(115deg,#1d2b37,#111a23 72%);box-shadow:0 8px 26px #0008}
+.mf-name i,#minifuse-panel .mf-close,#minifuse-panel .mf-open{border-radius:4px}
+.mf-foot>span{box-shadow:none}

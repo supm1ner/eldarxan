@@ -75,3 +75,17 @@ body:not([data-state="drive"]) .eg-receipt,.eg-receipt[hidden]{display:none}
 
 /* Modal controls must stay geometrically stable as a choice is replaced. */
 .eg-dialog button:hover,.eg-dialog button:active{transform:none}
+
+/* The work order and its receipt share the same instrument-panel language. */
+.eg-dialog{background:#121d24;border-color:#52636b;border-top:3px solid var(--accent);border-radius:6px;box-shadow:0 14px 50px #01060bd1}
+.eg-box h2,.eg-box h3{line-height:1.15;letter-spacing:-.055em;font-weight:650}
+.eg-tabs{border-radius:5px;background:#0d161c;border-color:#42535b}
+.eg-dialog button,.eg-chart{border-radius:4px}
+.eg-wallet{background:#202e28;border:1px solid #596a53;border-left:3px solid var(--accent);border-radius:3px}
+.eg-wallet strong,.eg-wallet-best b{font-family:var(--meter);font-variant-numeric:tabular-nums;font-weight:700}
+.eg-part-name strong{font:750 16px/1.2 var(--body);letter-spacing:-.02em}
+.eg-bars i{border-radius:1px;transform:none;width:7px;height:4px}
+.eg-part{padding-block:11px;border-color:#54636b68}
+.eg-receipt{border-left-width:2px;border-radius:2px;padding:6px 10px;background:#1a2a23f0;min-width:0}
+.eg-receipt.eg-impact{background:#35261eeb}
+.eg-receipt strong{font-family:var(--meter);font-variant-numeric:tabular-nums}

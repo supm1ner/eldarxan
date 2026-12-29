@@ -53,3 +53,12 @@ body[data-state="photo"] .mb-hud,body[data-state="paused"] .mb-hud,body[data-sta
 @media(max-width:430px){
   .mb-shell{padding:14px}.mb-dialog .mb-choice{gap:8px;padding:10px 7px}.mb-icon{width:42px;flex-basis:42px}.mb-choice-info strong{font-size:13px}.mb-choice-stats b{font-size:12px}
 }
+
+.mb-dialog,.mb-open,.mb-dialog .mb-close,.mb-dialog .mb-choice,.mb-dismount,.mb-touch button{border-radius:5px}
+.mb-dialog{border-top:3px solid var(--accent);background:#121d24}
+.mb-ride-name{font:740 17px/1.2 var(--body);letter-spacing:-.025em}
+.mb-score{top:calc(var(--top) + 52px);padding:6px 9px;border-left:2px solid var(--accent);background:#111c24df;border-radius:0 3px 3px 0}
+.mb-score-row strong,.mb-score-row b{font-family:var(--meter);font-variant-numeric:tabular-nums}
+.mb-speed{bottom:var(--floor);padding:5px 8px;background:#101b23bf;border-radius:3px}
+.mb-speed>div:first-child strong{font:720 clamp(34px,4.2vw,59px)/1 var(--meter);transform:none;font-variant-numeric:tabular-nums}
+@media(pointer:coarse),(max-width:760px){.mb-speed{bottom:calc(var(--floor) + 65px)}.mb-touch{bottom:var(--floor)}.mb-touch button{height:48px}}
