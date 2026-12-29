@@ -257,3 +257,21 @@ test("street-front stone aprons join the building line without reclaiming road, 
  assert.ok(builder.quads.length>0&&builder.quads.length<=20*10);
  assert.ok(bands/paved<9);
 });
+
+test("authored avenue corners really turn the glazing around their curved profiles",async()=>{
+ const {Architecture}=await import("../src/cityarchitecture.ts"),{StreetDetails}=await import("../src/citydetails.ts");
+ const corners=[...cityChunks().values()].flatMap(c=>c.buildings).filter(p=>p.variant===49291||p.variant===20778);
+ assert.equal(corners.length,2);
+ for(const p of corners){
+   const b=new Architecture();b.build(p,new StreetDetails());const g=b.geometry(),axis=g.getAttribute('roomAxis'),pos=g.getAttribute('position'),cs=Math.cos(p.angle),sn=Math.sin(p.angle),directions=new Set();
+   for(let i=0;i<axis.count;i+=4){
+     if(pos.getY(i)<5.4)continue;
+     const x=axis.getX(i)*cs-axis.getY(i)*sn,z=axis.getX(i)*sn+axis.getY(i)*cs;
+     if(Math.hypot(x,z)<.9)continue;
+     directions.add(Math.round(Math.atan2(Math.abs(z),Math.abs(x))*180/Math.PI/7.5)*7.5);
+   }
+   assert.ok(directions.has(22.5)&&directions.has(67.5),"a rounded corner has both distinct intermediate glass directions");
+   assert.ok(b.index.length/3<6500);
+   g.dispose();
+ }
+});

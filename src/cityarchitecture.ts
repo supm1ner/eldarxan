@@ -276,7 +276,8 @@ export class Architecture {
       for(let n=0;n<=bays;n++){
         const mid=-span*.5+n*bw,l=Math.max(-span*.5,mid-pierWidth*.5),r=Math.min(span*.5,mid+pierWidth*.5);
         const oversize=n===0||n===bays||kind===0&&n%3===profile.rhythm||kind===1&&n%3===profile.rhythm;
-        const tint=oversize?edge:cladding,ext=depth+(oversize?.055:.015);
+        const section=kind===1&&(n+profile.rhythm)%4===2&&n>0&&n<bays;
+        const tint=section?new T.Color(cladding).lerp(new T.Color(pal[3]),.30).getHex():oversize?edge:cladding,ext=depth+(oversize?.055:.015);
         trim(l,bottomY+.015,r,topY-.07,back,ext,kind===2?15:tile,tint);
         if(oversize&&fine&&kind===0&&n>0&&n<bays){
           q(l-.055,bottomY+.025,r+.055,bottomY+.20,ext+.055,15,edge);
@@ -400,6 +401,26 @@ export class Architecture {
    }
    this.box(x,y+h+.04,z,w+.14,.12,d+.14,13,0x8b969e);
  }
+ // The occasional lime-rendered gable of an otherwise modest roof:
+ // a real front-facing pediment whose sheet-metal returns merge into the
+ // hip behind it; an attic opening is cut visibly into its small elevation.
+ private pediment(wg:Wing,y:number,sign:number,col:number){
+   const rise=Math.min(2.6,wg.w*.17)*.90,width=wg.w*.56,left=wg.x-width*.5,right=wg.x+width*.5,face=wg.z+sign*(wg.d*.5-.13),back=face-sign*Math.min(wg.d*.19,2.1);
+   const p=(u:number,h:number,z=face):V=>[u,h,z],y0=y+.06,cap=y0+rise,mid=wg.x,bright=new T.Color(col).lerp(new T.Color(0xe4d6be),.46).getHex();
+   this.rect(p(left,y0),p(right,y0),p(mid,cap),p(mid,cap),0,col,.93);
+   for(const [a,b] of [[left,mid],[mid,right]]){
+     const ah=a===mid?cap:y0,bh=b===mid?cap:y0;
+     this.rect(p(a,ah+.08,face+sign*.09),p(b,bh+.08,face+sign*.09),p(b,bh,back),p(a,ah,back),12,0x7d938d,.91);
+     this.rect(p(a,ah-.095,face+sign*.094),p(b,bh-.095,face+sign*.094),p(b,bh+.055,face+sign*.094),p(a,ah+.055,face+sign*.094),15,bright,1);
+   }
+   const rr=Math.min(rise*.23,.45),cy=y0+rise*.38;
+   for(let j=0;j<12;j++){
+     const a=j*Math.PI/6,k=(j+1)*Math.PI/6;
+     const P=(theta:number,r:number):V=>p(mid+Math.cos(theta)*r,cy+Math.sin(theta)*r,face+sign*.021);
+     this.rect(P(a,rr),P(k,rr),p(mid,cy,face+sign*.021),p(mid,cy,face+sign*.021),5,0xc0cfcb,.85);
+     this.rect(P(a,rr),P(k,rr),P(k,rr+.085),P(a,rr+.085),15,bright,.97);
+   }
+ }
  // The northern ring has one authored 1950s-inspired clock tower beyond
  // the old gantry. It is an architectural landmark on an existing pad,
  // not a billboard or a new wall in the carriageway.
@@ -455,27 +476,40 @@ export class Architecture {
  // A chamfered corner glazes actual diagonally oriented planes. On a
  // driver's approach the old square blind gable now turns into the street.
  private cornerHall(p:CityBuilding,details:StreetDetails){
-   const q=accentStages(p)!,pal=[0x9c9b8e,0xb9c4c0,0x9caeb2,0x52636c];
+   const q=accentStages(p)!,heritage=p.variant%2===1,pal=heritage?[0xc8ac91,0xeee0bf,0xb2a28f,0x626e71]:[0x8e9da3,0xc0caca,0x879497,0x4c6069];
    this.facade(0,0,p.w,p.d,0,5.25,2,pal,p.variant,details);
+   // One turn-of-the-century influenced corner uses continuous cream stone
+   // ribbons; the other is a deeper contemporary anodised curtain wall.
+   // Twelve actual planes round each corner instead of the prior square box.
    const block=(w:number,d:number,b:number,t:number,cap:boolean)=>{
-     const x=w*.5,z=d*.5,ch=Math.min(2.4,w*.16,d*.19),ring=[[-x+ch,z],[x-ch,z],[x,z-ch],[x,-z+ch],[x-ch,-z],[-x+ch,-z],[-x,-z+ch],[-x,z-ch]];
-     const count=Math.max(1,Math.round((t-b)/3.45)),pitch=(t-b)/count;
-     for(let i=0;i<8;i++){
-       const a=ring[i],e=ring[(i+1)%8],dx=e[0]-a[0],dz=e[1]-a[1],len=Math.hypot(dx,dz),nx=-dz/len,nz=dx/len;
+     const x=w*.5,z=d*.5,ch=Math.min(heritage?3.2:2.55,w*.18,d*.23),ring:number[][]=[];
+     for(const [cx,cz,a] of [[x-ch,z-ch,Math.PI*.5],[x-ch,-z+ch,0],[-x+ch,-z+ch,-Math.PI*.5],[-x+ch,z-ch,-Math.PI]]){
+       for(let j=0;j<3;j++){const v=a-j*Math.PI*.25;ring.push([cx+Math.cos(v)*ch,cz+Math.sin(v)*ch]);}
+     }
+     const count=Math.max(1,Math.round((t-b)/3.45)),pitch=(t-b)/count,inset=heritage?.32:.27,
+           body=heritage?0xc1ac96:0x7d919b,rim=heritage?0xead8b8:0xb5c6cb;
+     for(let i=0;i<ring.length;i++){
+       const a=ring[i],e=ring[(i+1)%ring.length],dx=e[0]-a[0],dz=e[1]-a[1],len=Math.hypot(dx,dz),nx=-dz/len,nz=dx/len;
        const P=(u:number,y:number,off:number):V=>[a[0]+u*dx+off*nx,y,a[1]+u*dz+off*nz];
-       const shade=.70+.29*(i<=2?1:i<6?.40:.76);
+       const shade=.77+.20*Math.max(0,.82*nz-.32*nx),cells=Math.max(1,Math.round(len/(cap?3.7:3.1)));
        const rect=(l:number,r:number,y:number,top:number,offset:number,k:number,col:number,light=shade)=>this.rect(P(l,y,offset),P(r,y,offset),P(r,top,offset),P(l,top,offset),k,col,light);
-       const cells=Math.max(1,Math.round(len/(cap?3.7:3.2)));
+       // Continuous dark recess beneath the bands, not an overlapping pane
+       // pasted onto the outside of an already opaque office wall.
+       rect(0,1,b,t,-inset,heritage?0:1,body,shade*.72);
+       const low=heritage?.55:.35,high=heritage?.45:.31;
        for(let j=0;j<count;j++){
          const y=b+j*pitch;
-         rect(0,1,y,y+pitch,0,1,cap?0xa9b8bb:0xa3a5a2);
+         rect(0,1,y,y+low,.015,heritage?0:1,body);
+         rect(0,1,y+pitch-high,y+pitch,.012,heritage?0:1,body);
+         this.rect(P(0,y+low,.015),P(1,y+low,.015),P(1,y+low,-inset),P(0,y+low,-inset),15,rim,shade*.92);
          for(let n=0;n<cells;n++){
-           const l=n/cells+.012/cells,r=(n+1)/cells-.012/cells,on=(n+2*i+3*j+p.variant)%7<2;
-           rect(l,r,y+.38,y+pitch-.38,.016,(on?8:4)+(i+n+j)%4,on?0xf0f0d7:0xcfdbde);
-           if(this.high)rect(r-.036/cells,r,y+.25,y+pitch-.26,.045,15,0x607880);
+           const l=n/cells+.025/cells,r=(n+1)/cells-.025/cells,on=(n+2*i+3*j+p.variant)%7<2;
+           rect(l,r,y+low,y+pitch-high,-inset+.017,(on?8:4)+(heritage?(n+i)%2:2),on?0xf2eee3:heritage?0xcbd6d6:0xb6ced8);
+           if(this.high)rect(r-.036/cells,r,y+low-.018,y+pitch-high+.018,.025,15,heritage?0xb6ada0:0x70858d);
          }
-         rect(0,1,y+.10,y+.24,.11,15,0xc8c7b9,shade);
-         if(j%2===0||cap)rect(0,1,y+pitch-.31,y+pitch-.19,.13,15,0xb7c1bd,shade);
+         const lip=heritage?.13:.10;
+         rect(0,1,y+.13,y+.28,lip,15,rim,shade);
+         if(j%2===0||cap)rect(0,1,y+pitch-.26,y+pitch-.14,lip+.022,15,rim,shade);
        }
        this.rect(P(0,t,0),P(1,t,0),[0,t,0],[0,t,0],12,0x798684,.84);
      }
@@ -513,7 +547,10 @@ export class Architecture {
      if(k===0){
        if((i+s)%3===1)this.foldedBay(wing,base+.24,height-.38,0,p.front,wp[1],s+wing.slot);
        if(wing.slot%3!==0)this.mansard(wing,height+.06,p.front,wp[1]);
-       else this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
+       else {
+         this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
+         if((i+s)%3!==0)this.pediment(wing,height+.06,p.front,wp[1]);
+       }
        if(wing.slot%3===1)this.box(wing.x-wing.w*.17,height+1.10,wing.z+wing.d*.08,.62,1.95,.88,0,wp[0]);
      }else if((s+i)%4<2){
        this.roofMonitor(wing.x,height+.10,wing.z,wing.w*.94,wing.d*.84,Math.min(2.75,wing.w*.22),(wing.w>12?3:2),p.front,wp[0]);
