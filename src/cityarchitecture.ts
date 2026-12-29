@@ -238,10 +238,15 @@ export class Architecture {
   }
  }
  private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails,partySides=0){
-   const B=this.current,ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
+   const B=this.current,profile=facadeProfile(kind,seed),ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
    for(let face=0;face<4;face++){
-    const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-(kind===2?.18:.30);
-    const front=(face===0&&B.front>0)||(face===2&&B.front<0),fine=this.high&&(front||face%2===1&&kind===2),shade=[.88,.75,.66,.82][face],wall=pal[0],edge=pal[1],tile=kind===3?3:kind===0?0:kind===1?2:1;
+    const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-profile.recession;
+    const front=(face===0&&B.front>0)||(face===2&&B.front<0),fine=this.high&&(front||face%2===1&&kind===2),shade=[.91,.79,.69,.85][face],wall=pal[0],edge=pal[1],tile=kind===3?3:kind===0?0:kind===1?2:1;
+    // The street side is a constructed facade, not a row of dark textures
+    // intersecting a flat wall. Continuous masonry piers, a true recess and
+    // full-width spandrels are much cheaper than four bevels for every pane.
+    const layered=(front||fine&&kind===2)&&upper>.7;
+    const windowRatio=kind===2?.88:kind===0?.53:kind===3?.67:.69;
     const commercial=!!ground&&!!details&&(front||((kind===0||kind===3)&&face%2===1&&seed%5===1));
     const P=(u:number,v:number,ext:number):V=>[x+tx*u+nx*ext,v,z+tz*u+nz*ext];
     const q=(l:number,b:number,r:number,t:number,dep:number,slot:number,col:number,light=shade)=>this.rect(P(l,b,dep),P(r,b,dep),P(r,t,dep),P(l,t,dep),slot,col,light);
@@ -260,37 +265,77 @@ export class Architecture {
       trim(-span*.5,y+h-.14,span*.5,y+h,back,depth+.045,15,edge);
       continue;
     }
-    const bays=Math.max(2,Math.round(span/(kind===0?3.2:kind===3?3.8:kind===2?2.65:3.35))),bw=span/bays;
+    const bays=Math.max(2,Math.round(span/(kind===0?3.2:kind===3?3.8:kind===2?2.85:3.55))),bw=span/bays;
+    const bottomY=y+ground,topY=y+h;
+    if(layered){
+      // A single darker rear wall sits under the construction. Wide piers
+      // and structural spandrels project from it, leaving the glass behind.
+      q(-span*.5,bottomY,span*.5,topY,back,tile,wall,shade*.75);
+      const pierWidth=Math.min(bw*.47,Math.max(profile.pier*1.50,bw*(1-windowRatio)*.84));
+      const cladding=new T.Color(wall).lerp(new T.Color(edge),kind===2?.44:.37).getHex();
+      for(let n=0;n<=bays;n++){
+        const mid=-span*.5+n*bw,l=Math.max(-span*.5,mid-pierWidth*.5),r=Math.min(span*.5,mid+pierWidth*.5);
+        const oversize=n===0||n===bays||kind===0&&n%3===profile.rhythm||kind===1&&n%3===profile.rhythm;
+        const tint=oversize?edge:cladding,ext=depth+(oversize?.055:.015);
+        trim(l,bottomY+.015,r,topY-.07,back,ext,kind===2?15:tile,tint);
+        if(oversize&&fine&&kind===0&&n>0&&n<bays){
+          q(l-.055,bottomY+.025,r+.055,bottomY+.20,ext+.055,15,edge);
+          q(l-.045,topY-.38,r+.045,topY-.17,ext+.07,15,edge);
+        }
+      }
+      const under=kind===2?.10:kind===1?.11:.23,over=.17;
+      for(let j=0;j<=floors;j++){
+        const level=bottomY+j*pitch,min=Math.max(bottomY,level-pitch*over),max=Math.min(topY,level+pitch*under-.018);
+        if(max<=min)continue;
+        const strong=(kind===0&&j%2===0)||(kind===1&&(j===0||j===floors))||kind===2;
+        const outer=depth-(strong?.022:.068),col=strong?cladding:wall;
+        q(-span*.5,min,span*.5,max,outer,kind===2?1:tile,col);
+        this.rect(P(-span*.5,max,outer),P(span*.5,max,outer),P(span*.5,max,back),P(-span*.5,max,back),15,kind===2?edge:col,shade*.93);
+        if(fine&&j>0&&j<floors&&strong)q(-span*.5,min+.04,span*.5,min+.09,depth+.045,15,edge,shade*.93);
+      }
+    }
     for(let n=0;n<bays;n++){
      const l=-span*.5+n*bw,r=l+bw,u=(l+r)*.5;
      if(ground){
-      q(l,y,r,y+ground,back,tile,wall);
+      // Taller rusticated/stone podium below a glazed or rendered
+      // upper facade. Keep storefronts deeply seated behind the door casing.
+      const groundCol=new T.Color(wall).lerp(new T.Color(pal[2]),.47).getHex();
+      q(l,y,r,y+ground,back,kind===0?0:tile,groundCol);
+      if(!commercial)q(l,.59,r,.89,depth+.032,15,pal[2]);
       if(!commercial){const gw=bw*(kind===3?.79:.60);
         q(u-gw*.5,y+.26,u+gw*.5,y+ground*.73,back+.02,kind===3?14:7+(n+seed)%2,0xc0c7ca,shade*.73);
         trim(u-gw*.5-.09,y+.26,u-gw*.5,y+ground*.79,back,depth,15,edge);
         trim(u+gw*.5,y+.26,u+gw*.5+.09,y+ground*.79,back,depth,15,edge);}
      }
      for(let i=0;i<floors&&upper>.7;i++){
-      const b=y+ground+i*pitch; q(l,b,r,b+pitch,back,tile,wall);
-      const on=dice(seed+face*101+n*151+i*311)<(kind===2?.30:kind===1?.28:.34)*(i===0?1.12:1)*(dice(seed*7+Math.floor(n/2)*67)>.73?.72:1.04),glass=(on?8:4)+Math.floor(dice(n*533+face*113+i*27+seed)*4),balcony=kind===1&&front&&((n+seed%3)%4===1||(n+seed%3)%4===2)&&i<10;
-      const top=b+pitch*.82,bottom=b+pitch*(kind===2?.10:balcony?.14:.24),ww=bw*(kind===2?.9:kind===0?.52:kind===3?.64:balcony?.83:.67),wl=u-ww*.5,wr=u+ww*.5;
+      const b=y+ground+i*pitch;
+      if(!layered)q(l,b,r,b+pitch,back,tile,wall);
+      const on=dice(seed+face*101+n*151+i*311)<(kind===2?.26:kind===1?.30:kind===3?.28:.35)*(i===0?1.12:1)*(dice(seed*7+Math.floor(n/2)*67)>.73?.72:1.04),
+        rv=Math.floor(dice(n*533+face*113+i*27+seed)*4),room=kind===2?(rv===3?3:2):kind===3?(rv<2?1:3):rv,
+        glass=(on?8:4)+room,balcony=kind===1&&front&&((n+seed%3)%4===1||(n+seed%3)%4===2)&&i<10,
+        glassCol=kind===2?(on?0xf2eee3:0xc2d5dc):kind===3?(on?0xeedbc1:0xcbd6d8):0xffffff;
+      const top=b+pitch*.82,bottom=b+pitch*(kind===2?.10:balcony?.14:.24),ww=bw*(kind===2?.89:kind===0?.53:kind===3?.67:balcony?.74:.69),wl=u-ww*.5,wr=u+ww*.5;
       if(kind===0&&fine&&i===0&&n%2===0){
         const rise=Math.min(ww*.43,pitch*.22),rad=ww*.5,base=top-rise;
-        q(wl,bottom,wr,base,back+.015,glass,0xffffff);
+        q(wl,bottom,wr,base,back+.015,glass,glassCol);
         for(let j=0;j<6;j++){
           const a=Math.PI-j*Math.PI/6,k=Math.PI-(j+1)*Math.PI/6,ua=u+Math.cos(a)*rad,ub=u+Math.cos(k)*rad,va=base+Math.sin(a)*rise,vb=base+Math.sin(k)*rise;
-          this.rect(P(ua,base,back+.016),P(ub,base,back+.016),P(ub,vb,back+.016),P(ua,va,back+.016),glass,0xffffff,shade);
+          this.rect(P(ua,base,back+.016),P(ub,base,back+.016),P(ub,vb,back+.016),P(ua,va,back+.016),glass,glassCol,shade);
           this.rect(P(ua,va,depth),P(ub,vb,depth),P(u+Math.cos(k)*(rad+.115),base+Math.sin(k)*(rise+.13),depth),P(u+Math.cos(a)*(rad+.115),base+Math.sin(a)*(rise+.13),depth),15,edge,shade);
         }
         q(wl-.11,bottom,wl,base,depth,15,edge);q(wr,bottom,wr+.11,base,depth,15,edge);
       }else {
-        q(wl,bottom,wr,top,back+.014,glass,0xffffff);
-        if(fine&&kind!==2&&i<5){q(wl-.09,bottom,wl,top+.055,depth,15,edge);q(wr,bottom,wr+.09,top+.055,depth,15,edge);}
+        q(wl,bottom,wr,top,back+.014,glass,glassCol);
+        if(fine&&kind!==2&&i<5&&!layered){q(wl-.09,bottom,wl,top+.055,depth,15,edge);q(wr,bottom,wr+.09,top+.055,depth,15,edge);}
+        if(layered&&fine&&kind!==2&&i<3){
+          q(wl-.09,bottom-.055,wr+.09,bottom,depth-.08,15,edge);
+          this.rect(P(wl-.09,bottom,depth-.08),P(wr+.09,bottom,depth-.08),P(wr+.09,bottom,back+.015),P(wl-.09,bottom,back+.015),15,edge,shade*.87);
+        }
         else if(kind===2&&fine)q(wl-.026,bottom,wl+.039,top,depth,15,edge);
       }
       if(fine&&kind!==2){
         q(u-.028,bottom,u+.028,top,back+.026,15,0x30363c,shade*.66);
-        if(i<6)q(wl-.14,bottom-.09,wr+.14,bottom,depth,15,edge);
+        if(i<6&&!layered)q(wl-.14,bottom-.09,wr+.14,bottom,depth,15,edge);
       }
       if(balcony){
         const o=depth+Math.min(.48,bw*.19),lo=l+.13,hi=r-.13;
@@ -300,24 +345,30 @@ export class Architecture {
         const enclosed=(n+seed)%3===0&&i!==1;
         q(lo,b+pitch*.19,hi,b+pitch*.42,o,2,enclosed?pal[2]:pal[1]);
         q(lo,b+pitch*.42,hi,b+pitch*.45,o+.025,15,edge);
+        if(this.high&&i<5){
+          this.rect(P(lo,b+pitch*.19,depth),P(lo,b+pitch*.19,o),P(lo,b+pitch*.42,o),P(lo,b+pitch*.42,depth),2,pal[1],shade*.69);
+          this.rect(P(hi,b+pitch*.19,o),P(hi,b+pitch*.19,depth),P(hi,b+pitch*.42,depth),P(hi,b+pitch*.42,o),2,pal[1],shade*.81);
+        }
         if(enclosed){q(lo,b+pitch*.45,hi,b+pitch*.85,o,5+(i%2),0xadbcb8,.85);q(u-.046,b+pitch*.45,u+.046,b+pitch*.86,o+.008,15,edge);}
         else if(this.high&&i<6){q(lo,b+pitch*.47,hi,b+pitch*.49,o+.032,15,0x687a80);q(lo+.05,b+pitch*.4,lo+.09,b+pitch*.49,o+.02,15,0x74818a); }
       }
      }
      const start=y+(commercial?ground+.12:.12),stop=y+h-.12;
-     if(kind===2&&n%(this.high?2:4)===0)trim(l+.018,start,l+.1,stop,back,depth+.07,15,edge);
-     else if((kind===0&&fine)||(kind===3&&this.high&&n%2===0)||n%3===0)trim(l+.025,start,l+(kind===0?.35:.23),stop,back,depth,15,edge);
+     if(!layered&&kind===2&&n%(this.high?2:4)===0)trim(l+.018,start,l+.1,stop,back,depth+.07,15,edge);
+     else if(!layered&&((kind===0&&fine)||(kind===3&&this.high&&n%2===0)||n%3===0))trim(l+.025,start,l+(kind===0?.35:.23),stop,back,depth,15,edge);
     }
     if(ground)trim(-span*.5,y+ground-.10,span*.5,y+ground+.12,back,depth+.055,15,pal[2]);
     for(let j=kind===0?2:1;j<floors;j+=kind===0?2:1){const level=y+ground+j*pitch;
-      if(kind===0)trim(-span*.5,level-.08,span*.5,level+.065,back,depth+.03,15,pal[2]);
-      else if(kind===2){
+      if(kind===0&&!layered)trim(-span*.5,level-.08,span*.5,level+.065,back,depth+.03,15,pal[2]);
+      else if(kind===2&&!layered){
         // A continuous opaque spandrel and bright drip edge read as office
         // floors; mullions and recessed panes are not a second residential grid.
         q(-span*.5,level-.23,span*.5,level+.09,depth+.032,15,0x71858c);
         if(fine&&j%3===0)trim(-span*.5,level-.05,span*.5,level+.04,back,depth+.32,15,pal[2]);
       }}
-    trim(-span*.5,y+h-.29,span*.5,y+h-.14,back,depth+.08,15,pal[2]);trim(-span*.5,y+h-.14,span*.5,y+h,back,depth+.19,15,edge);
+    const cornice=kind===0?.36:kind===3?.27:kind===1?.23:.17;
+    trim(-span*.5,topY-cornice-.14,span*.5,topY-.14,back,depth+cornice*.40,15,pal[2]);
+    trim(-span*.5,topY-.14,span*.5,topY,back,depth+cornice,15,edge);
     if(commercial&&details){
      const top=ground-.28,lower=.28,shopH=Math.max(.85,top-lower);
      for(const f of streetFrontages(span,seed+face*137,kind)){
@@ -328,21 +379,22 @@ export class Architecture {
       // Folded metal shop canopy has a visible underside, fascia and
       // return at either end; units not open at night keep their shutter.
       if((f.slot===1||f.slot===3||f.slot===6)&&kind!==2){
-       const left=f.left+.09,right=f.left+f.width-.09,from=back+.08,to=depth+.46,hh=lower+shopH*.74,
+       const left=f.left+.09,right=f.left+f.width-.09,from=back+.08,to=depth+.46,hh=top+.045,
              fabric=f.slot===3?0x7b3936:f.slot===6?0x485b4d:0x705952;
        this.rect(P(left,hh+.14,from),P(right,hh+.14,from),P(right,hh-.01,to),P(left,hh-.01,to),15,fabric,1.05);
        q(left,hh-.15,right,hh-.015,to,15,fabric,.81);
        this.rect(P(left,hh+.14,from),P(left,hh-.15,to),P(left,hh-.008,to),P(left,hh-.008,to),15,fabric,.82);
        this.rect(P(right,hh+.14,from),P(right,hh-.15,to),P(right,hh-.008,to),P(right,hh-.008,to),15,fabric,.67);
       }
-      const pier=.12;
+      const pier=kind===0?.20:kind===3?.23:kind===2?.10:.17;
       if(this.high){
-       trim(f.left-pier,lower,f.left+.08,top,back,depth+.045,15,pal[1]);
-       trim(f.left+f.width-.08,lower,f.left+f.width+pier,top,back,depth+.045,15,pal[1]);
+       trim(f.left-pier,lower,f.left+.08,top,back,depth+.045,kind===2?15:tile,pal[1]);
+       trim(f.left+f.width-.08,lower,f.left+f.width+pier,top,back,depth+.045,kind===2?15:tile,pal[1]);
+       q(f.left,top-.045,f.left+f.width,top+.008,depth+.055,15,pal[2]);
       }else q(f.left-pier,lower,f.left+.08,top,depth,15,pal[1]);
       q(f.left,lower-.14,f.left+f.width,lower,back+.064,15,0x727c83);
      }
-     trim(-span*.5+.09,top,span*.5-.09,top+.13,back,depth+.19,15,pal[2]);
+     trim(-span*.5+.09,top+.07,span*.5-.09,top+.19,back,depth+.27,15,pal[2]);
      trim(-span*.5+.13,top+.13,span*.5-.13,top+.20,back,depth+.035,15,pal[1]);
     }
    }

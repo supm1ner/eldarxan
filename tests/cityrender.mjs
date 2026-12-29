@@ -203,3 +203,29 @@ test("authored avenue accents retain their immutable parcels and project stepped
    }
  }
 });
+
+test("street windows sit within real facade relief instead of flat surface decals",async()=>{
+ const {Architecture,facadeProfile,archetype}=await import("../src/cityarchitecture.ts"),{StreetDetails}=await import("../src/citydetails.ts");
+ const profiles=Array.from({length:4},(_,kind)=>facadeProfile(kind,311));
+ assert.equal(new Set(profiles.map(p=>p.recession)).size,4);
+ assert.ok(profiles.every(p=>p.recession>=.40&&p.recession<=.60&&p.pier>0));
+ const template={x:1700,z:1700,w:31,d:19,h:27,angle:.31,style:0,roof:3.3,front:1,variant:302};
+ const choices=[{...template,x:110,z:910,variant:301},{...template,style:0},{...template,style:1},{...template,style:2,h:14}];
+ for(const [kind,p] of choices.entries()){
+   assert.equal(archetype(p),kind);
+   const detail=new StreetDetails(),a=new Architecture();a.build(p,detail,true);
+   const g=a.geometry(),xyz=g.getAttribute('position'),axis=g.getAttribute('roomAxis'),cs=Math.cos(p.angle),sn=Math.sin(p.angle);
+   let relief=0,glazed=0;
+   for(let i=0;i<xyz.count;i+=4){
+     const x=[],z=[],y=[];
+     for(let v=i;v<i+4;v++){const dx=xyz.getX(v)-p.x,dz=xyz.getZ(v)-p.z;x.push(dx*cs-dz*sn);z.push(dx*sn+dz*cs);y.push(xyz.getY(v));}
+     const min=Math.min(...z),max=Math.max(...z),span=Math.max(...x)-Math.min(...x),alt=Math.max(...y)-Math.min(...y);
+     if(min>p.d*.25&&max-min>.26&&span<.005&&alt>1.5&&Math.abs(axis.getX(i))+Math.abs(axis.getY(i))<.005)relief++;
+     if(min>p.d*.25&&Math.abs(axis.getX(i)*cs-axis.getY(i)*sn)>.92&&alt>.8)glazed++;
+   }
+   assert.ok(relief>=2,`kind ${kind}: side returns form real deep reveals`);
+   assert.ok(glazed>=5,`kind ${kind}: glass remains visible through the front relief`);
+   assert.ok(a.index.length/3<6500);
+   g.dispose();
+ }
+});
