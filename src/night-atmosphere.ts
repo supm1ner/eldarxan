@@ -64,6 +64,17 @@ export function cityHorizon(chunks:ReadonlyMap<string,Chunk>){
   return {texture,towards,update};
 }
 
+// Two consecutive actual fixture stations, assigned by parity. One light
+// remains still when crossing a station; the distant one fades out before
+// reappearing ahead, preventing a visible lighting teleport.
+export function highwayStations(distance:number){
+  const k=Math.floor(distance/24),slots=[0,1].map(i=>{
+    const station=((k%2+2)%2===i?k:k+1)*24;
+    return {station,fade:1-smooth(12,24,Math.abs(distance-station))};
+  });
+  return slots;
+}
+
 export type LampMood={hex:number;power:number;r:number;g:number;b:number};
 // Stable fixture families rather than random colors per frame.
 export function lampMood(l:Pick<StreetLamp,"tipX"|"tipZ"|"radius">):LampMood{
