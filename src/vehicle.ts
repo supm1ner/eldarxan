@@ -118,8 +118,14 @@ export class Vehicle {
     // Traction-control limits excessive powered wheelspin, not body angle.
     // Progressively ease engine torque beyond the rear-tyre slip band;
     // the recovering tyre itself provides the lateral force.
-    const excessive=clamp((Math.abs(this.slip)-.51)/.32,0,1)*clamp(this.slide*1.35,0,1);
-    const torqueDelivery=1-.42*excessive;
+    // Forecast a fraction of a second of rear slip using the measured
+    // yaw velocity. A pre-loaded Civic must start releasing brake pressure
+    // before its steering reaches the rack stop. This is actual rear
+    // tyre pressure/engine intervention, never a changed chassis pose.
+    const forecast=Math.abs(this.slip)+Math.abs(r)*.20;
+    const arrest=clamp((forecast-.35)/.23,0,1)*clamp(this.slide*1.35,0,1);
+    const excessive=clamp((forecast-.49)/.29,0,1)*clamp(this.slide*1.35,0,1);
+    const torqueDelivery=1-.65*excessive;
     const power=requestedPower>0?requestedPower*torqueDelivery:requestedPower;
     // Short, nimble models retain their stronger turn-in. At motorway
     // speed their extra drift gain tapers progressively toward stock grip.
@@ -152,7 +158,7 @@ export class Vehicle {
     const desiredSlide=(initiating?1:maintaining?.87:retain)*speedGate;
     this.slide+=(desiredSlide-this.slide)*(1-Math.exp(-dt*(initiating?10:maintaining?4.7:opposing?6.6:4.8)));
     // Progressive rear release while catching even if Space is still held.
-    const lockRequest=Number(this.handbrake)*(opposing?.18:1);
+    const lockRequest=Number(this.handbrake)*(opposing?.18:1)*(1-.65*arrest);
     this.rearLock+=(lockRequest-this.rearLock)*(1-Math.exp(-dt*(lockRequest>this.rearLock?32:11)));
     this.handbrakeWasDown=this.handbrake;
     const maxAngle=(.565/(1+.0078*u*u)+.009+this.slide*.20*effectiveDrift)*this.tuning.steer;
@@ -187,11 +193,11 @@ export class Vehicle {
     // braking, less angle keeps the front axle pulling into the corner.
     const catchRack=axleHeading+clamp((yawTarget-r)*.18
       +this.slideSide*clamp(-slipError*.64-.06,-.18,.06),-.29,.29);
-    const lockedRack=initiateRack+(catchRack-initiateRack)*clamp(Math.abs(rearSlip)/.40,0,1)*.86;
+    const lockedRack=initiateRack+(catchRack-initiateRack)*Math.max(clamp(Math.abs(rearSlip)/.40,0,1)*.86,arrest);
     const driftRack=opposing?(catchingOnPower
       ? catchRack+rawTurn*.075:axleHeading+rawTurn*.18):(initiating?lockedRack:catchRack);
     const target=clamp((requested+assist)*(1-rackBlend)+driftRack*rackBlend,-.56,.56);
-    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?12+2*rackBlend:19)*this.tuning.response));
+    this.steering+=(target-this.steering)*(1-Math.exp(-dt*(rawTurn?(initiating?19:12+2*rackBlend):19)*this.tuning.response));
     // Friction circles at four contact patches. Load shifts with measured acceleration.
     let fx = -0.43 * u * abs - 195 * Math.tanh(u * 2),
       fy = 0,
