@@ -174,3 +174,32 @@ test("the largest real stepped-office parcel stays inside both geometry budgets"
    assert.ok(b.index.length/3<limit,`parcel ${p.variant}, fine=${fine}: ${b.index.length/3} faces`);
  }
 });
+
+test("authored avenue accents retain their immutable parcels and project stepped silhouettes beyond view range",async()=>{
+ const {cityAccent,accentStages}=await import("../src/cityaccents.ts"),{Architecture}=await import("../src/cityarchitecture.ts"),
+       {StreetDetails}=await import("../src/citydetails.ts"),{projectParcels}=await import("../src/night-atmosphere.ts");
+ const all=[...cityChunks().values()].flatMap(c=>c.buildings),parcels=all.filter(p=>cityAccent(p)),hero=parcels.find(p=>cityAccent(p)==="clock-tower");
+ assert.equal(parcels.length,4);assert.ok(hero);
+ assert.equal(cityAccent({...hero,x:hero.x+5}),undefined,"variant alone is not a map-local identity");
+ const start=sampleRoad("mkad:0",38),dx=hero.x-start.point.x,dz=hero.z-start.point.z;
+ const forward=dx*start.tangent.x+dz*start.tangent.z,across=dz*start.tangent.x-dx*start.tangent.z;
+ assert.ok(forward>315&&forward<345&&Math.abs(across)<28,"clock crown is an intentional mid-distance point on the view from spawn");
+ for(const p of parcels){
+   const stages=accentStages(p);
+   assert.ok(stages.length>=3&&stages.every((q,i)=>q.w<=p.w&&q.d<=p.d&&(!i||q.height>stages[i-1].height)));
+   const horizon=projectParcels([p],p.x-600,p.z);
+   assert.equal(horizon.length,stages.length);
+   for(let i=1;i<horizon.length;i++){assert.ok(horizon[i].span<horizon[i-1].span);assert.ok(horizon[i].top>horizon[i-1].top);}
+   for(const [fine,limit] of [[true,6500],[false,4800]]){
+     const a=new Architecture();a.build(p,new StreetDetails(),fine);assert.ok(a.index.length/3<limit);
+     let top=0,cs=Math.cos(p.angle),sn=Math.sin(p.angle);
+     for(let i=0;i<a.vertices.length;i+=3){
+       const x=a.vertices[i]-p.x,z=a.vertices[i+2]-p.z,y=a.vertices[i+1],pad=y<1.1?.09:.7;
+       assert.ok(y>=-.001&&Math.abs(x*cs-z*sn)<=p.w/2+pad&&Math.abs(x*sn+z*cs)<=p.d/2+pad);
+       if(y<2.1)assert.ok(!insideDrivable({x:a.vertices[i],z:a.vertices[i+2]},.05));
+       top=Math.max(top,y);
+     }
+     assert.ok(Math.abs(top-stages.at(-1).height)<.15,"horizon agrees with the real geometry");
+   }
+ }
+});

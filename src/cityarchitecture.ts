@@ -1,4 +1,5 @@
 import * as T from "three";
+import {accentStages,cityAccent} from "./cityaccents.ts";
 import {roomPlate} from "./cityrooms.ts";
 import type {CityBuilding} from "./citygeometry.ts";
 import type {UrbanAssets} from "./urbanassets.ts";
@@ -308,12 +309,107 @@ export class Architecture {
    }
    this.box(x,y+h+.04,z,w+.14,.12,d+.14,13,0x8b969e);
  }
+ // The northern ring has one authored 1950s-inspired clock tower beyond
+ // the old gantry. It is an architectural landmark on an existing pad,
+ // not a billboard or a new wall in the carriageway.
+ private clockTower(p:CityBuilding,details:StreetDetails){
+   const q=accentStages(p)!,s=p.variant,pal=[0xbba18b,0xd8c6a9,0xc0ad96,0x596566];
+   this.facade(0,0,q[0].w,q[0].d,0,q[0].height,0,pal,s,details);
+   for(const side of [-1,1]){
+    const x=side*p.w*.313,w=p.w*.23;
+    this.facade(x,0,w,p.d*.80,10.4,3.8,0,pal,s+side+6);
+    this.box(x,14.33,0,w+.12,.30,p.d*.81,15,0xc4b9a2);
+   }
+   this.facade(0,0,q[2].w,q[2].d,10.4,q[2].height-10.4,0,pal,s+51);
+   this.facade(0,0,q[3].w,q[3].d,30.3,q[3].height-30.3,0,pal,s+83);
+   // Strong central shaft with genuinely stepped cornices and corner piers.
+   for(const [w,d,y] of [[q[2].w,q[2].d,29.9],[q[3].w,q[3].d,43.85]]){
+     this.box(0,y,0,w+.39,.34,d+.39,15,0xe4d0b1);
+     this.box(0,y+.34,0,w+.24,.32,d+.24,15,0xb6a997);
+   }
+   const w=q[4].w,d=q[4].d,b=44.2,top=50.1,mid=46.82;
+   this.box(0,(b+top)*.5,0,w,top-b,d,0,0xa99d8d);
+   this.box(0,b+.2,0,w+.25,.40,d+.25,15,0xe1cfb1);
+   this.box(0,top-.24,0,w+.48,.48,d+.48,15,0xc8beac);
+   // Four clock faces (front, back and both ends) are real concentric geometry,
+   // so the landmark still reads from the opposite carriageway.
+   const circle=(n:number)=>Math.PI*2*n/24;
+   for(let f=0;f<4;f++){
+    const nx=[0,1,0,-1][f],nz=[1,0,-1,0][f],tx=nz,tz=-nx,dep=(f%2?w:d)*.5,r=Math.min(1.47,(f%2?d:w)*.24);
+    const P=(u:number,y:number,offset:number):V=>[tx*u+nx*(dep+offset),y,tz*u+nz*(dep+offset)];
+    const shade=[1.20,.95,.79,1.05][f],panel=0xe5d6be;
+    for(let j=0;j<24;j++){
+      const a=circle(j),z=circle(j+1),ax=Math.sin(a),ay=Math.cos(a),bx=Math.sin(z),by=Math.cos(z);
+      this.rect(P(r*ax,mid+r*ay,.09),P(r*bx,mid+r*by,.09),P(0,mid,.092),P(0,mid,.092),15,panel,shade*1.14);
+      this.rect(P(r*ax,mid+r*ay,.12),P(r*bx,mid+r*by,.12),P((r+.11)*bx,mid+(r+.11)*by,.12),P((r+.11)*ax,mid+(r+.11)*ay,.12),15,0x38494c,shade);
+    }
+    const bar=(angle:number,len:number,bw:number,start:number,col:number)=>{
+      let ux=Math.sin(angle),uy=Math.cos(angle),vx=uy*bw*.5,vy=-ux*bw*.5;
+      this.rect(P(ux*start-vx,mid+uy*start-vy,.13),P(ux*start+vx,mid+uy*start+vy,.13),P(ux*len+vx,mid+uy*len+vy,.13),P(ux*len-vx,mid+uy*len-vy,.13),15,col,1);
+    };
+    for(let j=0;j<12;j++)bar(circle(j*2),r*.90,j%3===0?.092:.046,r*(j%3===0?.72:.80),0x41494b);
+    bar(Math.PI*2*.17,r*.68,.095,-.14,0x333e42);bar(Math.PI*2*.82,r*.86,.062,-.15,0x333e42);
+   }
+   const ring=(w:number,d:number,y:number):V[]=>Array.from({length:8},(_,i)=>[Math.cos((i+.5)*Math.PI/4)*w*.5,y,Math.sin((i+.5)*Math.PI/4)*d*.5]);
+   const a=ring(w+.14,d+.14,50.08),c=ring(q[5].w,q[5].d,53.35),e=ring(q[5].w*.51,q[5].d*.51,54.8);
+   for(let i=0;i<8;i++){
+     const j=(i+1)%8,shade=.72+.27*Math.max(0,Math.sin(i*Math.PI/4+.4));
+     this.rect(a[i],a[j],c[j],c[i],12,0x79958e,shade);
+     this.rect(c[i],c[j],e[j],e[i],12,0x9ca99e,shade);
+     this.rect(e[i],e[j],[0,54.82,0],[0,54.82,0],12,0x9ca99e,shade);
+   }
+   const low=ring(.42,.42,54.75),peak:[number,number,number]=[0,57.5,0];
+   for(let i=0;i<8;i++)this.rect(low[i],low[(i+1)%8],peak,peak,15,0xc3c7c0,.98);
+ }
+ // A chamfered corner glazes actual diagonally oriented planes. On a
+ // driver's approach the old square blind gable now turns into the street.
+ private cornerHall(p:CityBuilding,details:StreetDetails){
+   const q=accentStages(p)!,pal=[0x9c9b8e,0xb9c4c0,0x9caeb2,0x52636c];
+   this.facade(0,0,p.w,p.d,0,5.25,2,pal,p.variant,details);
+   const block=(w:number,d:number,b:number,t:number,cap:boolean)=>{
+     const x=w*.5,z=d*.5,ch=Math.min(2.4,w*.16,d*.19),ring=[[-x+ch,z],[x-ch,z],[x,z-ch],[x,-z+ch],[x-ch,-z],[-x+ch,-z],[-x,-z+ch],[-x,z-ch]];
+     const count=Math.max(1,Math.round((t-b)/3.45)),pitch=(t-b)/count;
+     for(let i=0;i<8;i++){
+       const a=ring[i],e=ring[(i+1)%8],dx=e[0]-a[0],dz=e[1]-a[1],len=Math.hypot(dx,dz),nx=-dz/len,nz=dx/len;
+       const P=(u:number,y:number,off:number):V=>[a[0]+u*dx+off*nx,y,a[1]+u*dz+off*nz];
+       const shade=.70+.29*(i<=2?1:i<6?.40:.76);
+       const rect=(l:number,r:number,y:number,top:number,offset:number,k:number,col:number,light=shade)=>this.rect(P(l,y,offset),P(r,y,offset),P(r,top,offset),P(l,top,offset),k,col,light);
+       const cells=Math.max(1,Math.round(len/(cap?3.7:3.2)));
+       for(let j=0;j<count;j++){
+         const y=b+j*pitch;
+         rect(0,1,y,y+pitch,0,1,cap?0xa9b8bb:0xa3a5a2);
+         for(let n=0;n<cells;n++){
+           const l=n/cells+.012/cells,r=(n+1)/cells-.012/cells,on=(n+2*i+3*j+p.variant)%7<2;
+           rect(l,r,y+.38,y+pitch-.38,.016,(on?8:4)+(i+n+j)%4,on?0xf0f0d7:0xcfdbde);
+           if(this.high)rect(r-.036/cells,r,y+.25,y+pitch-.26,.045,15,0x607880);
+         }
+         rect(0,1,y+.10,y+.24,.11,15,0xc8c7b9,shade);
+         if(j%2===0||cap)rect(0,1,y+pitch-.31,y+pitch-.19,.13,15,0xb7c1bd,shade);
+       }
+       this.rect(P(0,t,0),P(1,t,0),[0,t,0],[0,t,0],12,0x798684,.84);
+     }
+   };
+   block(q[1].w,q[1].d,q[0].height,q[1].height,false);
+   block(q[2].w,q[2].d,q[1].height,q[2].height,true);
+ }
+ private gallery(p:CityBuilding,details:StreetDetails){
+   const q=accentStages(p)!,pal=[0xb4a995,0xd0cbb8,0x8e9da0,0x5c7583];
+   this.facade(0,0,p.w,p.d,0,4.7,3,pal,p.variant,details);
+   this.facade(0,0,q[1].w,q[1].d,4.7,5.2,2,pal,p.variant+11);
+   // Folded, asymmetrical long canopy creates a distinct low silhouette on
+   // the other side of the road, rather than a second high-rise.
+   this.roofMonitor(0,10.04,0,q[2].w,q[2].d,3.44,3,p.front,0xc1aa94);
+ }
  build(p:CityBuilding,details:StreetDetails,high=true){
   this.current=p;this.high=high;const k=archetype(p),s=p.variant,w=p.w,d=p.d,h=k===0?Math.min(p.h,17.2+(s%7)*1.25):p.h;
   const makePalette=(slot:number)=>palettes[k].map((col,i)=>new T.Color(col)
     .lerp(new T.Color(districtStone[k][slot%6]),i===0?.63:i===1?.18:.08).multiplyScalar(.92+dice(s*23+slot)*.12).getHex());
   const pal=makePalette(s%6);
   this.box(0,.29,0,w,.58,d,15,0x545e65);
+  const accent=cityAccent(p);
+  if(accent==="clock-tower"){this.clockTower(p,details);return;}
+  if(accent==="rounded-corner"){this.cornerHall(p,details);return;}
+  if(accent==="gallery"){this.gallery(p,details);return;}
   if(k===0||k===3){
    // Continuous base and individually articulated rooflines of attached
    // tenements, rather than repeating standalone block shapes.

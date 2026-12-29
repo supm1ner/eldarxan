@@ -1,5 +1,6 @@
 import * as T from "three";
 import type {Luminaire} from "./city-luminaires.ts";
+import {accentStages} from "./cityaccents.ts";
 import {type Chunk,type CityBuilding} from "./citygeometry.ts";
 
 // Project the actual far city parcels into a tiny azimuth/elevation band. No
@@ -16,11 +17,24 @@ export function projectParcels(parcels:readonly CityBuilding[],x:number,z:number
     const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);
     if(d<HORIZON_MIN||d>HORIZON_MAX)continue;
     const cs=Math.cos(p.angle),sn=Math.sin(p.angle),nx=dz/d,nz=-dx/d;
-    const width=Math.abs(nx*cs-nz*sn)*p.w+Math.abs(nx*sn+nz*cs)*p.d;
+    const u=((Math.atan2(dx,dz)/(2*Math.PI)+.5)%1+1)%1;
+    const projectedWidth=(w:number,depth:number)=>Math.abs(nx*cs-nz*sn)*w+Math.abs(nx*sn+nz*cs)*depth;
+    const accent=accentStages(p);
+    if(accent){
+      // These aligned silhouettes use the same metre heights and stage
+      // widths as the streamed mesh; no generic box popping behind the
+      // narrow clock crown as its real geometry leaves the draw distance.
+      for(const q of accent){
+        blocks.push({u,span:Math.atan2(projectedWidth(q.w,q.d)*.5,d)/Math.PI,
+          top:clamp(Math.atan2(q.height,d),0,HORIZON_ELEVATION),
+          bottom:-Math.atan2(3.2,d),distance:d,variant:p.variant});
+      }
+      continue;
+    }
+    const width=projectedWidth(p.w,p.d);
     // Keep the existing Moscow City parcels' stepped tower silhouettes.
     const extra=p.style===2&&Math.hypot(p.x+1075,p.z-65)<265?25+p.variant%23:Math.min(3.2,p.h*.11);
     const top=Math.atan2(p.h+extra,d),bottom=-Math.atan2(3.2,d);
-    const u=((Math.atan2(dx,dz)/(2*Math.PI)+.5)%1+1)%1;
     const span=Math.atan2(width*.50,d)/Math.PI;
     blocks.push({u,span,top:clamp(top,0,HORIZON_ELEVATION),bottom,distance:d,variant:p.variant});
   }
