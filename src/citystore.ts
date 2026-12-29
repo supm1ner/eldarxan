@@ -12,6 +12,25 @@ function gradient(center:string,mid:string,end="#00000000"){
  const c=document.createElement("canvas");c.width=c.height=64;const q=c.getContext("2d")!,g=q.createRadialGradient(32,32,1,32,32,32);
  g.addColorStop(0,center);g.addColorStop(.36,mid);g.addColorStop(1,end);q.fillStyle=g;q.fillRect(0,0,64,64);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;
 }
+// A single transparent macro layer over the real parking shader. Broken
+// asphalt repairs and tire residues stay below every guide marking.
+function parkingWear(){
+ const c=document.createElement("canvas");c.width=1024;c.height=512;const q=c.getContext("2d")!,X=(u:number)=>(u+42)/84*1024,Y=(v:number)=>(25-v)/50*512;
+ let seed=4141;const rng=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ for(let i=0;i<32;i++){
+   const u=(rng()-.5)*72,v=(rng()-.5)*42,w=2+rng()*5,d=1+rng()*3.8;
+   q.beginPath();for(let j=0;j<12;j++){const a=j*Math.PI/6,s=.84+rng()*.26,x=X(u+w*.5*Math.cos(a)*s),y=Y(v+d*.5*Math.sin(a)*s);j?q.lineTo(x,y):q.moveTo(x,y)}q.closePath();
+   q.fillStyle=i%3===0?"#62676c23":"#090c1149";q.fill();
+   q.strokeStyle="#151c252b";q.lineWidth=.85;q.stroke();
+ }
+ // Diffuse, discontinuous paired ruts, not decorative parallel stripes.
+ for(const u of [-2.7,-1.15,1.15,2.7,-12.4,12.4])for(let v=-23;v<19;v+=3.8+rng()*4){
+   const g=q.createLinearGradient(X(u-.36),0,X(u+.36),0);
+   g.addColorStop(0,"#00000000");g.addColorStop(.48,"#070b1240");g.addColorStop(1,"#00000000");
+   q.fillStyle=g;q.fillRect(X(u-.36),Y(v+2.2),X(u+.36)-X(u-.36),Y(v)-Y(v+2.2));
+ }
+ const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;return new T.MeshBasicMaterial({map,transparent:true,opacity:.75,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+}
 export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial:T.Material,archMaterial:T.Material,streetMaterial:T.Material,software:boolean){
  const g=new T.Group();g.name="Квартал Универмага · парковка, сквер, застройка";
  const plan=planStoreDistrict(p),b=new SurfaceBuilder(),W=p.parking.halfWidth,L=p.parking.halfLength,front=L+4;
@@ -42,9 +61,30 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
   b.slope(P(u(7.7),-101),P(u(7.7),-25),P(u(8.7),-25),P(u(8.7),-101),.035,.13,6);
   b.slope(P(u(8.7),-101),P(u(8.7),-25),P(u(9.25),-25),P(u(9.25),-101),.13,-.02,6);
  }
- for(const s of [-1,1]){const y=-18.7,l=s*1.9;rect(l-.10,y-1.4,l+.10,y+.4,.048,1);b.tri(P(l-.43,y+.36),P(l+.43,y+.36),P(l,y+1.5),.048,1);}
+ // Finish both rows of actual parking stalls and distinguish circulation,
+ // with painted guides only. Inbound +u, outbound -u.
+ for(const s of [-1,1]){
+  const lo=s<0?-W+2:6.2,hi=s<0?-6.2:W-2;
+  for(const v of [-18.05,18.05])rect(lo,v-.050,hi,v+.050,.043,1);
+  for(const y of [-17,-4,9]){
+    const l=s*1.85,f=s;
+    rect(l-.086,Math.min(y-f*1.35,y+f*.42),l+.086,Math.max(y-f*1.35,y+f*.42),.047,1);
+    b.tri(P(l-.38,y+f*.34),P(l+.38,y+f*.34),P(l,y+f*1.42),.047,1);
+  }
+ }
+ for(let v=-23;v<16;v+=5)rect(-.045,v,.045,v+1.6,.044,1);
+ // Narrow walking guidance on the passenger side, merging into the
+ // existing entrance zebra. Dashed warm edges and subtle white chevrons.
+ for(let v=-12;v<19;v+=3.5)for(const u of [3.65,5.25])rect(u-.052,v,u+.052,v+1.9,.046,2);
+ for(let v=-9;v<16;v+=7){
+  b.tri(P(4.01,v),P(4.89,v),P(4.45,v+.35),.048,1);
+  b.tri(P(4.01,v+.16),P(4.89,v+.16),P(4.45,v+.49),.048,1);
+ }
+ for(let j=0;j<4;j++)rect(3.65-j*.26,19.5+j*.35,5.25-j*.47,19.57+j*.35,.047,2);
  for(let n=-4;n<=4;n++)rect(n*.77-.20,L-3.1,n*.77+.20,L-1.8,.047,1);
  g.add(new T.Mesh(b.geometry(),groundMaterial));
+ const wear=new T.Mesh(new T.PlaneGeometry(W*2-.25,L*2-.25).rotateX(-Math.PI/2),parkingWear());
+ wear.position.set(p.parking.center.x,.0175,p.parking.center.z);wear.rotation.y=p.building.yaw;g.add(wear);
  // Eight distinct neighboring buildings in one wall mesh and one shared
  // material/sign atlas. Their new physical-looking mass is off the graph.
  const details=new StreetDetails(),architecture=new Architecture();
