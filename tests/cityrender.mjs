@@ -75,3 +75,27 @@ test("district dressing faces the street without changing building collision par
  }
  assert.equal(styles.size,8);
 });
+
+test("street architecture preserves the parcel footprint and uses bounded detailed and simplified tiers",async()=>{
+ const {Architecture,archetype}=await import("../src/cityarchitecture.ts");
+ const {StreetDetails}=await import("../src/citydetails.ts");
+ const all=[...cityChunks().values()].flatMap(c=>c.buildings),styles=new Map();
+ for(const p of all)if(!styles.has(archetype(p)))styles.set(archetype(p),p);
+ assert.equal(styles.size,4);
+ for(const p of styles.values()){
+   const near=new Architecture(),far=new Architecture(),details=new StreetDetails();
+   near.build(p,details,true);far.build(p,new StreetDetails(),false);
+   const a=near.geometry(),z=far.geometry();
+   assert.ok(a.index.count>=z.index.count&&a.index.count/3<6500);
+   assert.ok(z.index.count/3<4800);
+   assert.equal(a.attributes.position.count,a.attributes.uv.count);
+   assert.equal(a.attributes.position.count,a.attributes.color.count);
+   for(let i=0;i<a.attributes.position.count;i++){
+    const x=a.attributes.position.getX(i)-p.x,y=a.attributes.position.getY(i),z=a.attributes.position.getZ(i)-p.z,cs=Math.cos(p.angle),sn=Math.sin(p.angle);
+    assert.ok(Number.isFinite(y)&&y>=-.01);
+    assert.ok(Math.abs(x*cs-z*sn)<=p.w*.5+.7&&Math.abs(x*sn+z*cs)<=p.d*.5+.7);
+    if(y<1.1)assert.ok(Math.abs(x*cs-z*sn)<=p.w*.5+.09&&Math.abs(x*sn+z*cs)<=p.d*.5+.09);
+   }
+   a.dispose();z.dispose();
+ }
+});
