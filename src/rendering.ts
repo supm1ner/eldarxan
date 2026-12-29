@@ -42,7 +42,7 @@ const band=(x:number,lo:number,hi:number,feather:number)=>clamp((x-lo)/feather)*
 // tiny power-of-two faces. A painted surface catches a recognisable break in
 // a roof strip / a row of amber road lights when you orbit it, not white noise.
 function makeProbe(indoors:boolean){
-  const n=64,faces:HTMLCanvasElement[]=[];
+  const n=128,faces:HTMLCanvasElement[]=[];
   const toByte=(a:number)=>255*T.ColorManagement.fromWorkingColorSpace(_color.setRGB(clamp(a),0,0),T.SRGBColorSpace).r;
   const _color=new T.Color();
   // Exact sRGB transfer, tabled to avoid hundreds of thousands of pow calls.
@@ -59,18 +59,19 @@ function makeProbe(indoors:boolean){
       let r:number,g:number,b:number;
       if(indoors){
         const roof=clamp(y*.8+.23);
-        const box=band(y,.22,.52,.055)*band(Math.cos(az-.24),-.15,.96,.08);
+        const box=band(y,.28,.62,.035)*band(Math.cos(az-.24),.03,.96,.045);
+        const sideStrip=band(y,.11,.235,.026)*Math.pow(Math.max(0,Math.cos(az-2.42)),4);
         const strip=band(y,-.015,.057,.024)*clamp((Math.cos(az*6+.15)+.85)*8);
         const warm=band(y,.07,.29,.05)*clamp((Math.cos(az+2.0)-.51)*4);
-        r=.025+roof*.11+box*.80+strip*.51+warm*.39;
-        g=.028+roof*.135+box*.88+strip*.67+warm*.26;
-        b=.038+roof*.16+box*.94+strip*.80+warm*.14;
+        r=.014+roof*.074+box*.80+strip*.60+warm*.53+sideStrip*.58;
+        g=.018+roof*.085+box*.88+strip*.73+warm*.34+sideStrip*.74;
+        b=.026+roof*.108+box*.94+strip*.80+warm*.18+sideStrip*.83;
       }else{
         const skyline=.045+.037*Math.sin(az*13)+.021*Math.sin(az*29);
         const sky=clamp((y-skyline)*12);
         const haze=Math.exp(-Math.abs(y-.03)*6);
         const lights=band(y,-.025,.075,.025)*Math.pow(Math.max(0,Math.cos(az*15+side)),18);
-        const overhead=band(y,.21,.36,.045)*Math.pow(Math.max(0,Math.cos(az*6-1)),7);
+        const overhead=band(y,.22,.285,.032)*Math.pow(Math.max(0,Math.cos(az*6-1)),9);
         const moon=clamp((X*.19*k+Y*.49*k-Z*.85*k-.80)*5);
         r=.008+sky*(.027+haze*.042)+lights*.80+overhead*.58+moon*.08;
         g=.012+sky*(.045+haze*.05)+lights*.43+overhead*.49+moon*.12;
@@ -96,15 +97,17 @@ export function paintProbes(scene:T.Scene,software:boolean){
       if(!(m instanceof T.MeshPhongMaterial)||finishes.has(m))return;
       const glass=/bmwcar_glass1|^Window$/i.test(m.name);
       const paint=/body1|hood1|bodykit1|^Paint$/i.test(m.name);
-      if(!glass&&!paint)return;
+      const optical=m.name==='OpticalMirror'||m.name==='OpticalRearMirror'||m.userData.opticalMask===true;
+      if(!glass&&!paint&&!optical)return;
       finishes.add(m);
-      m.envMap=current;m.combine=T.AddOperation;m.reflectivity=glass?.36:.31;
+      m.envMap=current;m.combine=optical?T.MixOperation:T.AddOperation;m.reflectivity=optical?.9:glass?.42:.42;
       // Preserve authored snow, wear and turn signals. Specular strength is
       // already reduced on snow; grazing angle adds coat at the shoulder.
+      if(optical){m.needsUpdate=true;return;}
       const prev=m.onBeforeCompile,key=m.customProgramCacheKey();
       m.onBeforeCompile=function(s,r){prev.call(this,s,r);
         s.fragmentShader=s.fragmentShader.replace('#include <envmap_fragment>',`
-          specularStrength*=.20+.80*pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
+          specularStrength*=.19+.81*pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),2.);
           #include <envmap_fragment>`);
       };
       m.customProgramCacheKey=()=>key+'/finish-probe-v1';m.needsUpdate=true;
@@ -155,4 +158,38 @@ export function mountBudget(budget:RenderBudget,onChange:()=>void){
     b.onclick=()=>{budget.select(id);try{localStorage.setItem(qualityKey,id);}catch{/* optional */}sync();onChange();};row.append(b);
   }
   field.append(legend,row);p.append(field);sync();
+}
+
+// The screens/dash diffusely bounce a little light into the lower cabin. Use
+// the authored driver's interior materials, not ambient lights leaking
+// outside the roof. Captures/paused cockpit use the same exposure as driving.
+export function cabinExposure(car:T.Object3D){
+  const amount={value:0},materials=new Set<T.Material>();
+  car.traverse(o=>{
+    if(!(o instanceof T.Mesh))return;
+    for(const m of Array.isArray(o.material)?o.material:[o.material]){
+      if(materials.has(m)||!(m instanceof T.MeshStandardMaterial||m instanceof T.MeshPhongMaterial))continue;
+      let fallback=false,p:T.Object3D|null=o;
+      while(p&&p!==car){if(p.name==='Driver cockpit')fallback=true;p=p.parent;}
+      if(!fallback&&!/^(bmwcar_interior1|CabinCloth|Trim|CivicSteering)$/.test(m.name))continue;
+      materials.add(m);
+      const prior=m.onBeforeCompile,key=m.customProgramCacheKey();
+      m.onBeforeCompile=function(s,r){
+        prior.call(this,s,r);
+        s.uniforms.cabinBounce=amount;s.fragmentShader='uniform float cabinBounce;\n'+s.fragmentShader;
+        s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+          // A small neutral reflected instrument-panel source. Apply it only
+          // close to the eye; the main windscreen's road exposure never lifts.
+          if(cabinBounce>.001){
+            float d=dot(vViewPosition,vViewPosition);
+            float fade=(1.-smoothstep(.8,2.4,d))/(1.+d*.9);
+            float l=.30+.70*max(0.,dot(normal,normalize(vec3(-.25,.78,.42))));
+            outgoingLight+=cabinBounce*fade*l*(diffuseColor.rgb*vec3(.37,.44,.53)+vec3(.004,.005,.006));
+          }
+          #include <opaque_fragment>`);
+      };
+      m.customProgramCacheKey=()=>key+'/cabin-bounce-v2';m.needsUpdate=true;
+    }
+  });
+  return {set(inside:boolean){amount.value=inside?1:0;}};
 }

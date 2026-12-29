@@ -26,11 +26,11 @@ export class RenderBudget {
   }
   pixelRatio(w:number,h:number,dpr:number,photo=false){
     const sw=this.software, mode=photo?'clear':this.mode;
-    const ceiling=mode==='clear'?(sw?1.2:1.75):mode==='eco'?1:1.5;
-    const pixels=mode==='eco'?(sw?520000:800000):mode==='clear'?(sw?1350000:2500000):(sw?810000:1750000);
+    const ceiling=photo?(sw?1.50:2.00):mode==='clear'?(sw?1.2:1.75):mode==='eco'?1:1.5;
+    const pixels=photo?(sw?1700000:3600000):mode==='eco'?(sw?520000:800000):mode==='clear'?(sw?1350000:2500000):(sw?810000:1750000);
     // Saver scales low-DPI screens as well. Limit area, not just width, so
     // rotating a high-DPI phone does not secretly quadruple the GPU budget.
-    return Math.max(.05,Math.min(ceiling,Math.max(1,dpr),Math.sqrt(pixels/Math.max(1,w*h)))*
+    return Math.max(.05,Math.min(ceiling,Math.max(photo?ceiling:1,dpr),Math.sqrt(pixels/Math.max(1,w*h)))*
       (mode==='auto'?this.scale:mode==='eco'?.78:1));
   }
 }
