@@ -59,6 +59,12 @@ export class Vehicle {
   // Grip is restored progressively instead of switching the instant Space lifts.
   private slide = 0;
   private slideSide = 0;
+  // Power-over is available only after the rear axle really breaks away.
+  // A short correction should set the line, not instantly restore full grip.
+  private powerCornerTime=0;
+  private driftCarry=0;
+  private counterTime=0;
+  private neutralTime=0;
   private turnInput = 0;
   private gasInput = 0;
   private brakeInput = 0;
@@ -68,6 +74,12 @@ export class Vehicle {
   private flickSide = 0;
   private flickAge = 0;
   private driveDirection = 1;
+  /** A real impact unloads the driven tyres; gas alone cannot relatch. */
+  protected interruptDriftCarry() {
+    this.powerCornerTime=this.driftCarry=this.counterTime=this.neutralTime=0;
+    this.slide=this.slideSide=this.flickAge=0;
+    this.handbrakeArmed=false;
+  }
   get driftAmount() { return this.slide; }
   private ax = 0;
   private ay = 0;
@@ -153,9 +165,23 @@ export class Vehicle {
     const poweredFeint=!this.handbrake&&this.slideSide===rawTurn&&rawTurn&&gas&&this.flickAge>0;
     const maintaining=!this.braking&&gas&&!!rawTurn&&!opposing&&this.slideSide!==0&&
       (this.slide>.12||poweredFeint);
+    const signedSlip=-sideslip*this.slideSide;
+    const same=rawTurn!==0&&rawTurn===this.slideSide;
+    this.counterTime=opposing?this.counterTime+dt:0;
+    this.neutralTime=!rawTurn?this.neutralTime+dt:0;
+    if(!gas||stop||this.handbrake||speedGate<.35||this.counterTime>.25||this.neutralTime>1.30){
+      this.powerCornerTime=0;
+    }else if(same&&signedSlip>.14&&this.slide>.48){
+      this.powerCornerTime=Math.min(.6,this.powerCornerTime+dt);
+    }
+    const transfer=this.powerCornerTime>=.22&&this.slide>.13&&signedSlip>.065;
+    if(!transfer&&!same&&this.driftCarry<.04)this.powerCornerTime=0;
+    this.driftCarry+=(Number(transfer)-this.driftCarry)*(1-Math.exp(-dt*(transfer?3.5:12)));
+    const carry=this.driftCarry;
     const catchingOnPower=opposing&&gas&&!stop&&!this.handbrake&&Math.abs(this.slip)>.20;
     const retain=catchingOnPower?.54*clamp((Math.abs(this.slip)-.18)/.19,0,1):0;
-    const desiredSlide=(initiating?1:maintaining?.87:retain)*speedGate;
+    const trim=opposing?.77:rawTurn?1:.89;
+    const desiredSlide=Math.max(initiating?1:maintaining?.87:retain,carry*trim)*speedGate;
     this.slide+=(desiredSlide-this.slide)*(1-Math.exp(-dt*(initiating?10:maintaining?4.7:opposing?6.6:4.8)));
     // Progressive rear release while catching even if Space is still held.
     const lockRequest=Number(this.handbrake)*(opposing?.18:1)*(1-.65*arrest);
@@ -169,9 +195,10 @@ export class Vehicle {
     const roadWeight=this.roadAssist
       ? clamp((u-6)/9,0,1)*clamp((1.9-Math.abs(heading))/.78,0,1)
       : 0;
-    const pathSpeed=turn*5.3*(clamp(1-this.slide*1.08,.06,1))*this.tuning.steer;
+    const pathSpeed=turn*5.3*clamp(1-this.slide*1.08,.06,1)*this.tuning.steer;
     const lateralAim=clamp(pathSpeed/Math.max(9,u),-.23,.23);
-    const desiredSlip=-this.slideSide*this.slide*.40*effectiveDrift;
+    const driftTarget=.40+carry*(opposing?.075:rawTurn?.20:.135);
+    const desiredSlip=-this.slideSide*this.slide*driftTarget*effectiveDrift;
     const aimHeading=lateralAim-desiredSlip;
     const headingError=aimHeading-heading;
     const roadAngle=clamp(headingError*(3.7*wheelbase/Math.max(9,abs)), -maxAngle,maxAngle);
@@ -210,6 +237,7 @@ export class Vehicle {
     body.setAngularVelocity(r);
     body.applyForceToCenter(Vec2(resistance, 0));
     const frontLoad = (mass * (gravity * 1.48 - this.ax * cg)) / wheelbase;
+    let tyreMoment=0;
     for (let i = 0; i < 4; i++) {
       const front = i < 2,
         side = i % 2 ? 1 : -1;
@@ -261,6 +289,7 @@ export class Vehicle {
       fx += f;
       fy += t;
       body.applyForce(Vec2(f, t), Vec2(a, b));
+      tyreMoment+=a*t-b*f;
     }
     // Steering response is rate-limited: the highway assist is a torque and
     // a gentle lateral force, never a teleport or lane-center constraint.
@@ -271,8 +300,8 @@ export class Vehicle {
     const excess=r-wanted-(this.handbrake?0:catchAngle*(1-roadWeight*.78));
     const damping=this.handbrake?1.5+roadWeight*1.8:Math.abs(turn)<.08?6.8:3.1+roadWeight*(opposing?3.0:1.8);
     // Keep the existing damped steering for normal lane/parking controls;
-    // fade that assist out during a live slide. The four tyres are the
-    // only source of initiated yaw. No injected spin torque.
+    // fade that assist out during a live slide. The four tyres initiate yaw;
+    // sustained countersteer assistance engages only after real breakaway.
     const normalAssist=(1-rackBlend);
     body.applyTorque(-inertia*clamp(excess*damping,-8,8)*normalAssist);
     if(!this.handbrake&&u>0&&normalAssist>.001){
@@ -280,6 +309,16 @@ export class Vehicle {
       const stabilityForce=-mass*clamp(v*(1.9+lost*2),-7,7)*normalAssist;
       body.applyForceToCenter(Vec2(0,stabilityForce));
       fy+=stabilityForce;
+    }
+    // A loaded rear axle can carry the slide through a brief midpoint of
+    // the steering rack. Regulate yaw response, not chassis orientation or
+    // velocity. No drift may be fabricated from a normal lane change.
+    if(carry>.001){
+      const freeCurve=this.slideSide*clamp(5.6/Math.max(8,abs),.09,.54);
+      const freeDemand=freeCurve+clamp((sideslip-desiredSlip)*2.8,-1,1);
+      const demand=freeDemand*(1-roadWeight)+clamp(headingError*2.8,-1.2,1.2)*roadWeight;
+      const required=clamp((demand-r)*5.2,-4,4)*inertia;
+      body.applyTorque(clamp(required-tyreMoment,-8500,8500)*carry);
     }
     if(roadWeight>0){
       const across=u*Math.sin(heading)+v*Math.cos(heading);

@@ -40,8 +40,10 @@ test("powered highway drift holds a visible slip angle for several seconds witho
     v.roadAssist = true;
     drive(v, .4, "KeyW", "KeyA", "Space");
     drive(v, 3, "KeyW", "KeyA");
-    assert.ok(v.driftAmount > .7 && v.slip > .19 && v.slip < .45);
-    assert.ok(Math.abs(v.yaw) < .6 && Math.abs(v.rate) < .12);
+    // 0.4.9: a deliberate sustained powerslide should settle in the
+    // deeper band, rather than being pulled back under ~25 degrees.
+    assert.ok(v.driftAmount > .7 && v.slip > .46 && v.slip < .69);
+    assert.ok(Math.abs(v.yaw) < .77 && Math.abs(v.rate) < .12);
     assert.ok(v.forward > initialSpeed * .65);
   }
 });
@@ -216,6 +218,45 @@ test("ordinary steering traces at 70 and 78 km/h earn genuine drift segments, no
    const credited=r.points;
    raceStep(r,.35,"KeyW",opposite);raceStep(r,1.1,"KeyW");
    assert.equal(r.driftStatus.state,"idle");assert.ok(Math.abs(r.driftStatus.angle)<1&&Math.abs(r.yaw)<.03&&Math.abs(r.rate)<.08);
-   assert.deepEqual(r.drainEvents(),[]);assert.equal(r.points,credited);
+   // A sufficiently long real slip may complete another distance/time
+   // segment while catching. No credit after the actual body is straight.
+   const tail=r.drainEvents();assert.ok(tail.length<=1);
+   assert.ok(tail.every(e=>e.type==="drift"&&e.seconds>=.65&&Math.abs(e.angle)>.18));
+   assert.ok(r.points>=credited);
+   const settled=r.points;raceStep(r,.75,"KeyW");
+   assert.deepEqual(r.drainEvents(),[]);assert.equal(r.points,settled);
  }
+});
+
+test("one handbrake tap, then throttle and feathered steering sustain a real multi-second slide",()=>{
+  for(const [id,tune] of Object.entries(STOCK_DRIFT_TUNES))for(const sign of [-1,1]){
+    const r=new Race();r.traffic=[];r.x=-sign*2;r.distance=350;r.speed=21.5;r.setTuning(tune);
+    const turn=sign<0?"KeyA":"KeyD",counter=sign<0?"KeyD":"KeyA";
+    raceStep(r,.42,"KeyW",turn,"Space");raceStep(r,.42,"KeyW",turn);
+    let longest=0,count=0,metres=0,peak=0;
+    for(let i=0;i<4*120;i++){
+      const buttons=new Set(["KeyW"]);const phase=i%120;
+      if(phase>=68&&phase<111)buttons.add(turn);
+      if(phase>=111)buttons.add(counter); // brief correction is not a command to exit
+      const x=r.x,z=r.distance;r.step(dt,buttons);
+      const beta=-sign*Math.atan2(r.lateral,r.speed);
+      if(i>60)peak=Math.max(peak,beta);
+      if(beta>.18&&beta<.83&&Math.abs(r.slip)>.14){
+        longest=Math.max(longest,++count);metres+=Math.hypot(r.x-x,r.distance-z);
+      }else count=0;
+      assert.ok(!r.drainEvents().some(e=>e.type==="impact"),id+" touches wall");
+    }
+    assert.ok(longest/120>=3.0,id+" sustained physical angle for "+longest/120);
+    assert.ok(metres>=70&&peak>.31&&r.driftStatus.segments>=4,id+" confirmed real chain");
+    raceStep(r,.40,counter);raceStep(r,1.35,"KeyW");
+    assert.ok(r.driftStatus.state==="idle"&&Math.abs(r.slip)<.04&&Math.abs(r.rate)<.09,id+" exits");
+  }
+});
+test("power-over requires real driver initiation and touch-up; it does not farm points from a parked or straight car",()=>{
+  const r=new Race();r.traffic=[];r.distance=350;r.speed=21.5;
+  raceStep(r,2,"KeyW");
+  assert.equal(r.points,0);assert.equal(r.driftAmount,0);
+  raceStep(r,.42,"KeyW","KeyA","Space");raceStep(r,.42,"KeyW","KeyA");
+  raceStep(r,3.8,"KeyW");assert.ok(r.driftStatus.state==="idle");
+  const settled=r.points;raceStep(r,2,"KeyW");assert.equal(r.points,settled);
 });
