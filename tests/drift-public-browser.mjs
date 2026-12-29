@@ -23,7 +23,9 @@ try{for(const scenario of (process.env.DRIFT_SCENES||'city,highway').split(','))
  await p.goto(url);await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
  await click('.rt-trigger');await click('[data-quality=eco]');await click('.rt-trigger');
  if(city){await click('[data-map-mode=city]');await q('#start:enabled').waitFor();}
- await click('#start');await mode('drive');if(city)await q('#citymap-toggle').waitFor();await frame(3);
+ await click('#start');
+ if(!city){await mode('walk');await p.keyboard.down('w');try{await wait(()=>!document.querySelector('#enter').disabled)}finally{await p.keyboard.up('w')}await click('#enter');}
+ await mode('drive');if(city)await q('#citymap-toggle').waitFor();await frame(3);
  // Observes rendered frame intervals and reads only public text/ARIA/markers. Runtime game unaffected.
  await p.evaluate(()=>{let prev,t=0;window.qaDriftFrames=[];window.qaPhase='accelerate';const tick=now=>{if(prev!==undefined)t+=Math.min(.14,Math.max(0,now-prev)/1000);prev=now;const score=document.querySelector('#score'), marker=document.querySelector('[data-city-player=mini]');window.qaDriftFrames.push({t,now,phase:window.qaPhase,kmh:+document.querySelector('#kmh').textContent,notice:document.querySelector('#event').textContent,points:+document.querySelector('#points').textContent.replace(/\s/g,''),place:document.querySelector('#place').textContent,marker:marker?.getAttribute('transform')??null,state:score?.dataset.driftState??null,angle:score?.dataset.driftAngle==null?null:Number(score.dataset.driftAngle),slip:score?.dataset.driftSlip==null?null:Number(score.dataset.driftSlip),distance:score?.dataset.driftDistance==null?null:Number(score.dataset.driftDistance),segments:score?.dataset.driftSegments==null?null:Number(score.dataset.driftSegments)});if(window.qaDriftFrames.length<2000)requestAnimationFrame(tick)};requestAnimationFrame(tick)});
  const phase=tag=>p.evaluate(tag=>{window.qaPhase=tag;return window.qaDriftFrames.at(-1)?.t??0},tag);
