@@ -181,9 +181,30 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  // plate recess, brake lenses and low air diffuser.
  for(const s of [-1,1]){
    const z=zEnd*s,yt=yAt(z);
-   grid(body,12,6,(u,v)=>{
-     const t=u*2-1;return [t*xAt(z)*(.91+.09*Math.sin(v*Math.PI)),.365+(yt-.365)*v,z+s*.010*(1-t*t)];
-   },m.Paint,s<0);
+   // Follow the same deck crown and section width as skin()/the top patch.
+   // Formerly the cap stopped 75 mm below the boot/bonnet, showing a black
+   // slot across every car. The collision shell and wheelbase do not change.
+   const capAt=(t:number,height:number):P=>{
+     const h=Math.min(1,Math.max(0,height));
+     const w=xAt(z)*(.945+.08*Math.sin(Math.PI*h)-.085*Math.pow(h,7));
+     const crown=(.075*Math.cos(t*Math.PI*.5)+(s>0?.014*Math.exp(-25*(Math.abs(t)*.5-.28)**2):0))*h**3;
+     return [t*w,sill(z)+(yt-sill(z))*h+crown,z+s*.010*(1-t*t)*(1-h)];
+   };
+   grid(body,detail?24:14,8,(u,v)=>capAt(u*2-1,v),m.Paint,s<0);
+   // Four millimetres of layered reflector/optic on the actual curved fascia.
+   // Wrap the near end onto the adjacent fender instead of a box standing in air.
+   function fittedLamp(side:number,mat:T.Material,from:number,to:number,low:number,high:number,thickness:number){
+     grid(body,detail?14:8,4,(u,v)=>{
+       const inset=.019*Math.pow(Math.abs(v*2-1),5);
+       const q=from+inset+u*(to-from-2*inset);
+       const y=(s>0?.75:.70)+.14*q+
+         (low+(high-low)*v)*(.105-.033*Math.min(1,Math.max(0,(q-.70)*3)));
+       const k=Math.max(0,Math.min(1,(q-.82)/.22)),blend=k*k*(3-2*k);
+       const p=q<=1?capAt(side*q,y):skin(side,s*(zEnd-(q-1)*1.12),y);
+       p[0]+=side*thickness*blend;p[2]+=s*thickness*(1-blend);
+       return p;
+     },mat,side!==s);
+   }
    box(body,[0,.332,z+s*.002],[1.32,.115,.077],m.Ink,.034);
    if(s>0){
      box(body,[0,.556+(van?.06:0),z+.016],[.67,.19,.063],m.Ink,.043);
@@ -191,20 +212,20 @@ export function roadVehicle(id:RoadCarId,detail=true) {
        const n=detail?8:4;box(body,[.61*(i/(n-1)-.5),.558+(van?.06:0),z+.055],[.013,.147,.01],m.Alloy,.005);
      }
      for(const side of [-1,1]){
-       const x=side*.58,y=.681+(van?.075:wagon?.036:0);
-       box(body,[x,y,z-.014],[.295,.124,.087],m.Ink,.026);
-       box(body,[x-side*.035,y,z+.032],[.188,.085,.039],m.Head,.012);
-       box(body,[x+side*.094,y,z+.032],[.068,.085,.039],side>0?m.SignalLeft:m.SignalRight,.011);
-       curve(body,[[side*.46,y+.035,z+.05],[side*.58,y+.039,z+.052],[side*.708,y+.021,z+.015],[side*.807,y+.034,z-.10]],.011,m.Head);
+       fittedLamp(side,m.Ink,.465,1.109,-1,1,.003);
+       fittedLamp(side,m.Alloy,.481,1.092,-.85,.85,.005);
+       fittedLamp(side,m.Head,.499,.748,-.61,.48,.007);
+       fittedLamp(side,m.Head,.500,1.065,.51,.73,.0075);
+       fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.854,1.074,-.57,.14,.008);
        box(body,[side*.55,.425,z+.025],[.22,.071,.036],m.Ink,.009);
      }
    }else{
      for(const side of [-1,1]){
-       const y=.80+(van?.115:wagon?.046:0),x=side*.554;
-       box(body,[x,y,z-.004],[.373,.113,.08],m.Ink,.016);
-       box(body,[x-side*.038,y,z-.039],[.264,.089,.035],m.Tail,.012);
-       box(body,[x+side*.131,y,z-.039],[.074,.089,.035],side>0?m.SignalLeft:m.SignalRight,.011);
-       curve(body,[[side*.40,y-.02,z-.056],[side*.55,y-.02,z-.06],[side*.71,y+.009,z-.02],[side*.80,y+.035,z+.11]],.013,m.Tail);
+       fittedLamp(side,m.Ink,.486,1.128,-1,1,.003);
+       fittedLamp(side,m.Lens,.498,1.114,-.84,.85,.005);
+       fittedLamp(side,m.Tail,.514,1.09,-.63,-.16,.007);
+       fittedLamp(side,m.Tail,.554,.845,.08,.51,.0075);
+       fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.873,1.08,.025,.59,.008);
        box(body,[side*.55,.395,z-.034],[.22,.032,.022],m.Lens,.008);
      }
      box(body,[0,.582,z-.015],[.53,.155,.042],m.Ink,.013);

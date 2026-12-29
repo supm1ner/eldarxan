@@ -264,3 +264,17 @@ test('winter finish and localized damage compose on clearcoat without additional
  installWear(glass,frame,dam,'glass');glass.onBeforeCompile(frag,{});
  assert.match(frag.fragmentShader,/vec2 cp=uv-/);assert.match(frag.fragmentShader,/atan\(cp\.y,cp\.x\)/);
 });
+
+test('boot and bonnet caps close the former gap at road-car lamp height in both LODs',async()=>{
+ const {roadVehicle}=await import('../src/roadcar.ts');
+ for(const detailed of [false,true]){
+   const {model}=roadVehicle('sedan',detailed);model.updateMatrixWorld(true);
+   const paint=findM(model,'Paint');
+   // Both heights lie above the former flat end cap but below the deck crown.
+   for(const [z,y] of [[-2.27,.879],[2.27,.665]]){
+     const dir=Math.sign(z);
+     const ray=new T.Raycaster(new T.Vector3(.11,y,3*dir),new T.Vector3(0,0,-dir));
+     const hit=ray.intersectObject(paint)[0];assert.ok(hit&&Math.abs(hit.point.z-z)<.013,'no daylight under deck');
+   }
+ }
+});
