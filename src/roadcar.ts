@@ -74,9 +74,20 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  }
  function curve(group:T.Group,points:P[],r:number,mat:T.Material){
    const c=new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)));
-   return matMesh(group,new T.TubeGeometry(c,Math.max(points.length*2,detail?12:6),r,detail?5:3,false),mat);
+   return matMesh(group,new T.TubeGeometry(c,detail?Math.max(points.length*2,12):Math.max(points.length,6),r,detail?5:3,false),mat);
  }
  const xAt=(z:number)=>sample(bodySections,z,1),yAt=(z:number)=>sample(bodySections,z,2);
+ // Near-vertical delivery van skin, more pronounced sedan/wagon belt line,
+ // concave doors above a crisp sill. Feature lines are changes in normals of
+ // a continuous pressed panel; width and axle dimensions remain bounded.
+ function sectionWidth(v:number){
+   const f=Math.max(0,Math.min(1,v));
+   const crown=Math.exp(-(((f-.855)/.17)**2));
+   const shoulder=(van?.037:.077)*crown;
+   const scallop=(van?.014:.036)*Math.exp(-(((f-.44)/.21)**2));
+   return .919+.052*Math.sin(Math.PI*f*.84)+shoulder-scallop-.095*Math.pow(f,11);
+ }
+ const topWidth=sectionWidth(1);
  const zAt=(v:number)=>-zEnd+2*zEnd*v;
  box(body,[0,.315,0],[wide*1.65,.153,3.61],m.Ink,.04);
  const sill=(z:number)=>{
@@ -89,11 +100,11 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  function skin(s:number,z:number,v:number):P {
    const w=xAt(z),y=yAt(z),bottom=sill(z);
    // Full shoulder over the fender; gently drawn-in lower sill.
-   const x=w*(.945+.08*Math.sin(Math.PI*v)-.085*Math.pow(v,7));
+   const x=w*sectionWidth(v);
    return [s*x,bottom+(y-bottom)*v,z];
  }
  for(const s of [-1,1]){
-   grid(body,detail?9:5,detail?140:66,(u,v)=>skin(s,zAt(v),u),m.Paint,s<0);
+   grid(body,detail?14:6,detail?140:66,(u,v)=>skin(s,zAt(v),u),m.Paint,s<0);
    // Thin dark lower skirt, genuine shallow arch crown and wheelhouse lip.
    grid(body,2,detail?112:50,(u,v)=>{
       const z=zAt(v),[x,y]=skin(s,z,0);return [x-s*u*.085,y-.009-u*.025,z];
@@ -108,17 +119,18 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      curve(body,arc,.012,m.Ink);
    }
    // Door seams, sculpted rocker lines and the small handle strip at the shoulder.
-   const lineZ=detail?[-.96,.44]:[-.96,.44];
+   const lineZ=van?[-.88,.28]:[-.96,.44];
    for(const z of lineZ){
       const points:P[]=[];for(let i=0;i<=8;i++){
-        const [x,y]=skin(s,z,.11+i*.108);points.push([x+s*.002,y,z]);
+        const f=.105+i*.110,sz=z+(f-.5)*(van?.006:.075)*(z>.0?-1:1);
+        const [x,y]=skin(s,sz,f);points.push([x+s*.0025,y,sz]);
       }
       curve(body,points,.0037,m.Ink);
    }
    const rocker:P[]=[];for(let i=0;i<12;i++){
-     const z=-1.00+2*i/11,[x,y]=skin(s,z,.15);rocker.push([x+s*.006,y,z]);
+     const z=-1.00+2*i/11,[x,y]=skin(s,z,.15);rocker.push([x+s*.004,y,z]);
    }
-   curve(body,rocker,.008,m.Paint);
+   curve(body,rocker,.005,m.Ink);
    for(const z of [-.7,.69]){
      const [x,y]=skin(s,z,.87);
      box(body,[x+s*.013,y,z],[.022,.029,.20],m.Ink,.009);
@@ -127,17 +139,43 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    const mz=van?.78:.52;
    const ly=van?1.34:1.15;
    box(body,[s*.884,ly-.035,mz],[.16,.062,.075],m.Ink,.025);
-   box(body,[s*.945,ly,mz],[.18,.12,.25],m.Paint,.045);
-   box(body,[s*.951,ly,mz-.116],[.124,.086,.016],m.Window,.007);
+   const mirrorAt=(u:number,v:number):P=>{
+     const angle=u*Math.PI*2;
+     const x=s*(.942+.087*Math.cos(angle)*v),y=ly+.054*Math.sin(angle)*v;
+     const depth=.102-.177*Math.pow(v,1.3);
+     return [x,y,mz+depth-.011*Math.cos(angle)*v];
+   };
+   grid(body,detail?24:12,detail?5:3,(u,v)=>mirrorAt(u,v),m.Paint,s>0);
+   grid(body,detail?20:12,3,(u,v)=>{
+      const a=u*Math.PI*2;return [s*(.942+.076*Math.cos(a)*v),ly+.041*Math.sin(a)*v,mz-.088+v*.003];
+   },m.Window,s<0);
+   const rim:P[]=[];for(let j=0;j<=16;j++){const a=j*Math.PI/8;rim.push([s*(.942+.078*Math.cos(a)),ly+.046*Math.sin(a),mz-.087]);}
+   curve(body,rim,.006,m.Ink);
  }
  // Body crown is slightly domed; the hood character line and rising rear deck
  // are part of the same smooth skin rather than a flat horizontal cuboid.
  grid(body,detail?18:10,detail?98:38,(u,v)=>{
-   const z=zAt(v),x=(u*2-1)*xAt(z)*.86,y=yAt(z)+.075*Math.cos((u-.5)*Math.PI);
-   const ridge=z>1?.014*Math.exp(-25*(Math.abs(u-.5)-.28)**2):0;
+   const z=zAt(v),x=(u*2-1)*xAt(z)*topWidth,y=yAt(z)+.075*Math.cos((u-.5)*Math.PI);
+   const ridge=z>1?(van?.012:.028)*Math.exp(-85*(Math.abs(u-.5)-.275)**2)*(1-Math.exp(-7*(z-1))):0;
    return [x,y+ridge,z];
  },m.Paint,true);
 
+ // The bonnet and boot are separate pressed panels, with a continuous
+ // three-millimetre shut line on their fitted crown.
+ for(const s of [-1,1]){
+   const forward:P[]=[];const rear:P[]=[];
+   function deckLine(z:number,t:number):P{
+     const u=(t+1)*.5;
+     const ridge=z>1?(van?.012:.028)*Math.exp(-85*(Math.abs(u-.5)-.275)**2)*(1-Math.exp(-7*(z-1))):0;
+     return [t*xAt(z)*topWidth,yAt(z)+.075*Math.cos(t*Math.PI*.5)+ridge+.003,z];
+   }
+   for(let j=0;j<=13;j++){
+     const k=j/13;forward.push(deckLine(1.13+(zEnd-1.18)*k,s*(.785-.12*k*k)));
+     rear.push(deckLine((van?-2.13:wagon?-2.07:-1.55)-(zEnd-(van?2.16:wagon?2.1:1.60))*k,s*(.76-.13*k*k)));
+   }
+   curve(body,forward,.003,m.Ink);
+   if(!van)curve(body,rear,.003,m.Ink);
+ }
  // Cabin glass surfaces. The tinted windows are shaped around the car,
  // then cut into clearly separated door windows and highlighted by narrow trim.
  const lo=roofSections[0][0],hi=roofSections[roofSections.length-1][0];
@@ -145,24 +183,35 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    const w=sample(roofSections,z,1),y=sample(roofSections,z,2),u=sample(roofSections,z,3),v=sample(roofSections,z,4);
    return [side*(w+(u-w)*t+.016*Math.sin(t*Math.PI)),y+(v-y)*t,z];
  }
+ if(van)for(const s of [-1,1]){
+   const track:P[]=[];
+   for(let j=0;j<=10;j++){const z=-1.87+1.6*j/10;const p=windowAt(s,z,.035);p[0]+=s*.004;track.push(p);}
+   curve(body,track,.006,m.Ink);
+ }
  const first=van?-2.01:wagon?-1.94:-1.36,last=van?1.03:1.00;
  for(const s of [-1,1]){
-   grid(body,7,detail?62:32,(u,v)=>windowAt(s,lo+(hi-lo)*v,u),m.Ink,s<0);
-   const panes=van?[[-.83,.21],[.27,.92]]:wagon?[[first,-1.03],[-.97,-.26],[-.19,last]]:[[first,-.93],[-.88,-.25],[-.19,last]];
-   for(const [a,b] of panes)grid(body,5,detail?18:9,(u,v)=>{
-      const p=windowAt(s,a+(b-a)*v,.085+u*.82);p[0]+=s*.006;return p;
-   },m.Window,s<0);
-   if(van)grid(body,4,15,(u,v)=>{
-     const p=windowAt(s,lo+.02+1.29*v,.035+.93*u);p[0]+=s*.007;return p;
-   },m.Paint,s<0);
+   grid(body,7,detail?62:32,(u,v)=>windowAt(s,lo+(hi-lo)*v,u),m.Paint,s<0);
+   const panes=van?[[-.19,.40],[.47,.96]]:wagon?[[first,-1.19],[-1.12,-.38],[-.30,last-.02]]:[[first+.035,-.97],[-.90,-.27],[-.19,last-.11]];
+   for(const [a,b] of panes){
+     function aperture(u:number,v:number,seal:boolean){
+        const edge=seal?0:.013,e=.065+.03*Math.abs(u-.5);
+        // Raked A/D pillars and slightly rounded lower corners.
+        const za=a+(u<.22?.03*(.22-u)/.22:0)+edge;
+        const zb=b-(u>.72?.075*(u-.72)/.28:0)-edge;
+        const p=windowAt(s,za+(zb-za)*v,e+edge+u*(.87-2*edge));
+        p[0]+=s*(seal?.0035:.007);return p;
+     }
+     grid(body,detail?5:3,detail?20:8,(u,v)=>aperture(u,v,true),m.Ink,s<0);
+     grid(body,detail?5:3,detail?20:8,(u,v)=>aperture(u,v,false),m.Window,s<0);
+   }
    for(const t of [.04,.958]){
       const outline:P[]=[];for(let i=0;i<=20;i++)outline.push(windowAt(s,lo+(hi-lo)*i/20,t));
-      curve(body,outline,.009,m.Alloy);
+      curve(body,outline,.006,van?m.Ink:m.Alloy);
    }
  }
  // Roof crown and long curved front / rear windscreen patches.
- const roofA=van?-2.12:wagon?-1.75:-.78;
- const roofB=van?.64:wagon?.44:.39;
+ const roofA=van?-2.12:wagon?-1.75:-.70;
+ const roofB=van?.64:wagon?.44:.34;
  for(const [a,b,material] of [[lo,roofA,m.Window],[roofA,roofB,m.Paint],[roofB,hi,m.Window]] as const){
     grid(body,detail?18:10,detail?24:12,(u,v)=>{
       const z=a+(b-a)*v,[,y]=windowAt(1,z,1),w=sample(roofSections,z,3),t=u*2-1;
@@ -186,8 +235,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    // slot across every car. The collision shell and wheelbase do not change.
    const capAt=(t:number,height:number):P=>{
      const h=Math.min(1,Math.max(0,height));
-     const w=xAt(z)*(.945+.08*Math.sin(Math.PI*h)-.085*Math.pow(h,7));
-     const crown=(.075*Math.cos(t*Math.PI*.5)+(s>0?.014*Math.exp(-25*(Math.abs(t)*.5-.28)**2):0))*h**3;
+     const w=xAt(z)*sectionWidth(h);
+     const crown=(.075*Math.cos(t*Math.PI*.5)+(s>0?(van?.012:.028)*Math.exp(-85*(Math.abs(t)*.5-.275)**2)*(1-Math.exp(-7*(z-1))):0))*h**3;
      return [t*w,sill(z)+(yt-sill(z))*h+crown,z+s*.010*(1-t*t)*(1-h)];
    };
    grid(body,detail?24:14,8,(u,v)=>capAt(u*2-1,v),m.Paint,s<0);
@@ -207,15 +256,26 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    }
    box(body,[0,.332,z+s*.002],[1.32,.115,.077],m.Ink,.034);
    if(s>0){
-     box(body,[0,.556+(van?.06:0),z+.016],[.67,.19,.063],m.Ink,.043);
-     for(let i=0;i<(detail?8:4);i++){
-       const n=detail?8:4;box(body,[.61*(i/(n-1)-.5),.558+(van?.06:0),z+.055],[.013,.147,.01],m.Alloy,.005);
+     const grillLow=van?.315:.31,grillHigh=van?.95:wagon?.91:.86;
+     const grillWide=van?.75:wagon?.64:.52;
+     function intake(u:number,v:number,shell:boolean):P{
+       const taper=1.-.19*Math.pow(Math.abs(v*2-1),3);
+       const p=capAt((u*2-1)*grillWide*taper,grillLow+(grillHigh-grillLow)*v*(shell?1:.90)+(shell?0:.035));
+       p[2]+=shell?.003:.0045;return p;
+     }
+     grid(body,14,5,(u,v)=>intake(u,v,true),m.Alloy);
+     grid(body,14,5,(u,v)=>intake(.035+.93*u,v,false),m.Ink);
+     const bars=van?4:wagon?5:3;
+     for(let j=0;j<bars;j++){
+       grid(body,12,1,(u,v)=>{
+         const p=intake(.05+.9*u,(j+.38+v*.15)/bars,false);p[2]+=.0015;return p;
+       },m.Alloy);
      }
      for(const side of [-1,1]){
        fittedLamp(side,m.Ink,.465,1.109,-1,1,.003);
        fittedLamp(side,m.Alloy,.481,1.092,-.85,.85,.005);
-       fittedLamp(side,m.Head,.499,.748,-.61,.48,.007);
-       fittedLamp(side,m.Head,.500,1.065,.51,.73,.0075);
+       fittedLamp(side,m.Head,.499,van?.827:.748,-.61,van?.59:.48,.007);
+       fittedLamp(side,m.Head,.500,1.065,van?.68:.51,.83,.0075);
        fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.854,1.074,-.57,.14,.008);
        box(body,[side*.55,.425,z+.025],[.22,.071,.036],m.Ink,.009);
      }
@@ -223,8 +283,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      for(const side of [-1,1]){
        fittedLamp(side,m.Ink,.486,1.128,-1,1,.003);
        fittedLamp(side,m.Lens,.498,1.114,-.84,.85,.005);
-       fittedLamp(side,m.Tail,.514,1.09,-.63,-.16,.007);
-       fittedLamp(side,m.Tail,.554,.845,.08,.51,.0075);
+       fittedLamp(side,m.Tail,van?.735:.514,1.09,-.63,van?.09:-.16,.007);
+       fittedLamp(side,m.Tail,van?.735:.554,wagon?.943:.845,.08,van?.69:.51,.0075);
        fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.873,1.08,.025,.59,.008);
        box(body,[side*.55,.395,z-.034],[.22,.032,.022],m.Lens,.008);
      }
@@ -249,13 +309,20 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    const rim=matMesh(h,new T.CylinderGeometry(.207,.207,.174,sections,1),m.Ink);
    rim.rotation.z=Math.PI/2;
    const edge=matMesh(h,new T.TorusGeometry(.192,.013,5,sections),m.Alloy,[s*.102,0,0]);edge.rotation.y=Math.PI/2;
-   const inner=matMesh(h,new T.CylinderGeometry(.143,.143,.015,sections),m.Ink,[s*.083,0,0]);inner.rotation.z=Math.PI/2;
-   for(let i=0;i<5;i++){
-      const a=i*Math.PI*2/5;
-      for(const spread of detail?[-.09,.09]:[0]){
-        // The forked spokes widen as they approach the outer lip.
-        const rad=a+spread,spoke=box(h,[s*.103,.117*Math.cos(rad),.117*Math.sin(rad)],[.024,.155,detail?.027:.038],m.Alloy,.006);
-        spoke.rotation.x=rad;
+   // Dark well and dished wheel center, swept tapered spoke pair and inner
+   // brake rotor. Geometry remains shared and wheel footprint is unchanged.
+   const inner=matMesh(h,new T.CylinderGeometry(.166,.166,.012,sections),m.Ink,[s*.091,0,0]);inner.rotation.z=Math.PI/2;
+   const disk=matMesh(h,new T.CylinderGeometry(van?.112:.138,van?.112:.138,.010,detail?24:14),m.Ink,[s*.07,0,0]);disk.rotation.z=Math.PI/2;
+   const spokeN=van?6:wagon?7:5,spans=van?[0]:[-.065,.065];
+   for(let i=0;i<spokeN;i++){
+      const a=i*Math.PI*2/spokeN;
+      for(const spread of detail?spans:[0]){
+       const radial=(t:number,u:number):P=>{
+        const angle=a+spread*(.1+.9*t)+(wagon?.15:.10)*t;
+        const r=.068+.119*t,half=van?.035:.024-.010*t;
+        return [s*(.113-.010*t*t),r*Math.cos(angle)+half*u*Math.sin(angle),r*Math.sin(angle)-half*u*Math.cos(angle)];
+       };
+       grid(h,3,detail?8:4,(u,v)=>radial(v,u*2-1),m.Alloy,s<0);
       }
    }
    const center=matMesh(h,new T.CylinderGeometry(.047,.052,.035,16),m.Alloy,[s*.113,0,0]);center.rotation.z=Math.PI/2;
