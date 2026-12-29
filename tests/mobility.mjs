@@ -43,5 +43,45 @@ test("incomplete stunt resets combo without creating points",()=>{
 test("invalid spawn and non-finite dt cannot corrupt ride",()=>{
   assert.throws(()=>new MobilityRide("gyro",{x:NaN,z:1,yaw:0}));
   const r=ride("chair");r.step(NaN,new Set(["KeyW","Space"]));assert.equal(r.speed,0);assert.equal(r.airborne,false);
-  assert.ok(MOBILITY_SPECS.chair.boost<14);
+  assert.equal(MOBILITY_SPECS.chair.boost,39.6);
+});
+
+test("threefold caps and actual turbo cooldown return to cruise while throttle stays held",()=>{
+  for(const [id,old,oldBoost] of [["gyro",5.6,5.6],["scooter",8.4,8.4],["chair",5.8,13.2]]){
+    const r=ride(id);tick(r,300,"KeyW");assert.ok(Math.abs(r.speed-3*old)<1e-7);
+    tick(r,120,"KeyW","ShiftLeft");assert.ok(Math.abs(r.speed-3*oldBoost)<1e-7);
+    tick(r,480,"KeyW","ShiftLeft");assert.ok(Math.abs(r.speed-3*old)<1e-7);
+  }
+});
+test("holding J lifts, feathering balances; score once on real moving touchdown per ride",()=>{
+ for(const id of MOBILITY_IDS){
+   const r=ride(id);tick(r,180,"KeyW");tick(r,65,"KeyW","KeyJ");
+   const peak=r.pose();assert.ok(peak.manualAngle>.12&&peak.manualMeters>=3);
+   assert.ok(peak.manualSeconds>=.55);assert.equal(r.trickPoints,0);
+   tick(r,3,"KeyW");assert.ok(r.pose().manualAngle<peak.manualAngle);
+   tick(r,6,"KeyW","KeyJ");tick(r,100,"KeyW");
+   const result=r.drainEvents();assert.equal(result.length,1);assert.equal(result[0].type,"stunt");
+   assert.ok(result[0].points>=12);assert.ok(result[0].label.startsWith(id==="gyro"?"Баланс на оси":"Вилли"));
+   const points=r.trickPoints;tick(r,240,"KeyW");assert.equal(r.trickPoints,points);
+ }
+});
+test("manual fails safely on sustained over-tilt, never pays on wall, reverse, standing, brake or focus loss",()=>{
+ for(const id of MOBILITY_IDS){
+   const r=ride(id);tick(r,300,"KeyJ");tick(r,120,"KeyS","KeyJ");
+   assert.equal(r.trickPoints,0);assert.equal(r.pose().manualAngle,0);
+   tick(r,180,"KeyW");tick(r,360,"KeyW","KeyJ");
+   assert.equal(r.drainEvents().filter(e=>e.type==="miss").length,1);assert.equal(r.trickPoints,0);
+   tick(r,2,"KeyW");tick(r,65,"KeyW","KeyJ");r.step(1/60,new Set(["KeyW"]),()=>false);tick(r,50);
+   assert.equal(r.trickPoints,0);assert.ok(r.drainEvents().some(e=>e.type==="blocked"));
+   tick(r,180,"KeyW");tick(r,65,"KeyW","KeyJ");tick(r,2,"KeyS");tick(r,80);assert.equal(r.trickPoints,0);
+   tick(r,180,"KeyW");tick(r,65,"KeyW","KeyJ");r.cancelManual();tick(r,90,"KeyW");assert.equal(r.trickPoints,0);
+ }
+});
+test("blocked at turbo speed without crossing thin obstacle; jump and manual cannot double count",()=>{
+ const r=ride("chair");tick(r,180,"KeyW");tick(r,120,"KeyW","ShiftLeft");assert.ok(r.speed>=39);
+ const barrier=r.z-2.1;const test=(a,b)=>a.z>=barrier&&b.z>=barrier;
+ r.step(.15,new Set(["KeyW","KeyJ","ShiftLeft"]),test);assert.ok(r.z>=barrier);assert.equal(r.trickPoints,0);
+ const s=ride("scooter");tick(s,180,"KeyW");tick(s,1,"KeyW","KeyJ","Space");assert.equal(s.airborne,false);
+ tick(s,10,"KeyW","KeyJ");tick(s,30,"KeyW");tick(s,1,"KeyW","Space");assert.equal(s.airborne,true);
+ tick(s,90,"KeyW","KeyJ");assert.equal(s.drainEvents().filter(e=>e.type==="stunt").length,1);
 });

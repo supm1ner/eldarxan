@@ -1,5 +1,5 @@
 import "./mobility-ui.css";
-import {MOBILITY_IDS,MOBILITY_SPECS,type MobilityId,type MobilityPose,type MobilityEvent} from "./mobility";
+import {MOBILITY_IDS,MOBILITY_SPECS,MANUAL_TUNE,type MobilityId,type MobilityPose,type MobilityEvent} from "./mobility";
 type Options={
   getMode(): "highway"|"city";
   canSelect():boolean;
@@ -39,7 +39,7 @@ function createUI(options:Options){
       setActive(id);dialog.close();
     }; list.append(btn);
   }
-  body.append(head,list,h("p","mb-note","Аркадная физика и трюки вымышлены. Для трюков: пробел, A/D в воздухе. Турбо коляски заряжается бесплатно."),message);dialog.append(body);
+  body.append(head,list,h("p","mb-note","На ходу удерживай J или кнопку трюка, чтобы поднять перед. Коротко отпускай для баланса; отпусти полностью для зачёта. У гироскутера это баланс на общей оси. Пробел — отдельный прыжок."),message);dialog.append(body);
   const hud=h("div","mb-hud");hud.id="mobility-hud";hud.hidden=true;
   const score=h("div","mb-score"),scoreTitle=h("span","mb-kicker","ТРЮКИ"),stuntPoints=h("strong","","0"),combo=h("b","","×1"),toast=h("span","mb-toast");toast.hidden=true;
   const rideName=h("span","mb-ride-name"),rideMode=h("span","mb-ride-mode","ГОРОД");
@@ -50,6 +50,9 @@ function createUI(options:Options){
   charge.append(chargeCaption,chargeLabel);gauge.append(gaugeFill);charge.append(gauge);speed.append(charge);
   const balance=h("div","mb-balance"),balanceLabel=h("span","","БАЛАНС"),balanceTrack=h("span","mb-balance-track"),balanceDot=h("i");
   balanceTrack.append(balanceDot);balance.append(balanceLabel,balanceTrack);speed.append(balance);
+  const manual=h("div","mb-manual"),manualLabel=h("span","mb-manual-label"),manualReadout=h("span","mb-manual-readout"),
+    manualMeter=h("div","mb-manual-meter"),zone=h("span","mb-manual-zone"),needle=h("i","mb-manual-needle");
+  manualMeter.append(zone,needle);manual.append(manualLabel,manualReadout,manualMeter);score.append(manual);manual.hidden=true;
   const info=h("div","mb-keys","W/S · Газ/тормоз　 A/D · Поворот　 Пробел · Прыжок　 A/D в воздухе · Вращение");
   const dismount=h("button","mb-dismount","Встать　E");dismount.type="button";dismount.setAttribute("aria-label","Сойти с транспорта (E)");
   const touch=h("div","mb-touch");const touchButtons=new Map<HTMLButtonElement,{code:string;pointer:number|null}>();
@@ -69,7 +72,7 @@ function createUI(options:Options){
     b.setAttribute("aria-pressed","false");return b;
   }
   control("KeyA","←");control("KeyD","→");control("Space","Прыжок");
-  const turbo=control("ShiftLeft","Турбо");control("KeyS","Тормоз");control("KeyW","Газ");
+  const manualButton=control("KeyJ","Вилли");const turbo=control("ShiftLeft","Турбо");control("KeyS","Тормоз");control("KeyW","Газ");
   hud.append(score,speed,info,dismount,touch);document.body.append(trigger,dialog,hud);
   function releaseButtons(){
     for(const [b,p] of touchButtons)if(p.pointer!==null){p.pointer=null;b.setAttribute("aria-pressed","false");options.onInput?.(p.code,false)}
@@ -89,8 +92,11 @@ function createUI(options:Options){
     hud.dataset.ride=id??"";
     rideName.textContent=id?MOBILITY_SPECS[id].name:"";
     rideMode.textContent=id==="chair"?"ТУРБО · ИГРА":"СВОБОДНАЯ ЕЗДА";
-    charge.hidden=turbo.hidden=id!=="chair";
-    info.textContent="W/S · Газ/тормоз　 A/D · Поворот　 Пробел · Прыжок　 A/D в воздухе · Вращение"+(id==="chair"?"　 Shift · Турбо":"");
+    charge.hidden=turbo.hidden=id!=="chair";manual.hidden=true;
+    manualButton.textContent=id==="gyro"?"Баланс":"Вилли";
+    manualButton.setAttribute("aria-label","Удерживать: "+(id?MANUAL_TUNE[id].name:"трюк"));
+    if(id){const spec=MANUAL_TUNE[id];zone.style.left=100*spec.low/spec.tip+"%";zone.style.width=100*(spec.high-spec.low)/spec.tip+"%";}
+    info.textContent="W/S · Газ/тормоз　 A/D · Руль　 J · "+(id==="gyro"?"Баланс":"Вилли")+" (удерживать)　 Пробел · Прыжок"+(id==="chair"?"　 Shift · Турбо":"");
     speedValue.textContent="000";stuntPoints.textContent="0";combo.textContent="×1";
     sync();
   }
@@ -132,6 +138,12 @@ function createUI(options:Options){
       chargeLabel.textContent=Math.round(pose.charge*100)+"%";gaugeFill.style.width=(pose.charge*100).toFixed(1)+"%";
       hud.classList.toggle("mb-boost",pose.boosting);
       balanceDot.style.left=(50+Math.max(-1,Math.min(1,pose.lean/MOBILITY_SPECS[pose.id].lean))*43).toFixed(1)+"%";
+      manual.hidden=pose.manualPhase==="off";manual.dataset.phase=pose.manualPhase;
+      if(!manual.hidden){
+        manualLabel.textContent=pose.manualPhase==="recover"?"Стабилизация":pose.manualPhase==="high"?"Приотпусти":MANUAL_TUNE[pose.id].name;
+        manualReadout.textContent=pose.manualSeconds.toFixed(1)+" с · "+Math.floor(pose.manualMeters)+" м";
+        needle.style.left=Math.min(99,100*pose.manualAngle/MANUAL_TUNE[pose.id].tip).toFixed(1)+"%";
+      }
       for(const e of events)showMessage(e.type==="stunt"?e.label+"　+"+e.points+"　×"+e.combo:e.label,e.type==="stunt");
     },
     destroy(){

@@ -595,7 +595,7 @@ async function init() {
   function change(next: Mode, at = performance.now()) {
     const prev = state;
     if (prev === "drive"){advance(at);if(activeMap==="city")citySceneDistance=race.distance;}
-    if (prev === "mobility") advanceMobility(at);
+    if (prev === "mobility"){advanceMobility(at);ride?.cancelManual();}
     if (next === "paused" || next === "photo") {
       freezeTime = at;
       frozenCockpit = prev==="drive" && view===2 && !keys.has("KeyQ");
@@ -830,12 +830,12 @@ async function init() {
   $("enter").onclick = () => walk.enter();
   window.addEventListener("resize", resize);
   window.addEventListener("blur", () => {
-    keys.clear();
+    ride?.cancelManual();keys.clear();
     if (state === "drive")
       pause();
   });
   document.addEventListener("visibilitychange", () => { if (document.hidden) {
-    keys.clear();
+    ride?.cancelManual();keys.clear();
     if (state === "drive")
       pause();
     save();

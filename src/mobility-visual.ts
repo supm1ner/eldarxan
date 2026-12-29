@@ -7,6 +7,10 @@ type XYZ=[number,number,number];
 /** Original low-cost 3D models. Local -Z means forward, like city yaw zero. */
 export function createMobilityVisual(id:MobilityId){
   const root=new T.Group(),body=new T.Group();root.name="mobility-"+id;root.add(body);
+  // All geometry is authored in original body-space. Rotate *about* the
+  // actual axle (same y/z as the wheels), not the origin under the chassis.
+  const axleY=id==="chair"?.32:id==="scooter"?.13:.145;
+  const axleZ=id==="chair"?.12:id==="scooter"?.44:0;
   const paint=new T.MeshStandardMaterial({color:id==="gyro"?0x237078:id==="scooter"?0x694942:0x2f4d75,metalness:.45,roughness:.34});
   const frame=new T.MeshStandardMaterial({color:0x242a2e,metalness:.45,roughness:.54});
   const alloy=new T.MeshStandardMaterial({color:0x9eaeb9,metalness:.66,roughness:.36});
@@ -295,7 +299,10 @@ export function createMobilityVisual(id:MobilityId){
     update(pose:MobilityPose,origin:MobilityPoint={x:0,z:0}){
       if(disposed)return;
       root.position.set(pose.x-origin.x,0,pose.z-origin.z);root.rotation.y=-pose.yaw;
-      body.position.y=pose.jumpY;body.rotation.order="YXZ";body.rotation.y=-pose.airSpin;body.rotation.z=pose.lean;
+      const pitch=pose.manualAngle;
+      body.position.set(0,pose.jumpY+axleY*(1-Math.cos(pitch))+axleZ*Math.sin(pitch),
+        axleZ*(1-Math.cos(pitch))-axleY*Math.sin(pitch));
+      body.rotation.order="YXZ";body.rotation.set(pitch,-pose.airSpin,pose.lean,"YXZ");
       shadowMat.opacity=.43*Math.max(.32,1-pose.jumpY*.72);shadow.scale.set(.53*(1+pose.jumpY*.25),(id==="chair"?.74:.66)*(1+pose.jumpY*.25),1);
       for(const wheel of wheels)wheel.group.rotation.x=-pose.wheelRoll*MOBILITY_SPECS[id].wheel/wheel.radius;
       if(frontFork)frontFork.rotation.y=-pose.steer*.39;
