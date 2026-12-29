@@ -45,3 +45,11 @@ These are isolated software-solver comparisons, not hardware performance
 tests or guarantees about driving in traffic, all junctions, all tuning
 levels, networked multiplayer, or human preference. Compare identical
 trace IDs and inspect outliers by model, speed, and direction.
+
+`steerResponseMs`, `driftEntryMs`, `counterRackMs` are simulated reaction
+intervals from the actual key phase edge to a 0.5° rack movement in the
+requested initial direction, to the first qualified body/rear slide,
+or to a 0.5° opposite rack angle. If the rack was already countersteering
+at the first counter-key tick, this reports one tick. This is not hardware
+keyboard/display latency. `peakBodyAll` and `peakRearAll` track absolute
+angles across every phase, including non-drift control scenarios.

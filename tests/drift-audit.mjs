@@ -98,10 +98,20 @@ function execute(mode,car,speed,dir,trace,phases){
  const qualified=pre.filter(stable);
  let longest=0,run=0;for(const s of pre){run=stable(s)?run+dt:0;longest=Math.max(longest,run);}
  const strictCounter=counter.filter(s=>stable(s)&&s.steer<-.25&&(firstImpact===null||s.t<firstImpact));
+ const firstOf=(phase)=>rows.find(s=>s.phase===phase);
+ const fromTurn=firstOf(trace==='turnLead'?'lead':trace==='normal'?'steer':'kick');
+ const rackStarts=fromTurn&&rows.find(s=>s.t>=fromTurn.t&&s.steer>=.5&&(firstImpact===null||s.t<firstImpact));
+ const kick=firstOf('kick'),firstSlide=pre.find(stable);
+ const beginCounter=firstOf('counter'),rackOpposes=counter.find(s=>s.steer<=-.5&&(firstImpact===null||s.t<firstImpact));
+ // Simulation response after a known input edge, not measured display or
+ // external physical device latency (quantized to one physics tick).
+ const latency=(start,end)=>start&&end?n(1000*(end.t-start.t+dt)):null;
  const final=rows.at(-1)||{};
  const compact=s=>Object.fromEntries(Object.entries(s).filter(([k,v])=>typeof v==='number').map(([k,v])=>[k,n(v)]));
  const snapshotsCompact=Object.fromEntries(Object.entries(snapshots).map(([k,s])=>[k,compact(s)]));
  return {mode,car,speedKmh:speed*3.6,dir,trace,initialValid,
+  steerResponseMs:latency(fromTurn,rackStarts),driftEntryMs:latency(kick,firstSlide),counterRackMs:latency(beginCounter,rackOpposes),
+  peakBodyAll:n(Math.max(0,...rows.map(s=>Math.abs(s.beta)))),peakRearAll:n(Math.max(0,...rows.map(s=>Math.abs(s.slip)))),
   maxBeta:n(Math.max(0,...pre.map(s=>s.beta))),peakAbsSlip:n(Math.max(0,...pre.map(s=>Math.abs(s.slip)))),holdBeta:n(mean(hold.map(s=>s.beta))),
   counterBeta:n(mean(counter.map(s=>s.beta))),counterTrue:n(strictCounter.length*dt),qualTime:n(qualified.length*dt),longest:n(longest),
   holdMedian:n(pct(hold.map(s=>s.beta),.5)),headingPeak:n(Math.max(0,...rows.map(s=>Math.abs(s.heading)))),
