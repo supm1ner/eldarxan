@@ -11,13 +11,13 @@ import {
   CITY_MAP, type CityPoint, type Landmark, cityRoad, sampleRoad, projectRoad,
   footprintInside, cityCollisionClearance, parkedClearance, navigateToLandmark,
 } from "./citymap.ts";
-export type CityDeparture="mkad"|"univermag";
+export type CityDeparture="mkad"|"univermag"|"rassvet-office";
 /** Public departure choices use the graph's ordinary lane pose and solver.
  * The retail destination starts stationary on the clear central access lane:
  * 14 m before the lot's centre, looking along the frontage rather than at
  * the back of a parked car or into any occupied parking stall. */
 export function cityDepartureRun(choice:CityDeparture="mkad") {
-  const approach=choice==="univermag"?cityRoad("parking-univermag"):undefined;
+  const approach=choice!=="mkad"?cityRoad("parking-"+choice):undefined;
   return new CityRace(approach?{roadId:approach.id,offset:approach.length-14,traffic:true}:{traffic:true});
 }
 type Pose={x:number;distance:number;yaw:number};

@@ -42,3 +42,5 @@ The model uses the original procedural canvas signage, glazing and
 storefront textures, not copied photo pixels. The building appears at
 unit scale (metres, Y up, +Z facade). See univermag-kostroma.manifest.json
 for provenance, validated bounds and asset checksums.
+
+Rassvet Office: original tower.glb, mark and display layouts supplied from the project by its owner. Single-player 3D adaptation. See docs/rassvet-office.md.

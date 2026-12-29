@@ -25,7 +25,7 @@ export type CityRoad = Readonly<{
 export type Landmark = Readonly<{
   id: string;
   name: string;
-  kind: "coffee" | "department-store";
+  kind: "coffee" | "department-store" | "office";
   accessNode: string;
   parking: Readonly<{
     center: CityPoint; direction: CityPoint; halfWidth: number; halfLength: number;
@@ -159,7 +159,7 @@ function buildMap() {
     const store=kind==="department-store",parkWidth=store?42:23,parkLength=store?25:19;
     // Department-store source bounds: X[-22.655,22.666],
     // Z[-32.675,3.145], local +Z towards the road.
-    const buildingDepth=store?17.91:7,buildingWidth=store?22.666:12;
+    const buildingDepth=store?17.91:kind==="office"?7.5:7,buildingWidth=store?22.666:12;
     const door=point(endpoint.point.x+direction.x*(parkLength+4),endpoint.point.z+direction.z*(parkLength+4));
     const centre=point(door.x+direction.x*buildingDepth,door.z+direction.z*buildingDepth);
     const anchor=store?point(door.x+direction.x*3.145,door.z+direction.z*3.145):centre;
@@ -174,6 +174,8 @@ function buildMap() {
   addLandmark("coffee-west","Кофемания · Запад","coffee",1,11,true);
   addLandmark("coffee-south","Кофемания · Юг","coffee",2,7,true);
   addLandmark("univermag","Универмаг","department-store",3,3,true);
+
+  addLandmark("rassvet-office","Офис Рассвета","office",2,15,true);
 
   const riverKnots=[point(-3800,-510),point(-2600,-520),point(-1700,-220),point(-1150,540),
     point(-420,520),point(-70,250),point(310,310),point(760,920),point(1500,920),point(2550,550),point(3800,860)];
