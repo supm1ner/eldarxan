@@ -41,26 +41,29 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
       }
       gl_Position=projectionMatrix*mv;
       float focal=height*.5*projectionMatrix[1][1];
-      float raw=(.011+.017*s*s)*focal/depth;
-      float diameter=clamp(raw,.90*px,2.4*px);
+      float cluster=step(.876,s);
+      float raw=(.009+.016*r*r+cluster*.017)*focal/depth;
+      float diameter=clamp(raw,.72*px,2.65*px);
       vec3 v=(viewMatrix*vec4(.28,-fall,speed,0.)).xyz;
       vec2 t=focal*(v.xy*depth+mv.xy*v.z)/(depth*depth)*.0085*motion;
       t*=min(1.,1.6*px/max(length(t),.01));
       gl_PointSize=clamp(diameter+length(t)+.55*px,1.,4.7*px);
       blur=vec2(t.x,-t.y)*.5/gl_PointSize;
       core=diameter*.50/gl_PointSize;
-      float fade=smoothstep(1.6,4.2,depth)*(1.-smoothstep(27.,67.,depth));
+      float fade=smoothstep(1.6,3.8,depth)*(1.-smoothstep(29.,70.,depth));
+      float near=1.-smoothstep(2.4,6.8,depth);
       float phaseLamp=(mod(p.z-origin+15.,30.)-15.)/4.5;
       float lamp=exp(-phaseLamp*phaseLamp);
-      warm=lamp*.21;
-      alpha=(.23+.46*r*r)*fade*clamp(raw/(.85*px),.33,1.)*(.78+.22*lamp);
+      warm=lamp*.29;
+      alpha=(.25+.42*r*r)*fade*clamp(raw/(.70*px),.30,1.)*(.65+.35*lamp)*(1.-near*.38);
+      core*=1.+near*.08;
     }`,
     fragmentShader:`
     varying float alpha,core,warm;varying vec2 blur;
     void main() {
       vec2 p=gl_PointCoord-.5;
       float d=length(p-blur*clamp(dot(p,blur)/max(dot(blur,blur),.0001),-1.,1.));
-      float a=alpha*(1.-smoothstep(core*.24,max(core,.09),d));
+      float a=alpha*(1.-smoothstep(core*.20,max(core,.09),d));
       if(a<.009)discard;
       gl_FragColor=vec4(mix(vec3(.71,.81,.94),vec3(.99,.88,.68),warm),a);
     }`});
