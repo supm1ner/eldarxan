@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import {insideDrivable,insideCityWalkable,sampleRoad} from "../src/citymap.ts";
-import {cityChunks,chunksNear,walkableCityExterior} from "../src/citygeometry.ts";
+import {cityChunks,chunksNear,walkableCityExterior,surfaceLaneCoords} from "../src/citygeometry.ts";
 import {avenueFootprint,avenuePlan,addAvenue} from "../src/cityavenue.ts";
 const spawn=sampleRoad("mkad:0",100).point;
 const nearby=chunksNear(cityChunks(),spawn.x,spawn.z,490);
@@ -35,4 +35,17 @@ test("roadside details are two merged draws per occupied chunk with bounded geom
   geos.forEach(g=>g.dispose());
  }
  assert.ok(count<85000);assert.ok(calls<=20);mats.art.dispose();mats.sign.dispose();
+});
+
+test("shoulder distances are reconstructed after lateral coordinate interpolation, not baked into vertices",()=>{
+ const c=nearby.find(o=>o.roads.some(s=>s.road.kind==="mkad"));
+ const s=c.roads.find(s=>s.road.kind==="mkad"),h=s.road.width*.5;
+ const left={x:s.a.x-s.nx*h,z:s.a.z-s.nz*h},right={x:s.a.x+s.nx*h,z:s.a.z+s.nz*h};
+ const low=surfaceLaneCoords(s,left),high=surfaceLaneCoords(s,right),center=surfaceLaneCoords(s,s.a);
+ for(const r of [low,high,center])assert.equal(r[3],s.road.lanes);
+ const edge=x=>Math.max(0,Math.min(x,s.road.lanes-x))*3.65;
+ assert.ok(edge(low[0])<1e-8&&edge(high[0])<1e-8);
+ assert.ok(edge((low[0]+high[0])/2)>16);
+ assert.ok(Math.abs((low[0]+high[0])/2-center[0])<1e-8);
+ assert.equal(surfaceLaneCoords(undefined,{x:0,z:0})[3],-1);
 });

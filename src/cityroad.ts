@@ -1,6 +1,6 @@
 // Streamed road capsules use the same sampled centerline and widths as CityRace.
 import * as T from "three";
-import { type Chunk, type RoadSlice } from "./citygeometry.ts";
+import { surfaceLaneCoords, type Chunk, type RoadSlice } from "./citygeometry.ts";
 import { type CityPoint, type Landmark, CITY_MAP, insideDrivable } from "./citymap.ts";
 import { repeatTexture, type UrbanAssets } from "./urbanassets.ts";
 
@@ -8,12 +8,11 @@ export type Surface=0|1|2|3|4|5|6|7; // asphalt, paint, pavers, water, curb, sno
 export class SurfaceBuilder{
   readonly vertices:number[]=[];readonly kinds:number[]=[];readonly laneCoords:number[]=[];
   axis:RoadSlice|undefined;
-  private uv(p:CityPoint){
-    const s=this.axis;if(!s){this.laneCoords.push(0,0,-1,-1);return}
-    const dx=p.x-s.a.x,dz=p.z-s.a.z;
-    const along=s.s0+dx*s.ux+dz*s.uz;
-    this.laneCoords.push(((dx*s.nx+dz*s.nz)+s.road.width*.5)/(s.road.width/s.road.lanes),along,Math.min(along,s.road.length-along)-s.road.width*.5,s.road.width*.5-Math.abs(dx*s.nx+dz*s.nz));
-  }
+  // lane.x is a signed continuous lateral coordinate in lane-width units.
+  // lane.w is now the constant lane count, not the nonlinear distance to
+  // an edge: interpolating that old value across a full-width strip painted
+  // the ENTIRE road as shoulder, while round joins had a different centre.
+  private uv(p:CityPoint){this.laneCoords.push(...surfaceLaneCoords(this.axis,p));}
   tri(a:CityPoint,b:CityPoint,c:CityPoint,y:number,kind:Surface){
     this.vertices.push(a.x,y,a.z,b.x,y,b.z,c.x,y,c.z);this.kinds.push(kind,kind,kind);this.uv(a);this.uv(b);this.uv(c);
   }
@@ -204,8 +203,12 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         float linearRun=smoothstep(7.,28.,lane.z);
         float tire=(1.-smoothstep(.038,.175,track))*(.29+.71*coarse)*linearRun;
         wet=clamp(wet+.26*tire,0.,1.);base*=1.-.22*tire;
-        float salt=(1.-smoothstep(.04,.66,lane.w))*smoothstep(.44,.67,broken)*linearRun;
-        float shoulder=(1.-smoothstep(.28,1.05,lane.w))*linearRun*step(0.,lane.w);
+        // Reconstruct edge distance after interpolation; lane.z keeps end
+        // effects away from junction aprons. Approximated metres from a
+        // typical 3.65m lane also scale naturally on different road widths.
+        float edge=max(0.,min(lane.x,lane.w-lane.x))*3.65;
+        float salt=(1.-smoothstep(.04,.66,edge))*smoothstep(.44,.67,broken)*linearRun*step(0.,lane.w);
+        float shoulder=(1.-smoothstep(.28,1.05,edge))*linearRun*step(0.,lane.w);
         base=mix(base,vec3(.076,.093,.119)*(.81+.36*coarse),shoulder*.48);
         wet*=1.-shoulder*.39;
         if(lane.w>=0.)base=mix(base,vec3(.18,.22,.29)*(0.77+.22*rough),salt*.75);
