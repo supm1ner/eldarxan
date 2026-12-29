@@ -139,6 +139,13 @@ try {
   await screenshot("03-garage");
 
   await click(".rt-trigger");
+  // The actual quality control must resize WebGL (not just recolor a button).
+  const budgetButton=m=>locator(`[data-quality="${m}"]`);
+  assert.equal(await budgetButton("auto").getAttribute("aria-pressed"),"true");
+  const buffer=()=>locator("#view").evaluate(c=>c.width*c.height);
+  await budgetButton("eco").click();const ecoPixels=await buffer();
+  await budgetButton("clear").click();assert.ok(await buffer()>ecoPixels,"Clear mode has a larger backing buffer than Eco");
+  assert.equal(await budgetButton("clear").getAttribute("aria-pressed"),"true");
   await locator('[data-axis="x"]').check();
   assert.equal(await locator("#speed-fx-toggle").isDisabled(),true,"Reduced motion disables speed effects");
   assert.equal(await locator("#speed-fx").isVisible(),false);
@@ -151,6 +158,8 @@ try {
   assert.deepEqual(await read(PROGRESS),learned,"Save, upgrades, and capped reward survive offline reload");
   await click(".rt-trigger");
   assert.equal(await locator('[data-axis="x"]').isChecked(),true,"Mouse inversion persists");
+  assert.equal(await budgetButton("clear").getAttribute("aria-pressed"),"true","Graphics quality persists across reload");
+  await budgetButton("auto").click();
   await locator('[data-axis="x"]').uncheck();
   await click(".rt-trigger");
   await click("#car-prev");
