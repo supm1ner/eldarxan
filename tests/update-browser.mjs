@@ -150,8 +150,14 @@ try {
   assert.equal(await locator("#speed-fx-toggle").isDisabled(),true,"Reduced motion disables speed effects");
   assert.equal(await locator("#speed-fx").isVisible(),false);
   assert.equal(await locator('[data-axis="x"]').isChecked(),true);
+  // Observe the actual persisted profile before reload and at document start.
+  // No state injection; a mismatch is a regression, not silently retried here.
+  const profileBeforeReload=await read(PROFILE);
+  assert.equal(profileBeforeReload.car,second,"Selected car really persisted immediately before reload");
+  await page.addInitScript(key=>{window.__profileAtReload=localStorage.getItem(key)},PROFILE);
   await page.reload();
   await ready();
+  assert.deepEqual(JSON.parse(await page.evaluate(()=>window.__profileAtReload)),profileBeforeReload,"Storage at document start matches the pre-reload save");
   assert.equal((await read(PROFILE)).car,second);
   assert.equal(await locator("#garage-name").innerText(),secondName);
   assert.equal(await locator("#paint-picker").inputValue(),"#173b72");
