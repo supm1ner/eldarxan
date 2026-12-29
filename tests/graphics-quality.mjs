@@ -26,7 +26,8 @@ test('fixed profiles remain fixed, landscape and portrait use the same pixel bud
     assert.ok(eco<r);
     for(let i=0;i<1200;i++)assert.equal(b.sample(.1),false);
     assert.equal(eco,b.pixelRatio(1440,900,2));
-    assert.equal(r,b.pixelRatio(1440,900,2,true));
+    assert.ok(b.pixelRatio(1440,900,2,true)>r);
+    assert.ok(b.pixelRatio(960,620,1,true)>1);
     b.select('auto');const auto=b.pixelRatio(1440,900,2);assert.ok(auto>eco&&auto<r);
   }
 });
@@ -51,4 +52,40 @@ test('grade is single-pass, linear-to-sRGB once, and opt-out shaders stay untouc
   assert.equal(a.fragmentShader.match(/tonemapping_fragment/g).length,1);
   assert.ok(a.fragmentShader.indexOf('tonemapping_fragment')<a.fragmentShader.indexOf('colorspace_fragment'));
   assert.equal(b.fragmentShader,source);
+});
+
+import {footprint,projectShadow,contactShadows} from '../src/contact-shadows.ts';
+import {rearView} from '../src/rearview.ts';
+test('only short local lamp projection, vehicle heading rotates its ground shadow',()=>{
+  const wall={x:-8,y:5,z:0};
+  const a=projectShadow({x:0,z:0,yaw:0},wall,1.5);
+  const b=projectShadow({x:0,z:0,yaw:Math.PI/2},wall,1.5);
+  assert.ok(a.x>.5&&a.x<=1.3);
+  assert.ok(Math.abs(a.x-b.z)<1e-8);
+  assert.ok(Math.abs(b.x)<1e-8);
+  assert.ok(footprint('civic').halfLength<footprint('van').halfLength);
+  const scene=new T.Scene(),group=new T.Group(),actor=new T.Group(),camera=new T.PerspectiveCamera();
+  scene.add(group,actor);
+  const contacts=contactShadows(scene,2);
+  const args=[{root:actor,rear:0,spec:footprint('bmw')}];
+  contacts.update(args,group,camera,false);assert.equal(contacts.mesh.count,1);
+  actor.visible=false;contacts.update(args,group,camera,false);assert.equal(contacts.mesh.count,0);
+});
+test('Clear rearview is bounded, disables recursion and restores renderer state',()=>{
+  const scene=new T.Scene(),car=new T.Group();
+  scene.add(car);
+  const m=new T.MeshPhongMaterial();m.userData.opticalRear={center:[0,1.2],extent:[.26,.08]};
+  car.add(new T.Mesh(new T.PlaneGeometry(),m));
+  const plane=new T.Object3D();plane.isReflector=true;const callback=plane.onBeforeRender;
+  scene.add(plane);
+  const rear=rearView(scene,car);rear.collect(car);rear.world(scene);
+  let count=0,current=null;
+  const fake={getRenderTarget(){return current},getActiveCubeFace(){return 0},getActiveMipmapLevel(){return 0},setRenderTarget(t){current=t;},
+    render(){count++;assert.equal(car.visible,false);assert.notEqual(plane.onBeforeRender,callback);assert.equal(current.width,288);}};
+  rear.update(fake,false,0);assert.equal(count,0);
+  rear.update(fake,true,0);rear.update(fake,true,100);assert.equal(count,1);
+  rear.update(fake,true,251);assert.equal(count,2);
+  rear.update(fake,false,400);assert.equal(count,2);assert.equal(current,null);
+  assert.equal(car.visible,true);assert.equal(plane.onBeforeRender,callback);
+  rear.update(fake,true,401);assert.equal(count,3);
 });

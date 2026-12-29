@@ -1,7 +1,9 @@
 import { Look } from "./look";
+import { contactShadows, footprint } from "./contact-shadows";
+import { rearView } from "./rearview";
 import { DriverView } from "./camera";
 import { showroom } from "./showroom";
-import { setupDisplay, paintProbes, cameraResponse, makeBudget, mountBudget, headlampOptics } from "./rendering";
+import { setupDisplay, paintProbes, cameraResponse, makeBudget, mountBudget, headlampOptics, cabinExposure } from "./rendering";
 import { skids } from "./skids";
 import { parking } from "./parking";
 import "./style.css";
@@ -239,9 +241,6 @@ async function init() {
         m.material.emissiveIntensity = 0;
       }
     });
-    ground(v, 0, 0, 3.8, 7.3, 0, 0.98);
-    for (const side of [-1, 1])
-      ground(v, side * 0.6, -3, 0.94, 4, 0xff1216, 0.68);
     scene.add(v);
     return v;
   });
@@ -257,15 +256,11 @@ async function init() {
   const progression = mountProgression(() => applyTuning());
   const headlights=headlampOptics();
   car.add(headlights);
-  ground(car, 0, 0, 3.9, 7.8, 0, 0.98);
-  ground(car, 0, 0, 3, 6, 0, 1);
   ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
-  const tailSpill = new T.Group();
-  car.add(tailSpill);
-  for (const s of [-1, 1]) {
-    ground(tailSpill, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
-
-  }
+  const contacts=contactShadows(scene,traffic.length+1),cabinLight=cabinExposure(car),mirror=rearView(scene,car);
+  const ownContact={root:car,spec:footprint("bmw"),rear:0};
+  const fleetContact=traffic.map((root,i)=>({root,spec:footprint(i%7===0?"van":i%3===0?"wagon":"sedan"),rear:.23}));
+  const contactActors=[ownContact,...fleetContact];
   // Avoid PBR texture lookups on CPU-only WebGL implementations.
   const converted=new WeakMap<T.Material,T.MeshPhongMaterial>();
   function lighten(group: T.Object3D) {
@@ -300,7 +295,7 @@ async function init() {
     });
   }
   lighten(scene);
-  probes.collect(car);traffic.forEach(probes.collect);
+  probes.collect(car);traffic.forEach(probes.collect);mirror.collect(car);
   cameraResponse(scene);
   // The road by itself has different lights than the full scene with the car.
   // Prime the player/traffic draw lists too: no GL uploads on the highway gate.
@@ -385,13 +380,13 @@ async function init() {
       const task=queue.then(async()=>{
         if(mode==="highway"){
           const ready=await prepareWorld(outside,kit,software);
-          lighten(outside);cameraResponse(outside);await ready.prewarm(renderer,camera);
+          lighten(outside);cameraResponse(outside);mirror.world(outside);await ready.prewarm(renderer,camera);
           await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmActors(ready);
           highwayWorld=ready;
         }else{
           const landmark=await load("univermag-kostroma-night-batched");
           const ready=await prepareCityWorld(cityOutside,kit,landmark,software);
-          lighten(cityOutside);cameraResponse(cityOutside);await ready.prewarm(renderer,camera);
+          lighten(cityOutside);cameraResponse(cityOutside);mirror.world(cityOutside);await ready.prewarm(renderer,camera);
           await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmCityActors(ready);
           cityWorld=ready;
         }
@@ -440,7 +435,7 @@ async function init() {
     profile.car = spec.id;
     carfx.select(spec.id);
     headlights.position.z = spec.id === "civic" ? -.25 : 0;
-    tailSpill.position.z = spec.id === "civic" ? .25 : 0;
+    ownContact.spec=footprint(spec.id);
     if (hinge)
       hinge.visible = spec.id === "bmw";
     paint(profile.paints[spec.id] || defaults[spec.id] || "#2858ad", false);
@@ -943,7 +938,8 @@ async function init() {
       indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
       cockpit: seatedCockpit || (state === "paused" && frozenCockpit), braking: (state === "drive" || staticFrame) && race.braking });
     headlights.visible = state !== "menu" && signalsNow.headlights;
-    tailSpill.visible = state !== "menu" && (signalsNow.headlights || race.braking);
+    ownContact.rear=(state==="drive"||staticFrame)&&race.braking?1:signalsNow.headlights?.55:0;
+    cabinLight.set(seatedCockpit||(state==="paused"&&frozenCockpit));
     if (state === "drive") {
       const cz = race.parking ? -race.distance : 0;
       syncCarPose();
@@ -995,7 +991,8 @@ async function init() {
         maps.update(null);
       }
       scene.fog=liveOutside().fog;
-      scene.environmentIntensity=liveOutside().environmentIntensity;
+      const outsideProbe=liveOutside().environmentIntensity;
+      scene.environmentIntensity=Math.min(.90,.20+outsideProbe*.92);
     }else {scene.environmentIntensity=1;maps.update(null);}
     mobilityUI.sync();
     speedfx.update({
@@ -1003,6 +1000,12 @@ async function init() {
       parking:race.parking, cockpit:seatedCockpit, rearLook
     });
     infotainment.frame(camera, car, carfx.selected, seatedCockpit);
+    for(let i=0;i<fleetContact.length;i++)fleetContact[i].rear=stops[i]?.emissiveIntensity>1.1?.77:.22;
+    contacts.update(contactActors,state==="menu"?studio:liveOutside(),camera,state==="menu");
+    // The local rearview takes one bounded pass four times a second only
+    // when the user explicitly selects Clear and sits in a native cabin.
+    mirror.update(renderer,budget.mode==="clear"&&(seatedCockpit||(state==="paused"&&frozenCockpit))&&
+      (carfx.selected==="bmw"||carfx.selected==="civic"),now);
     renderer.render(scene, camera);
     dirty = false;
     if (!warmQueued) {
