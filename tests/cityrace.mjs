@@ -182,3 +182,85 @@ test("inner-city junction traffic can turn and recover a tight curb without inde
  }
  assert.ok(transitions>20&&largest<.68&&longestStall<1.8);
 });
+
+// Camera-domain test uses actual CityRace poses, not decorative cars or fixture
+// teleport. Scope matches the road view: 220m circular range and forward cone.
+function trafficAhead(r){
+ const p=r.worldPoint,tx=Math.sin(r.yaw),tz=-Math.cos(r.yaw);
+ const q=r.cityTraffic.filter(v=>{
+  const dx=v.x-p.x,dz=v.z-p.z,advance=dx*tx+dz*tz,lateral=dx*(-tz)+dz*tx;
+  return v.active&&Math.hypot(dx,dz)<220&&advance>12&&Math.abs(lateral)<advance*.8;
+ });
+ return [q.filter(v=>Math.cos(v.yaw-r.yaw)>.6).length,q.filter(v=>Math.cos(v.yaw-r.yaw)<-.6).length];
+}
+test("wide MKAD actually has visible moving traffic in both directions at entry, all ten lanes without extra slots",()=>{
+ for(const id of ["mkad:0","mkad:5","mkad:12"])for(const offset of [100,cityRoad(id).length*.5])for(const reverse of [false,true]){
+   const r=new CityRace({roadId:id,offset,reverse,traffic:true});
+   const q=r.cityTraffic;
+   assert.equal(q.length,28);assert.equal(q.filter(v=>v.active).length,28);
+   const [same,opposite]=trafficAhead(r);
+   assert.ok(same>=3&&opposite>=3,{id,offset,reverse,same,opposite});
+   const lanes=new Set(q.filter(v=>v.roadId.startsWith("mkad")).map(v=>v.dir+":"+v.lane));
+   assert.equal(lanes.size,10);
+   assert.ok(q.every(v=>distance(v,r.worldPoint)>=45&&v.speed>10&&insideDrivable(v,.2)));
+   for(const a of q)for(const b of q)if(a.id<b.id)assert.ok(distance(a,b)>=7.4,"no generated overlap");
+ }
+});
+
+test("persistent corridor traffic replenishes incoming invisible actors and stays flowing while parked",async()=>{
+ const {CITY_TRAFFIC_RECYCLE}=await import("../src/citytraffic.ts");
+ const r=new CityRace({traffic:true}),p=r.worldPoint;let sum=0,samples=0,empty=0,maxSlow=0,recycled=0;
+ for(let n=0;n<75*120;n++){
+   const prior=r.cityTraffic.map(v=>({x:v.x,z:v.z,g:v.generation,active:v.active}));
+   r.stepParkedTraffic(dt);
+   if(n%600===0){
+     const [a,b]=trafficAhead(r),total=a+b;sum+=total;samples++;empty+=Number(total<2);
+     maxSlow=Math.max(maxSlow,r.cityTraffic.filter(v=>v.speed<3).length);
+   }
+   for(const v of r.cityTraffic){
+     const old=prior[v.id];if(old.g===v.generation)continue;
+     recycled++;assert.ok(!old.active||distance(old,p)>CITY_TRAFFIC_RECYCLE-.5);
+     assert.ok(distance(v,p)>CITY_TRAFFIC_RECYCLE);
+     const radial=(v.vx*(v.x-p.x)+v.vz*(v.z-p.z))/distance(v,p);
+     assert.ok(radial<-.35*v.speed,"replacement heads toward observer");
+     for(const other of r.cityTraffic)if(other!==v&&other.active)assert.ok(distance(v,other)>7.1,"new actor never appears through another");
+   }
+ }
+ assert.ok(sum/samples>4.5&&empty===0&&maxSlow<=4,{average:sum/samples,empty,maxSlow});
+ assert.ok(recycled>25&&r.cityTraffic.length===28);
+ assert.deepEqual(r.worldPoint,p);
+});
+
+test("normal steering and throttle drive through live MKAD traffic for nearly a kilometre",async()=>{
+ const {CITY_TRAFFIC_RECYCLE}=await import("../src/citytraffic.ts");
+ const r=new CityRace({traffic:true}),wrap=x=>Math.atan2(Math.sin(x),Math.cos(x));
+ let both=0,frameCount=0,maxStep=0,hits=0,recycled=0;
+ for(let n=0;n<40*120;n++){
+   const p=r.worldPoint,proj=projectRoad(p),yaw=Math.atan2(proj.tangent.x,-proj.tangent.z);
+   const across=(p.x-proj.point.x)*(-proj.tangent.z)+(p.z-proj.point.z)*proj.tangent.x;
+   const error=wrap(yaw-r.yaw+Math.atan2(5-across,Math.max(18,r.magnitude*.9)));
+   const keys=new Set();
+   if(error>.035)keys.add("KeyD");if(error<-.035)keys.add("KeyA");
+   // A conservative driver slows for the actual preceding car, using only
+   // the real model's buttons. No state mutation or synthetic pose in play.
+   let desired=28;
+   for(const v of r.cityTraffic)if(v.active){
+     const dx=v.x-p.x,dz=v.z-p.z,advance=dx*Math.sin(r.yaw)-dz*Math.cos(r.yaw),lateral=dx*Math.cos(r.yaw)+dz*Math.sin(r.yaw);
+     if(advance>0&&advance<100&&Math.abs(lateral)<2.6){
+       const lead=Math.max(0,v.vx*Math.sin(r.yaw)-v.vz*Math.cos(r.yaw));
+       desired=Math.min(desired,Math.max(0,lead+(advance-13)*.38),Math.sqrt(lead*lead+Math.max(0,2*2.7*(advance-10))));
+     }
+   }
+   if(r.speed<desired-.5)keys.add("KeyW");if(r.speed>desired+.55)keys.add("KeyS");
+   const before=r.cityTraffic.map(v=>({g:v.generation,x:v.x,z:v.z,active:v.active}));
+   r.step(dt,keys);hits+=r.drainEvents().filter(e=>e.type==="impact").length;
+   maxStep=Math.max(maxStep,distance(p,r.worldPoint));assert.ok(r.isOnRoad);
+   for(const v of r.cityTraffic)if(v.generation!==before[v.id].g){
+     recycled++;assert.ok(!before[v.id].active||distance(before[v.id],p)>CITY_TRAFFIC_RECYCLE-1);
+     assert.ok(distance(v,r.worldPoint)>CITY_TRAFFIC_RECYCLE);
+   }
+   if(n%(480)===0){frameCount++;const [a,b]=trafficAhead(r);both+=Number(a>=1&&b>=1);}
+ }
+ assert.ok(r.travelled>850&&r.travelled<1120,{travelled:r.travelled});
+ assert.ok(both>=frameCount*.9&&maxStep<.36&&recycled>=15&&hits===0,{both,frameCount,maxStep,hits,recycled});
+});
