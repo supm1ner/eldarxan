@@ -49,8 +49,8 @@ export function contactShadows(scene:T.Scene, maxCars:number){
         vec2 tire=abs(p)-shape.zw;
         float contact=exp(-dot(tire*vec2(4.5,2.8),tire*vec2(4.5,2.8)));
         float broad=1.-smoothstep(-.15,.85,roundedBox(p,shape.xy*.93,.37));
-        float cast=1.-smoothstep(-.13,.37,roundedBox(p-spill.xy,shape.xy*.92,.29));
-        float dark=min(.93,.22*broad+.52*under+.22*cast*spill.z+.48*contact);
+        float projectedShadow=1.-smoothstep(-.13,.37,roundedBox(p-spill.xy,shape.xy*.92,.29));
+        float dark=min(.93,.22*broad+.52*under+.22*projectedShadow*spill.z+.48*contact);
         // Tail optics tint the road only behind the bumper. The cast shadow
         // does not acquire a red halo on side panels or snow banks.
         float rear=-p.y-shape.y+.08;

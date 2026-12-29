@@ -18,7 +18,7 @@ try {
 
  await context.route(/^https?:\/\//i,async r=>{network.push(r.request().url());await r.abort()});
  const page=await context.newPage();page.setDefaultTimeout(180000);
- page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});page.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.error(m.text().slice(0,2000))}});
  const q=s=>page.locator(s),mode=s=>page.waitForFunction(v=>document.body.dataset.state===v,s,{timeout:180000});
  const frames=n=>page.evaluate(n=>new Promise(r=>{const f=()=>--n?requestAnimationFrame(f):r();requestAnimationFrame(f)}),n);
  const quality=async m=>{await q('.rt-trigger').click();await q(`[data-quality=${m}]`).click();assert.equal(await q(`[data-quality=${m}]`).getAttribute('aria-pressed'),'true');await q('.rt-trigger').click();};
@@ -31,7 +31,7 @@ try {
  await q('#start').click();await mode('drive');await q('#citymap-toggle').waitFor();assert.equal(Number(await q('#kmh').textContent()),0);
  await photo('clear-city-spawn');await sample('clear-city-timing');assert.equal(await mirrorPasses(),0,'No rearview render outside native cockpit');
  await page.keyboard.press('f');await photo('clear-city-lights-off');await page.keyboard.press('f');
- await page.keyboard.press('c');await page.keyboard.press('c');await q('#minifuse-dashboard').waitFor();await photo('clear-cockpit');captures.clearMirrorPasses=await mirrorPasses();if(process.env.ELDARHANKA_EXPECT_MIRROR==='1')assert.ok(captures.clearMirrorPasses>0,'Clear uses the optical mirror render target');
+ await page.keyboard.press('c');await frames(2);await page.keyboard.press('c');await frames(10);console.log('Native camera',await q('#cam').getAttribute('title'),'errors',errors.length,'mirror',await mirrorPasses());await photo('clear-cockpit');assert.match(await q('#cam').getAttribute('title'),/Из салона/);await q('#minifuse-dashboard').waitFor({timeout:20000});captures.clearMirrorPasses=await mirrorPasses();if(process.env.ELDARHANKA_EXPECT_MIRROR==='1')assert.ok(captures.clearMirrorPasses>0,'Clear uses the optical mirror render target');
  await page.keyboard.press('u');await mode('paused');await q('#minifuse-panel[open]').waitFor();assert.equal(await q('#minifuse-panel iframe').count(),0);await page.keyboard.press('Escape');await mode('drive');
  await page.keyboard.press('c');await quality('auto');await photo('auto-city-spawn');await sample('auto-city-timing');const beforeAuto=await mirrorPasses();await page.keyboard.press('c');await page.keyboard.press('c');await frames(8);assert.equal(await mirrorPasses(),beforeAuto,'Auto cockpit must not add another render pass');await page.keyboard.press('c');
  await quality('eco');await photo('eco-city-spawn');await sample('eco-city-timing');
