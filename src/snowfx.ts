@@ -122,7 +122,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
       shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         // Real geometric lighting response of fine settled snow. View-space
         // derivative of the metre-height field, no detached white decal.
-        if(fxSnow>.015 && snowMask>.005){
+        if(fxSnow>.015){
           vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
           vec3 r1=cross(dy,normal),r2=cross(normal,dx);
           float det=dot(dx,r1);
