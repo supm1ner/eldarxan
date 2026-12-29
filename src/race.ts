@@ -1,4 +1,5 @@
 import { Vehicle, clamp } from "./vehicle.ts";
+import { DriftJudge } from "./drift-judge.ts";
 import {
   population,
   plan,
@@ -97,7 +98,7 @@ export class Race extends Vehicle {
   traffic: Driver[] = population();
   planning = 0;
   parking = false;
-  drift = 0;
+  readonly driftStatus=new DriftJudge();
   private model: CollisionModel = "bmw";
   private collisionMass=vehicleMass('bmw');
   private customSize?: HullSize;
@@ -115,10 +116,6 @@ export class Race extends Vehicle {
 
   private simTime=0;
   private recentContacts=new Map<string,{until:number,peak:number}>();
-  private driftSeconds = 0;
-  private driftAngleSum = 0;
-  private driftGap = 0;
-  private driftStreak = 0;
   private outbox: RaceEvent[] = [];
   drainEvents(): RaceEvent[] {
     const result = this.outbox;
@@ -129,13 +126,7 @@ export class Race extends Vehicle {
     if (this.outbox.length === 96) this.outbox.shift();
     this.outbox.push(e);
   }
-  private clearDrift() {
-    this.driftSeconds =
-      this.driftAngleSum =
-      this.driftStreak =
-      this.driftGap =
-        0;
-  }
+  private clearDrift(){this.driftStatus.reset();}
   event(message: string) {
     this.message = message;
     this.timer = 1.6;
@@ -213,41 +204,17 @@ export class Race extends Vehicle {
     this.remaining -= dt;
     if (this.remaining <= 0) this.combo = 1;
   }
-  protected scoreDrift(dt:number,forwardSpeed=this.forward){
-    if (
-      !this.parking &&
-      this.impact === 0 &&
-      forwardSpeed > 6 &&
-      this.speed > 7 &&
-      Math.abs(this.slip) > 0.19 &&
-      Math.abs(this.slip) < 1.0
-    ) {
-      this.driftGap = 0;
-      this.driftSeconds += dt;
-      this.driftAngleSum += Math.abs(this.slip) * dt;
-      if (this.driftSeconds >= 0.65) {
-        this.emit({
-          type: "drift",
-          seconds: this.driftSeconds,
-          angle:
-            (Math.sign(this.slip) * this.driftAngleSum) / this.driftSeconds,
-        });
-        this.driftSeconds = this.driftAngleSum = 0;
-        if (++this.driftStreak % 2 === 0) {
-          this.combo = Math.min(15, this.combo + 1);
-          this.remaining = 8;
-        }
-      }
-      this.drift += Math.abs(this.slip) * this.magnitude * dt * 9 * this.combo;
-      this.event(
-        "Занос  " + Math.round((Math.abs(this.slip) * 180) / Math.PI) + "°",
-      );
-      if (this.drift > 1) {
-        this.points += Math.floor(this.drift);
-        this.drift %= 1;
-      }
-    } else if ((this.driftGap += dt) > 0.24) this.clearDrift();
-
+  protected scoreDrift(dt:number,forwardSpeed=this.forward,distance=this.magnitude*dt,blocked=false){
+    const award=this.driftStatus.update({dt,speed:this.speed,lateral:this.lateral,forward:forwardSpeed,
+      slip:this.slip,yawRate:this.rate,travelled:distance,blocked:blocked||this.parking||this.impact>0});
+    if(!award)return;
+    const gain=award.points*this.combo;
+    this.points+=gain;this.driftStatus.addPoints(gain);
+    this.emit({type:"drift",seconds:award.seconds,angle:award.angle});
+    // A continuous valid drift sustains the combo, but earning the next
+    // multiplier still requires two complete scoring segments.
+    this.remaining=8;
+    if(this.driftStatus.segments%2===0)this.combo=Math.min(15,this.combo+1);
   }
   protected collisionHull(x:number,distance:number,yaw:number){
     return hull(this.shape,x,distance,yaw);
@@ -257,14 +224,15 @@ export class Race extends Vehicle {
   }
   private stepOnce(dt:number,keys:Set<string>){
     this.tickRace(dt);
-    const old = this.distance;
+    const old = this.distance,oldX=this.x;
+    const wasParking=this.parking;
     this.roadAssist = !this.parking;
     this.assistHeading = 0;
     this.drive(dt, keys);
-    this.scoreDrift(dt);
     const points=hull(this.shape,0,0,this.yaw);
     const {left,right,normalZ}=this.roadBounds(points,this.distance);
-    if(this.x<left || this.x>right){
+    const wall=this.x<left||this.x>right;
+    if(wall){
       const side=this.x<left?-1:1, slope=side<0?0:normalZ;
       const length=Math.hypot(side,slope),nx=side/length,nz=slope/length;
       this.x=clamp(this.x,left,right);
@@ -285,9 +253,10 @@ export class Race extends Vehicle {
         this.hit("Столкновение на парковке",this.forward*side,contact.side,contact.zone,undefined,undefined,undefined,"garage-wall:"+side);
         this.rebound(0,-side);
       }
-      return;
+      this.scoreDrift(dt,this.forward,0,true);return;
     }
     this.trafficStep(dt,old,false);
+    this.scoreDrift(dt,this.forward,Math.hypot(this.x-oldX,this.distance-old),wall||wasParking);
   }
   // Walking/coffee screens can continue the same living highway without
   // moving the parked car, generating a pass, or running its rigid body.

@@ -157,11 +157,13 @@ export class CityRace extends Race {
 
     this.drive(dt,keys);
     const after=this.pose();
-    if(!this.validPose(after))this.resolveBoundary(before,after,projection?.roadId);
+    const constrained=!this.validPose(after);
+    if(constrained)this.resolveBoundary(before,after,projection?.roadId);
     this.trafficTick(dt,false);
-    this.travelled+=Math.hypot(this.x-before.x,this.distance-before.distance);
+    const travelled=Math.hypot(this.x-before.x,this.distance-before.distance);
+    this.travelled+=travelled;
     // Drift is body-forward in city coordinates, not map northward velocity.
-    this.scoreDrift(dt,this.speed);
+    this.scoreDrift(dt,this.speed,travelled,constrained||!!this.parkingLot());
   }
   private resolveBoundary(before:Pose,after:Pose,roadId?:string){
     const corners=this.polygon(after),samples:CityPoint[]=[];

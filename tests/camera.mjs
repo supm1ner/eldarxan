@@ -79,3 +79,13 @@ test("compact landscape keeps car above touch controls",()=>{
  new DriverView().step(b,1/60,make({compactHud:true}));
  assert.ok(project(b,2,0,2.25).y>project(a,2,0,2.25).y+.12);
 });
+
+test("chase view stays oriented toward actual travel during a sustained sideways slide",()=>{
+ const camera=new T.PerspectiveCamera(47,1.6,.06,400),view=new DriverView();
+ const yaw=-.35,speed=25,lateral=Math.tan(.4)*speed;
+ const aim={x:0,z:0,yaw,speed,lateral,parking:false,view:0,rear:false,height:1.57,lookYaw:0,lookPitch:0,zoom:1};
+ view.step(camera,.016,aim);
+ const chase=Math.atan2(-camera.position.x,camera.position.z),travel=yaw+Math.atan2(lateral,speed);
+ assert.ok(Math.abs(chase-travel)<.18,"follow travel rather than swinging with yaw");
+ assert.ok(Math.abs(chase-yaw)>.2);
+});

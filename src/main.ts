@@ -990,7 +990,15 @@ async function init() {
       $("points").textContent = race.points.toLocaleString("ru");
       $("kmh").textContent = String(Math.round(race.magnitude * 3.6)).padStart(3, "0");
       $("combo").textContent = "×" + race.combo;
-      $("event").textContent = race.timer > 0 ? race.message : "";
+      const drift=race.driftStatus,score=$("score").dataset;
+      score.driftState=drift.state;
+      score.driftAngle=drift.angle.toFixed(1);
+      score.driftSlip=drift.slip.toFixed(1);
+      score.driftDistance=drift.distance.toFixed(1);
+      score.driftSegments=String(drift.segments);
+      // One existing line below the scoreboard: collisions & passes stay
+      // visible and no effect covers the centre of the road.
+      $("event").textContent=race.timer>0?race.message:drift.label;
       $("rpm").style.width = rev * 100 + "%";
       if (race.points > profile.best) {
         profile.best = race.points;

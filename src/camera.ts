@@ -44,7 +44,12 @@ export class DriverView {
     const snap = !this.initialized || this.mode!==mode || this.parking!==f.parking
       || Math.abs(f.x-this.anchorX)>8 || Math.abs(f.z-this.anchorZ)>12;
     this.initialized=true; this.mode=mode; this.parking=f.parking;
-    const heading = f.yaw + clamp(Math.atan2(f.lateral,Math.max(5,Math.abs(f.speed)))*.25,-.19,.19);
+    // Chase the actual direction of travel during a controlled slide,
+    // rather than swinging the entire horizon with the spinning body.
+    // The cockpit is still physically attached to the driver's seat.
+    const slip=Math.atan2(f.lateral,Math.max(5,Math.abs(f.speed)));
+    const slide=clamp((Math.abs(slip)-.12)/.33,0,1)*clamp((f.speed-7)/8,0,1);
+    const heading=f.yaw+clamp(slip*(.25+.49*slide),-.43,.43);
     this.anchorX=snap?f.x:damp(this.anchorX,f.x,dt,22);
     this.anchorZ=snap?f.z:damp(this.anchorZ,f.z,dt,22);
     this.heading=snap?heading:dampAngle(this.heading,heading,dt,9);

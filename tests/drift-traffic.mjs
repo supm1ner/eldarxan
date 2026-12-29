@@ -322,3 +322,44 @@ test("a knocked car transfers energy to a nearby neighbour without sustained ove
  assert.ok(Math.abs(r.traffic[0].z-r.traffic[1].z)>4);
  const events=r.drainEvents();assert.ok(events.some(e=>e.type==="impact"));assert.ok(events.length<6);
 });
+
+import {DriftJudge,DRIFT_SECONDS,DRIFT_METRES} from "../src/drift-judge.ts";
+const judgeFrame=(sign=1,extra={})=>({dt:.01,speed:18,lateral:6*sign,forward:18,slip:.38*sign,yawRate:.2*sign,travelled:.19,blocked:false,...extra});
+function judgeTicks(j,n,sign=1,extra={}){
+ const awards=[];
+ for(let i=0;i<n;i++){const a=j.update(judgeFrame(sign,extra));if(a)awards.push(a);}
+ return awards;
+}
+test("a real drift must cover continuous time AND distance before the first score, in both directions",()=>{
+ for(const sign of [-1,1]){
+  const j=new DriftJudge();assert.deepEqual(judgeTicks(j,64,sign),[]);
+  assert.equal(j.state,"building");assert.equal(j.points,0);
+  const a=judgeTicks(j,1,sign)[0];assert.ok(a&&a.seconds>=DRIFT_SECONDS&&a.distance>=DRIFT_METRES);
+  assert.ok(a.angle*sign>.36&&a.points>25);assert.equal(j.state,"scoring");
+  assert.ok(Math.abs(j.angle-Math.atan2(6*sign,18)*180/Math.PI)<1e-8);
+  assert.equal(j.segments,1);
+ }
+ const short=new DriftJudge();assert.deepEqual(judgeTicks(short,75,1,{travelled:.04}),[]);
+ assert.equal(short.segments,0);
+});
+test("drift score cannot be manufactured with wheel angle, reverse, stationary tyres, loss of control, or wall clipping",()=>{
+ for(const bad of [{lateral:0},{speed:0},{forward:-10},{speed:-18},{slip:1.2},{yawRate:2.4},{travelled:0},{blocked:true}]){
+  const j=new DriftJudge();
+  assert.deepEqual(judgeTicks(j,250,1,bad),[]);
+  assert.equal(j.segments,0);assert.equal(j.points,0);
+ }
+ const j=new DriftJudge();assert.deepEqual(judgeTicks(j,40),[]);
+ j.update(judgeFrame(1,{blocked:true}));
+ assert.deepEqual(judgeTicks(j,30),[]);assert.equal(j.segments,0);
+});
+test("clean countersteer crosses a neutral gap without points and links the next paid opposite slide",()=>{
+ const j=new DriftJudge(),a=judgeTicks(j,65)[0];assert.ok(a&&!a.linked);
+ const distance=j.distance;
+ assert.deepEqual(judgeTicks(j,14,1,{lateral:0,slip:0}),[]);assert.equal(j.state,"transition");
+ assert.equal(j.distance,distance);assert.equal(j.segments,1);
+ const b=judgeTicks(j,65,-1)[0];assert.ok(b.linked&&b.angle<-.36&&b.points>a.points);
+ assert.equal(j.segments,2);assert.equal(j.state,"scoring");
+ judgeTicks(j,48,-1,{lateral:0,slip:0});assert.equal(j.state,"idle");assert.equal(j.segments,0);
+ for(let i=0;i<8;i++){assert.deepEqual(judgeTicks(j,24),[]);assert.deepEqual(judgeTicks(j,20,1,{lateral:0,slip:0}),[]);}
+ assert.equal(j.segments,0);
+});
