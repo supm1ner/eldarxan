@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import {lightSnow} from "../src/light-snow.ts";
-import {winterTree,ploughBank} from "../src/winter-tree.ts";
+import {winterTree,ploughBank,snowSpruce,snowCrust} from "../src/winter-tree.ts";
 import {airlinerModel,civilFlyover} from "../src/cityflight.ts";
 import {createMobilityVisual} from "../src/mobility-visual.ts";
 import {MobilityRide} from "../src/mobility.ts";
+import {readFileSync} from "node:fs";
 import {skids,tyrePrint} from "../src/skids.ts";
 
 test("light snowfall is shared, deterministic and responsive to live motion preferences",()=>{
@@ -57,4 +58,50 @@ test("skid footprint feathers edges and does not bridge discontinuities or zero 
  tick(r,true);tick(r,true);const mesh=scene.children[0];assert.equal(mesh.count,0);
  tick({...r,distance:.5},true);assert.equal(mesh.count,2);
  tick({...r,distance:80},true);assert.equal(mesh.count,2);tick(r,false);assert.equal(mesh.count,0);
+});
+
+
+test("a deterministic library of 3D winter tree shapes varies without exceeding fixed detail budgets",()=>{
+ const trees=[0,1,2].map(n=>winterTree(n));
+ for(const g of trees){g.computeBoundingBox();assert.ok(g.boundingBox.max.y<8);assert.ok(g.index.count/3<3000);}
+ assert.notDeepEqual(trees[0].attributes.position.array,trees[1].attributes.position.array);
+ for(let i=0;i<2;i++){const fir=snowSpruce(i);fir.computeBoundingBox();assert.ok(fir.boundingBox.max.y<6);
+   assert.ok(fir.index.count/3<1800);assert.ok(fir.attributes.color.count===fir.attributes.position.count);}
+ const crust=snowCrust();crust.computeBoundingBox();assert.ok(crust.boundingBox.max.y<.03&&crust.boundingBox.min.y>=0);
+ assert.equal(crust.attributes.color.itemSize,4);
+ assert.ok(crust.attributes.color.getW(crust.attributes.color.count-1)===0);
+});
+
+test("original driver glTF preserves the dyeable Eldarhanka shirt, sane shape bounds and embedded assets",()=>{
+ const bytes=readFileSync(new URL("../public/models/player.glb",import.meta.url));
+ assert.equal(bytes.toString("utf8",0,4),"glTF");
+ const len=bytes.readUInt32LE(12),doc=JSON.parse(bytes.subarray(20,20+len));
+ const shirt=doc.materials.findIndex(m=>m.name==="Eldarhanka");
+ assert.ok(shirt>=0&&doc.materials[shirt].pbrMetallicRoughness.baseColorTexture);
+ assert.ok(doc.images.every(i=>i.bufferView!==undefined));
+ assert.ok(doc.buffers.every(b=>b.uri===undefined));
+ const pos=doc.meshes.flatMap(m=>m.primitives.map(p=>doc.accessors[p.attributes.POSITION]));
+ const min=Math.min(...pos.map(p=>p.min[1])),max=Math.max(...pos.map(p=>p.max[1]));
+ assert.ok(min>=0&&min<.02,"feet at ground");assert.ok(max>1.8&&max<1.9,"same height");
+ assert.ok(bytes.length<950000);
+ const primitive=doc.meshes.flatMap(m=>m.primitives).find(p=>p.material===shirt);
+ assert.ok(primitive.attributes.TEXCOORD_0!==undefined);
+});
+
+test("skid phase is independent of frame rate and pressure follows actual lateral slip",()=>{
+ const simulate=step=>{
+   const scene=new T.Scene(),tick=skids(scene);
+   for(let i=0;i<=Math.round(2/step);i++)tick({parking:true,distance:i*step,magnitude:10,yaw:0,x:0,slip:.42,handbrake:true},true);
+   const m=scene.children[0],att=m.geometry.getAttribute("treadInfo"),last=m.count-2;
+   return {distance:Array.from({length:m.count},(_,i)=>i%2===0?att.getY(i):0).reduce((a,b)=>a+b),phase:att.getX(last),alpha:att.getZ(last)};
+ };
+ const a=simulate(.20),b=simulate(.10);assert.ok(Math.abs(a.distance-b.distance)<.011);
+ assert.ok(Math.abs(a.phase-b.phase)<.011);assert.ok(a.alpha>.5&&a.alpha<.65);
+});
+
+test("the detail pass preserves a strict small-vehicle triangle budget",()=>{
+ for(const id of ["gyro","scooter","chair"]){
+  const rig=createMobilityVisual(id);let count=0;rig.root.traverse(m=>{if(m.isMesh)count+=(m.geometry.index?.count??m.geometry.attributes.position.count)/3;});
+  assert.ok(count<21000,id+": "+count);rig.dispose();
+ }
 });
