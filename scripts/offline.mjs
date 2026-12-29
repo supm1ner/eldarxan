@@ -21,7 +21,11 @@ const page = readFileSync("index.html", "utf8")
     /<link rel="stylesheet"[^>]+href="([^"]+)"[^>]*>/,
     (_, path) =>
       "<style>" +
-      readFileSync(path, "utf8").replace(
+      // Only the Cyrillic and Latin subsets used by the shipped UI belong
+      // in the portable file. Hosted builds keep the complete font set.
+      readFileSync(path, "utf8").replace(/@font-face\s*\{[^{}]+\}/g,rule=>
+        /url\(\.\/(?:manrope|unbounded)-(?!cyrillic-wght|latin-wght)/.test(rule)? "" : rule
+      ).replace(
         /url\(\.\/([^)]+\.woff2)\)/g,
         (_, name) => "url(" + data("assets/" + name, "font/woff2") + ")",
       ) +

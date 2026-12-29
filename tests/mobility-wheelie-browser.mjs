@@ -2,7 +2,7 @@
 import { chromium } from "playwright-core";
 import {pathToFileURL} from "node:url";
 import {resolve,join} from "node:path";
-import {mkdir} from "node:fs/promises";
+import {mkdir,readFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 const out=process.env.ELDARHANKA_QA_OUT,timeout=120000;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||"/usr/bin/chromium",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader"]});
@@ -14,7 +14,7 @@ try{
  const q=s=>p.locator(s),wait=(fn,arg)=>p.waitForFunction(fn,arg,{timeout,polling:"raf"});
  const mode=m=>wait(v=>document.body.dataset.state===v,m);
  await p.goto(pathToFileURL(resolve(process.env.ELDARHANKA_HTML||"dist/ELDARHANKA.html")).href);
- await q("#start:enabled").waitFor();assert.match(await q("#version").innerText(),/0.4.9/);
+ await q("#start:enabled").waitFor();assert.ok((await q("#version").innerText()).includes("V"+JSON.parse(await readFile(new URL("../package.json",import.meta.url),"utf8")).version));
  await q(".rt-trigger").click();await q("[data-quality=eco]").click();await q(".rt-trigger").click();
  await q("[data-map-mode=city]").click();await q("#start:enabled").click();
  await mode("drive");await p.keyboard.press("e");await mode("foot");await p.keyboard.press("g");
