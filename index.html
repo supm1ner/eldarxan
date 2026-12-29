@@ -48,6 +48,7 @@
     <header>
       <div class="brand"><i></i>ELDARHANKA</div>
       <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.5.1</small>
+      <button type="button" id="net-badge" hidden aria-controls="net-roster" aria-expanded="false"><i aria-hidden="true"></i><span id="net-caption">Эфир</span></button>
       <div id="best" title="Рекорд заезда">
         <svg aria-hidden="true"><use href="#cup" /></svg><span class="record-label">Рекорд</span><b id="record">0</b>
       </div>
@@ -61,6 +62,13 @@
         <svg><use href="#pause" /></svg>
       </button>
     </header>
+    <dialog id="net-entry" aria-labelledby="net-heading"><form id="net-form" novalidate>
+      <small class="net-kicker">ELDARHANKA / СЕТЬ</small><h2 id="net-heading" tabindex="-1">Как тебя звать?</h2>
+      <p id="net-hint">Ник будет виден над твоей машиной. Выберите с друзьями один маршрут и выезжайте вместе.</p>
+      <label for="net-nick">Твой ник<input id="net-nick" name="nickname" autocomplete="nickname" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Например, Сапмайнер" aria-describedby="net-error"></label>
+      <p id="net-error" role="alert"></p><button type="submit" id="net-go">Войти в онлайн</button><button type="button" id="net-solo">Играть одному</button>
+    </form></dialog>
+    <section id="net-roster" hidden aria-labelledby="net-roster-title"><div><h2 id="net-roster-title">В эфире</h2><button type="button" id="net-close-list" aria-label="Закрыть список">×</button></div><p id="net-roster-info"></p><ul id="net-people"></ul></section><div id="net-nametags" aria-hidden="true"></div>
     <footer class="menu">
       <div class="title">
         <small class="chapter"><span>МОСКВА</span><i aria-hidden="true"></i>ЗИМА</small>
