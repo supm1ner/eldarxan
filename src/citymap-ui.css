@@ -108,3 +108,17 @@ body[data-state="drive"] .cm-minimap,body[data-state="foot"] .cm-minimap{display
   .cm-full-stage{height:320px;min-height:260px}
   .cm-poi-list{grid-template-columns:1fr}
 }
+
+/* Atlas sheet: water stays blue; local streets, ring road and route remain distinct. */
+.cm-minimap{top:calc(var(--top) + 52px);width:clamp(128px,14vw,176px);padding:5px;border:1px solid #64778199;border-radius:5px;background:#101b23ed;box-shadow:none}
+.cm-mini-stage{aspect-ratio:1.8;border-radius:2px;border:0}
+.cm-mini-caption{color:#d2dddd}
+.cm-key,.cm-north{border-radius:2px}
+.cm-dialog{background:#121c24;border-top:3px solid var(--accent);border-radius:6px}
+.cm-full-stage{border-radius:3px;border-color:#485c66;background-color:#101d24;background-image:linear-gradient(#5370801c 1px,transparent 1px),linear-gradient(90deg,#5370801c 1px,transparent 1px);background-size:27px 27px}
+.cm-road-mkad{stroke:#b7c294}.cm-road-arterial{stroke:#738895}.cm-road-street{stroke:#52616c}
+.cm-river{stroke:#28516b}.cm-route-line{stroke:var(--accent)}
+.cm-dialog .cm-poi,.cm-dialog .cm-close,.cm-poi-icon,.cm-nav-card,.cm-full-north,.cm-legend,.cm-dialog .cm-clear{border-radius:4px}
+.cm-dialog .cm-poi[aria-pressed=true]{border-color:#adca68;background:#29352c}
+@media(max-width:620px){.cm-minimap{width:109px;top:calc(var(--top) + 49px);padding:4px;gap:3px}.cm-mini-stage{aspect-ratio:1.55}.cm-key{display:none}}
+@media(max-height:500px) and (orientation:landscape){.cm-minimap{top:calc(var(--top) + 45px);width:109px}}

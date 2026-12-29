@@ -10,7 +10,7 @@
     <link rel="icon" href="data:," />
   </head>
   <body data-state="menu">
-    <canvas id="view"></canvas>
+    <canvas id="view" aria-label="Трёхмерная сцена: гараж и трасса"></canvas>
     <div id="shade"></div>
     <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -41,15 +41,15 @@
           <circle cx="12" cy="13" r="4" />
         </symbol>
         <symbol id="pause" viewBox="0 0 24 24">
-          <path stroke-width="4" d="M8 5v14m8 0v14" />
+          <path stroke-width="4" d="M8 5v14M16 5v14" />
         </symbol>
       </defs>
     </svg>
     <header>
       <div class="brand"><i></i>ELDARHANKA</div>
       <small id="version">WINTER DRIVE &nbsp; / &nbsp; V0.4.3</small>
-      <div id="best">
-        <svg><use href="#cup" /></svg><b id="record">0</b>
+      <div id="best" title="Рекорд заезда">
+        <svg aria-hidden="true"><use href="#cup" /></svg><span class="record-label">Рекорд</span><b id="record">0</b>
       </div>
       <button id="sound" title="Звук (M)">
         <svg><use href="#audio" /></svg>
@@ -63,8 +63,8 @@
     </header>
     <footer class="menu">
       <div class="title">
-        <small>МОСКВА　 /　 ЗИМА</small>
-        <h1>Ночной<br />заезд</h1>
+        <small class="chapter"><span>МОСКВА</span><i aria-hidden="true"></i>ЗИМА</small>
+        <h1>Ночной<br /><em>заезд</em></h1>
       </div>
       <div class="profile">
         <small>ВОДИТЕЛЬ</small>
@@ -79,7 +79,7 @@
         </div>
       </div>
       <div class="model">
-        <div class="garage-kicker"><small>ТВОЙ ГАРАЖ</small><span id="garage-index">01 / 05</span></div>
+        <div class="garage-kicker"><small>МАШИНА</small><span id="garage-index">01 / 05</span></div>
         <div class="garage-select">
           <strong id="garage-name" aria-live="polite">BMW 330i xDrive</strong>
           <button id="car-prev" aria-label="Предыдущая машина" title="Предыдущая машина">‹</button>
@@ -98,51 +98,51 @@
       <div class="map-mode" role="group" aria-label="Режим езды">
         <small>МАРШРУТ</small>
         <div class="map-mode-buttons">
-          <button type="button" data-map-mode="highway" aria-pressed="true">МКАД</button>
-          <button type="button" data-map-mode="city" aria-pressed="false">Город</button>
+          <button type="button" data-map-mode="highway" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 3-4 18m12-18 4 18M12 4v3m0 4v3m0 4v3"/></svg>МКАД</button>
+          <button type="button" data-map-mode="city" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V9h6v12m0-16 7-2v18M8 12v2m6-6v2m1 3v2"/></svg>Город</button>
         </div>
         <span id="map-mode-hint">Кольцевая трасса</span>
       </div>
       <div class="garage-actions"><button id="start" disabled>Загрузка…</button><button id="workshop">Мастерская</button></div>
     </footer>
     <aside class="menu">
-      Перетащи для обзора　 ·　 Колесо для зума　 ·　 V для сброса
+      <span>Мышь</span> обзор <i></i> <span>Колесо</span> зум <i></i> <kbd>V</kbd> сброс
     </aside>
     <div class="drive" id="place"></div>
     <div id="walk">
       <button id="enter" disabled>Подойди к машине</button
       ><span>WASD · Идти　 Shift · Бег　 Мышь · Обзор　 V · Сброс камеры</span>
       <div>
-        <button data-key="KeyA">←</button><button data-key="KeyW">↑</button
-        ><button data-key="KeyS">↓</button><button data-key="KeyD">→</button>
+        <button data-key="KeyA" aria-label="Идти влево">←</button><button data-key="KeyW" aria-label="Идти вперёд">↑</button
+        ><button data-key="KeyS" aria-label="Идти назад">↓</button><button data-key="KeyD" aria-label="Идти вправо">→</button>
       </div>
     </div>
     <div class="drive" id="score">
       <small>ОЧКИ</small><strong id="points">0</strong><b id="combo">×1</b><span id="wallet-amount" title="Игровые биткоины">₿ 0</span>
       <div id="event"></div>
     </div>
-    <div class="drive" id="speed">
-      <strong id="kmh">000</strong> КМ/Ч
+    <div class="drive" id="speed" aria-label="Скорость">
+      <strong id="kmh">000</strong><span>км/ч</span>
       <div><i id="rpm"></i></div>
     </div>
     <div class="drive" id="keys">
-      W S · Газ и тормоз　 A D · Руль　 Пробел · Ручник　 C · Камера　 R · Сброс
+      <span><kbd>W S</kbd> Газ / тормоз</span><span><kbd>A D</kbd> Руль</span><span><kbd>Пробел</kbd> Ручник</span><span><kbd>C</kbd> Камера</span><span><kbd>R</kbd> Сброс</span>
     </div>
     <div class="drive" id="touch">
-      <button data-key="KeyA">‹</button><button data-key="KeyD">›</button
+      <button data-key="KeyA" aria-label="Повернуть влево">‹</button><button data-key="KeyD" aria-label="Повернуть вправо">›</button
       ><button data-key="Space">Ручник</button
       ><button data-key="KeyS">Тормоз</button
       ><button data-key="KeyW">Газ</button>
     </div>
-    <section id="paused">
+    <section id="paused" aria-labelledby="pause-title"><div class="pit-stop">
       <small>НОЧНОЙ ЗАЕЗД</small>
-      <h1>Пауза</h1>
-      <p id="result"></p>
+      <h1 id="pause-title">Пауза</h1>
+      <div class="pit-result"><small>ТВОЙ ЗАЕЗД</small><p id="result"></p></div>
       <p>
         Обгоняй машины вблизи, чтобы увеличить множитель.<br />Столкновение
         сбрасывает серию.
       </p>
-      <button id="resume">Продолжить</button><button id="paused-workshop">Мастерская</button><button id="back">В гараж</button>
+      <button id="resume">Продолжить</button><button id="paused-workshop">Мастерская</button><button id="back">В гараж</button></div>
     </section>
     <script type="module" src="/src/main.ts"></script>
   </body>

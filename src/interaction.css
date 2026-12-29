@@ -33,3 +33,19 @@ body[data-state="photo"] header,body[data-state="photo"] #shade{display:none!imp
 #rear-look{background:#12171dcc}
 .rt-camera-help{color:#a8b9c2;font-size:10px;line-height:1.45;letter-spacing:0;font-weight:600}
 @media(max-width:620px){#rear-look{position:fixed;right:var(--pad);top:calc(5vh + 49px)}}
+
+/* Switchgear: tactile, aligned control rows with room to scroll on touch. */
+#road-panel{gap:7px;padding:13px;width:min(302px,calc(100vw - 24px));max-height:calc(100dvh - var(--top) - 62px);background:#121d24fa;border:1px solid #53656e;border-top:2px solid var(--accent);border-radius:5px;box-shadow:0 10px 24px #02060a66;scrollbar-width:thin}
+.rt-title{font:760 17px/1.35 var(--body);letter-spacing:-.03em}
+#road-panel button{height:36px;border-radius:4px;font-size:12px}
+#road-panel button[aria-pressed=true]{color:#e4ffb1;border-color:#839761}
+#road-panel fieldset{margin-top:5px;padding-top:8px;border-top:1px solid #64767d56}
+#road-panel legend{padding-right:7px;font:710 10px/1.4 var(--body);text-transform:uppercase;letter-spacing:.09em;color:#c5d0d1}
+#road-panel label{padding:3px 0}
+#road-panel input{accent-color:var(--accent);flex-shrink:0}
+#road-toast,.rt-photo-cap,.rt-photo-toolbar{border-radius:5px;background:#111b23ed;border-color:#697a825c}
+.rt-photo-toolbar button{border-radius:3px}
+#rear-look{background:#101b22cf}
+@media(max-width:620px){#rear-look{position:static}header:has(#rear-look:not([hidden])) .brand{gap:4px}header:has(#rear-look:not([hidden])) .brand i{display:none}}
+@media(max-width:370px){header>button,#road-tools>.rt-trigger{width:35px;min-width:35px;height:38px}header:has(#rear-look:not([hidden])) .brand{font-size:13px}header:has(#rear-look:not([hidden])){gap:2px}}
+@media(pointer:coarse){#road-panel label{min-height:38px}#road-panel button{min-height:39px}.rt-photo-toolbar button{min-height:40px}}
