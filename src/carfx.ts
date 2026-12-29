@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { finishVehicleSurface, isBodyPaint, bmwCluster, civicUpholstery, roadPlate, roadWindow, mirrorOptics, nativeMirrorKind, moldedTyre, nativeInteriorFinish, type Finish } from './vehiclefinish.ts';
+import { enamelOptics, finishVehicleSurface, isBodyPaint, bmwCluster, civicUpholstery, roadPlate, roadWindow, mirrorOptics, nativeMirrorKind, moldedTyre, nativeInteriorFinish, type Finish } from './vehiclefinish.ts';
 import { cabin } from './cabin.ts';
 import { roadVehicle } from './roadcar.ts';
 import { civicModel } from './civic.ts';
@@ -64,6 +64,7 @@ export function createCarFX({car,bmw,plates,wheels,sedan,wagon,van,civic,softwar
         mat=finishVehicleSurface(orig,software);paints.set(k,mat);
         if(coating) coat(mat,frame,snow,glass,warm);
         if(deform)installWear(mat,frame,damage,paintPanel(name)?'paint':glass||/glass|Head|Tail|Signal/.test(name)?'glass':'trim');
+        if(coating)enamelOptics(mat,glass);
         if(lampSurface){bmwSignalSurface(mat,frame,turn,name==='red_glass');bmwLuminaire(mat,frame,lampState);}
         if(!isBMW)lensOptics(mat);
         if(civicLamp)civicSignalSurface(mat,frame,turn);

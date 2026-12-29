@@ -41,6 +41,54 @@ export function finishVehicleSurface(old:T.MeshStandardMaterial,cheap:boolean,he
   return m;
 }
 
+// A finite luminaire is not a pinprick. Approximate the solid angle of the
+// existing scene's lamps in the clear outer lacquer. Reflection directions are
+// camera-dependent, light colors/positions come from Three and all intensities
+// fall to zero with the lamp. No fake light pinned to the camera or new light.
+export function enamelOptics(mat:Finish,pane:boolean){
+  const before=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  // Only the native windshield had its transmissive material replaced with
+  // a nearly opaque .85 tint. Keep its reversible cockpit opacity state, and
+  // angle-correct the exterior without putting glass over the actual dash.
+  const nativeTint=pane&&mat.name==='bmwcar_glass1';
+  mat.onBeforeCompile=function(sh,r){
+    before.call(this,sh,r);
+    sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 eyeRay=normalize(vViewPosition);
+      float mu=saturate(abs(dot(eyeRay,normal)));
+      float coatEdge=1.-mu;coatEdge*=coatEdge;
+      ${nativeTint?'diffuseColor.a*=mix(mix(.43,.88,coatEdge),1.,snowMask);':''}
+      #if NUM_POINT_LIGHTS > 0
+        // Model a short horizontally mounted luminous strip; find its closest
+        // point to the reflected sightline, not a dot on the bodywork. GPU
+        // constant loop count; leave distant, transparent or snow-covered pixels cheap.
+        if(snowMask<.96&&length(vViewPosition)<49.){
+          vec3 beam=reflect(-eyeRay,normal);
+          vec3 axis=normalize(mat3(viewMatrix)*vec3(.89,0.,.455));
+          vec3 crossAxis=axis-beam*dot(axis,beam);
+          float axLen=max(.02,dot(crossAxis,crossAxis));
+          for(int k=0;k<NUM_POINT_LIGHTS;k++){
+            vec3 toLamp=pointLights[k].position+vViewPosition;
+            float depth=dot(toLamp,beam);
+            vec3 rayGap=toLamp-beam*depth;
+            float t=clamp(-dot(rayGap,crossAxis)/axLen,-.48,.48);
+            rayGap+=t*crossAxis;
+            float dist2=max(3.,dot(toLamp,toLamp));
+            float width=.11+.024*sqrt(dist2);
+            float lobe=width*width/(width*width+dot(rayGap,rayGap));
+            lobe*=lobe;
+            float range=pointLights[k].distance>0.?1.-smoothstep(.72,1.,sqrt(dist2)/pointLights[k].distance):1.;
+            float facing=saturate(dot(normal,toLamp)*inversesqrt(dist2));
+            float weight=smoothstep(.03,1.,depth)*range*facing*(.034+.18*coatEdge);
+            outgoingLight+=pointLights[k].color*(weight*lobe*(1.-snowMask)/dist2);
+          }
+        }
+      #endif
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey=()=>key+'/fixture-optics-v1'+(nativeTint?'g':'p');mat.needsUpdate=true;
+}
+
 // The original 330i GLB bakes an immutable '0' into its shared diffuse AND
 // emissive interior atlas. Resample *only* its original numeric readout. The
 // native map, bezels, units, fonts elsewhere, instruments and cockpit all stay.

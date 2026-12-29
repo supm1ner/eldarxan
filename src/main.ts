@@ -259,7 +259,7 @@ async function init() {
   ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
   const contacts=contactShadows(scene,traffic.length+1),cabinLight=cabinExposure(car),mirror=rearView(scene,car);
   const ownContact={root:car,spec:footprint("bmw"),rear:0};
-  const fleetContact=traffic.map((root,i)=>({root,spec:footprint(i%7===0?"van":i%3===0?"wagon":"sedan"),rear:.23}));
+  const fleetContact=traffic.map((root,i)=>({root,spec:footprint(i%7===0?"van":i%3===0?"wagon":"sedan"),rear:.23,head:.82}));
   const contactActors=[ownContact,...fleetContact];
   // Avoid PBR texture lookups on CPU-only WebGL implementations.
   const converted=new WeakMap<T.Material,T.MeshPhongMaterial>();

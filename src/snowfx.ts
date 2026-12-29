@@ -61,7 +61,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
       fxObjectP=(fxFrame*vec4(transformed,1.)).xyz;fxUpNormal=normalize(fxNormal*normal);`);
     shader.fragmentShader=shaderHeader+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      float snowMask=0.; float snowDepthField=0.;
+      float snowMask=0.; float snowDepthField=0.;float meltWater=0.;
       if(fxSnow>.002){
         vec2 topUV=fxObjectP.xz*vec2(.43,.31);
         vec3 grains=texture2D(fxIce,topUV).rgb;
@@ -100,7 +100,15 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           float thaw=smoothstep(.78,1.51,fxObjectP.z)*(1.-smoothstep(.35,.76,abs(fxObjectP.x)))*fxWarm;
           float q=fxSnow*up*high*(.90+cowl-.52*thaw)+edgeNoise*.32+packed.r*.16;
 
-          snowMask=smoothstep(.425,.682,q)*smoothstep(.002,.15,fxSnow)*up*high;
+          // Longitudinal drainage ribbons leave isolated islands behind a
+          // warm bonnet, while the sheltered deck / roof stays deeper. Reuse
+          // the existing three noise channels; no extra texture reads.
+          float channel=pow(1.-abs(2.*packed.r-1.),3.)*(.60+.40*grains.g);
+          q-=thaw*.14*channel;
+          snowMask=smoothstep(.46,.625,q)*smoothstep(.002,.15,fxSnow)*up*high;
+          float margin=1.-smoothstep(.025,.115,abs(q-.51));
+          meltWater=smoothstep(.12,.48,fxSnow)*up*high*(1.-snowMask)*
+            clamp(.27*margin+thaw*(.24+.68*channel),0.,1.);
           float lowerPanel=smoothstep(.15,.37,fxObjectP.y)*(1.-smoothstep(.51,.69,fxObjectP.y));
           float sides=smoothstep(.31,.78,abs(fxUpNormal.x));
           float slop=lowerPanel*sides*(1.-smoothstep(.20,1.15,abs(abs(fxObjectP.z)-1.38)));
@@ -112,6 +120,7 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
           float depth=smoothstep(.39,.90,q);
           vec3 powder=mix(vec3(.32,.425,.49),vec3(.86,.91,.94),depth)*(.86+.14*packed.g);
           powder+=vec3(.05,.052,.045)*smoothstep(.67,.84,packed.g)*depth;
+          diffuseColor.rgb*=1.-.18*meltWater;
           diffuseColor.rgb=mix(diffuseColor.rgb,powder,snowMask);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.51),salt);
           snowDepthField=snowMask*(.0028*packed.g+.0017*grains.g+.0011*packed.r);
@@ -132,21 +141,22 @@ export function coat(mat:Finish,frame:T.Matrix4,uniform:{value:number},glass:boo
         }
       `);
       if(cheap)shader.fragmentShader=shader.fragmentShader.replace('#include <specularmap_fragment>',`#include <specularmap_fragment>
-        specularStrength*=mix(1.,.11,snowMask);`);
+        specularStrength*=(1.+.38*meltWater)*mix(1.,.11,snowMask);`);
       else{
         shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-          roughnessFactor=mix(roughnessFactor,.86,snowMask);`);
+          roughnessFactor=mix(mix(roughnessFactor,max(.085,roughnessFactor*.55),meltWater),.86,snowMask);`);
         shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
           metalnessFactor*=1.-snowMask;`);
         shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
             material.clearcoat*=1.-snowMask;
+            material.clearcoatRoughness=mix(material.clearcoatRoughness,.085,meltWater);
           #endif
         `);
       }
     }
   };
-  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder5'}${cheap?'/phong':''}`;
+  mat.customProgramCacheKey=()=>`carfx/${glass?'seal-ice4':'powder6'}${cheap?'/phong':''}`;
   mat.needsUpdate=true;
 }
 

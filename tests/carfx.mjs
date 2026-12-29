@@ -318,3 +318,30 @@ test('road-car side windows expose real aperture and seat parallax without extra
    assert.ok(ray.intersectObject(trim).some(h=>Math.abs(h.point.x)<.61),'seat or driver in actual cabin');
  }
 });
+
+test('actual lamp colors feed the clear finish; no added lights, thermal wetness composes in both paths',async()=>{
+ const {coat}=await import('../src/snowfx.ts'),{enamelOptics}=await import('../src/vehiclefinish.ts');
+ for(const [mat,shader] of [[new T.MeshPhongMaterial(),T.ShaderLib.phong],[new T.MeshPhysicalMaterial(),T.ShaderLib.physical]]){
+   for(const pane of [false,true]){
+     mat.name=pane?'bmwcar_glass1':'Paint';
+     coat(mat,new T.Matrix4(),{value:.42},pane,{value:.34});enamelOptics(mat,pane);
+     const sh={uniforms:{},vertexShader:shader.vertexShader,fragmentShader:shader.fragmentShader};mat.onBeforeCompile(sh,{});
+     assert.match(sh.fragmentShader,/pointLights\[k\]\.color/);
+     assert.match(sh.fragmentShader,/weight\*lobe\*\(1\.-snowMask\)\/dist2/);
+     assert.match(sh.fragmentShader,pane?/diffuseColor\.a\*=mix\(mix\(\.43/:/float channel=/);
+     assert.equal(sh.fragmentShader.split('#include <opaque_fragment>').length,2);
+   }
+ }
+});
+
+test('headlamp contact pool is NPC-only, suppresses indoors, and reuses the contact batch',async()=>{
+ const {contactShadows,footprint}=await import('../src/contact-shadows.ts');
+ const scene=new T.Scene(),road=new T.Group(),hero=new T.Group(),npc=new T.Group(),cam=new T.PerspectiveCamera();
+ scene.add(road,hero,npc);npc.position.z=5;
+ const decals=contactShadows(scene,2),actors=[{root:hero,spec:footprint('bmw'),rear:0},{root:npc,spec:footprint('sedan'),head:.82,rear:.22}];
+ decals.update(actors,road,cam,false);
+ const brightness=decals.mesh.geometry.getAttribute('headspill');
+ assert.equal(decals.mesh.count,2);assert.equal(brightness.getX(0),0);assert.ok(brightness.getX(1)>.8);
+ decals.update(actors,road,cam,true);assert.equal(brightness.getX(1),0);
+ assert.equal(footprint('sedan').axle,1.45);
+});

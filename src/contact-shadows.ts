@@ -8,9 +8,9 @@ import * as T from 'three';
 export type Footprint = {halfWidth:number;halfLength:number;track:number;axle:number;roof:number};
 export function footprint(id:string):Footprint{
   if(id==='civic')return {halfWidth:.88,halfLength:2.05,track:.695,axle:1.28,roof:1.39};
-  if(id==='van')return {halfWidth:1.01,halfLength:2.47,track:.89,axle:1.485,roof:2.08};
-  if(id==='wagon')return {halfWidth:.97,halfLength:2.38,track:.844,axle:1.43,roof:1.65};
-  if(id==='sedan')return {halfWidth:.96,halfLength:2.29,track:.844,axle:1.395,roof:1.48};
+  if(id==='van')return {halfWidth:1.01,halfLength:2.47,track:.889,axle:1.45,roof:2.08};
+  if(id==='wagon')return {halfWidth:.97,halfLength:2.38,track:.867,axle:1.45,roof:1.65};
+  if(id==='sedan')return {halfWidth:.96,halfLength:2.29,track:.851,axle:1.45,roof:1.48};
   return {halfWidth:.94,halfLength:2.36,track:.81,axle:1.425,roof:1.45};
 }
 // Light offset in actor-space; shape is limited to the local draw footprint
@@ -21,47 +21,69 @@ export function projectShadow(actor:{x:number,z:number,yaw:number},light:{x:numb
   const len=Math.hypot(x,z),limit=len>1.3?1.3/len:1,c=Math.cos(actor.yaw),s=Math.sin(actor.yaw);
   return {x:(x*c-z*s)*limit,z:(x*s+z*c)*limit};
 }
-type Actor = {root:T.Object3D;spec:Footprint;rear:number};
+type Actor = {root:T.Object3D;spec:Footprint;rear:number;head?:number};
 
 export function contactShadows(scene:T.Scene, maxCars:number){
-  const halfX=2.65,halfZ=4.2;
+  const halfX=2.65,halfZ=4.75;
   const geom=new T.PlaneGeometry(halfX*2,halfZ*2).rotateX(-Math.PI/2);
   const contact=new T.InstancedBufferAttribute(new Float32Array(maxCars*4),4).setUsage(T.DynamicDrawUsage);
   const lightOffset=new T.InstancedBufferAttribute(new Float32Array(maxCars*4),4).setUsage(T.DynamicDrawUsage);
-  geom.setAttribute('contact',contact);geom.setAttribute('lightOffset',lightOffset);
+  const headspill=new T.InstancedBufferAttribute(new Float32Array(maxCars),1).setUsage(T.DynamicDrawUsage);
+  geom.setAttribute('headspill',headspill);geom.setAttribute('contact',contact);geom.setAttribute('lightOffset',lightOffset);
   const mat=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     vertexShader:`
-      attribute vec4 contact,lightOffset;
-      varying vec2 localXZ;varying vec4 shape,spill;
+      attribute vec4 contact,lightOffset;attribute float headspill;
+      varying vec2 localXZ,roadXZ;varying float beamLevel;varying vec4 shape,spill;
       void main(){
-        localXZ=position.xz;shape=contact;spill=lightOffset;
+        localXZ=position.xz;shape=contact;spill=lightOffset;beamLevel=headspill;
+        roadXZ=(modelMatrix*instanceMatrix*vec4(position,1.)).xz;
         gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
       }`,
     fragmentShader:`
-      varying vec2 localXZ;varying vec4 shape,spill;
+      varying vec2 localXZ,roadXZ;varying float beamLevel;varying vec4 shape,spill;
       float roundedBox(vec2 p,vec2 b,float radius){
         vec2 q=abs(p)-(b-vec2(radius));return length(max(q,0.))+min(max(q.x,q.y),0.)-radius;
       }
       void main(){
         vec2 p=localXZ;
-        float under=1.-smoothstep(-.075,.20,roundedBox(p,shape.xy*.88,.24));
+        // Taper at the bumpers, rather than a full-width square cast under each corner.
+        float taper=smoothstep(.55,1.,abs(p.y)/shape.y);
+        vec2 hull=vec2(shape.x*(1.-.145*taper*taper),shape.y);
+        float under=1.-smoothstep(-.13,.25,roundedBox(p,hull*.88,.26));
         vec2 tire=abs(p)-shape.zw;
-        float contact=exp(-dot(tire*vec2(4.5,2.8),tire*vec2(4.5,2.8)));
-        float broad=1.-smoothstep(-.15,.85,roundedBox(p,shape.xy*.93,.37));
-        float projectedShadow=1.-smoothstep(-.13,.37,roundedBox(p-spill.xy,shape.xy*.92,.29));
-        float dark=min(.93,.22*broad+.52*under+.22*projectedShadow*spill.z+.48*contact);
+        // A loaded tyre touches the road in a short, flattened patch; penumbra
+        // is wider than that core but does not read as a black oval painted on ice.
+        vec2 contactUv=abs(tire)-vec2(.064,.086);
+        float contact=1.-smoothstep(-.008,.167,length(max(contactUv,vec2(0.))));
+        float axleShade=1.-smoothstep(.15,.43,abs(tire.y));
+        axleShade*=1.-smoothstep(shape.z-.10,shape.z+.14,abs(p.x));
+        float broad=1.-smoothstep(-.15,.85,roundedBox(p,hull*.93,.37));
+        float projectedShadow=1.-smoothstep(-.13,.37,roundedBox(p-spill.xy,hull*.92,.29));
+        float dark=min(.94,.18*broad+.47*under+.18*projectedShadow*spill.z+.12*axleShade+.45*contact);
         // Tail optics tint the road only behind the bumper. The cast shadow
         // does not acquire a red halo on side panels or snow banks.
         float rear=-p.y-shape.y+.08;
-        float wet=(.76+.24*cos(p.x*24.+p.y*9.));
+        // Fixed in the road plane: surface variation slides past the car,
+        // never turning with the wheels like a billboard.
+        vec2 rw=roadXZ*vec2(16.1,7.3);
+        float alias=1.-smoothstep(.45,2.,max(fwidth(rw.x),fwidth(rw.y)));
+        float wet=.84+alias*.16*sin(rw.x+sin(roadXZ.y*1.41))*sin(rw.y);
         float faded=smoothstep(-.16,.45,rear)*(1.-smoothstep(.75,1.76,rear));
         float delta=(abs(p.x)-shape.x*.68)/(.27+max(rear,0.)*.29);
         float spread=exp(-delta*delta);
         float red=faded*spread*wet*spill.w*(.14+.09*exp(-max(0.,rear)*2.));
-        float alpha=dark+red*(1.-dark);
+        // Real player headlamps are handled by their rig. NPC beams are short
+        // contact illumination only; never throw a running light across the map.
+        float front=p.y-shape.y;
+        float lightWidth=.20+max(front,0.)*.29;
+        float lateral=(abs(p.x)-shape.x*.64)/lightWidth;
+        float white=smoothstep(.08,.57,front)*(1.-smoothstep(.75,2.20,front))*
+          exp(-lateral*lateral)*wet*beamLevel*.21;
+        float glow=red+white;
+        float alpha=dark+glow*(1.-dark);
         if(alpha<.005)discard;
-        gl_FragColor=vec4((vec3(.0019,.0022,.0030)*dark+vec3(.62,.010,.018)*red*(1.-dark))/alpha,alpha);
+        gl_FragColor=vec4((vec3(.0019,.0022,.0030)*dark+(vec3(.62,.010,.018)*red+vec3(.61,.74,.83)*white)*(1.-dark))/alpha,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -79,7 +101,7 @@ export function contactShadows(scene:T.Scene, maxCars:number){
   function update(actors:Actor[],world:T.Object3D,camera:T.Camera,indoors=false){
     cameraPos.copy(camera.position);
     const ls=findLights(world);let n=0;
-    for(const {root,spec,rear} of actors){
+    for(const {root,spec,rear,head=0} of actors){
       if(!root.visible||n>=maxCars||Math.hypot(root.position.x-cameraPos.x,root.position.z-cameraPos.z)>140)continue;
       let strength=.56,closest=Infinity;best.set(root.position.x-1.6,6,root.position.z-1.8);
       // The road marks its current two nearby real lights. Their poses are
@@ -100,9 +122,9 @@ export function contactShadows(scene:T.Scene, maxCars:number){
       dummy.position.set(root.position.x,.061,root.position.z);dummy.rotation.set(0,yaw,0);dummy.updateMatrix();
       mesh.setMatrixAt(n,dummy.matrix);
       contact.setXYZW(n,spec.halfWidth,spec.halfLength,spec.track,spec.axle);
-      lightOffset.setXYZW(n,shadow.x,shadow.z,strength,indoors?0:rear);n++;
+      headspill.setX(n,indoors?0:head);lightOffset.setXYZW(n,shadow.x,shadow.z,strength,indoors?0:rear);n++;
     }
-    mesh.count=n;mesh.instanceMatrix.needsUpdate=contact.needsUpdate=lightOffset.needsUpdate=true;
+    mesh.count=n;mesh.instanceMatrix.needsUpdate=contact.needsUpdate=lightOffset.needsUpdate=headspill.needsUpdate=true;
   }
   return {mesh,update};
 }
