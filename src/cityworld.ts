@@ -9,36 +9,16 @@ import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
 import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urbanassets.ts";
 import { streetAtlas,StreetDetails } from "./citydetails.ts";
-import { facade } from "./winter.ts";
+import {Architecture,architectureMaterial} from "./cityarchitecture.ts";
 import { nightSky } from "./world.ts";
 export {cityCafeAccess,walkableCityExterior} from "./citygeometry.ts";
 
 export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,software:boolean,assets:UrbanAssets){
  const root=new T.Group();root.name="Finite city · absolute plan";scene.add(root);
  const sky=nightSky();scene.add(sky);
- const index=cityChunks(),active=new Map<string,{group:T.Group;owned:T.BufferGeometry[]}>();
+ const index=cityChunks(),active=new Map<string,{group:T.Group;owned:T.BufferGeometry[];arch:T.Group;fine:boolean;chunk:Chunk}>();
  const surfaces=citySurfaceMaterial(assets);
- const box=new T.BoxGeometry(1,1,1),cubeMats=[facade(3,software,assets),facade(4,software,assets),facade(5,software,assets),facade(2,software,assets)];
- // Use the physical facade orientation and a stable parcel seed to break the
- // obvious repeated rows. Windows stay in register (whole window columns).
- cubeMats.forEach((m,style)=>{
-  m.onBeforeCompile=shader=>{
-    shader.vertexShader="varying float facadeShade;\n"+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`#include <uv_vertex>
-      vec3 worldN=normalize(mat3(instanceMatrix)*normal);
-      vec2 loc=instanceMatrix[3].xz;
-      float v0=fract(dot(mod(floor(loc),257.),vec2(.107,.1931)));
-      facadeShade=(.78+v0*.22)*(.87+.16*dot(worldN,normalize(vec3(-.72,.35,.55))));
-      float span=abs(normal.x)>.5?length(instanceMatrix[2].xyz):length(instanceMatrix[0].xyz);
-      float storeys=max(1.,floor(length(instanceMatrix[1].xyz)/3.35+.5));
-      vMapUv.y*=storeys/${[7,8,3,16][style]}.0;
-      vMapUv.x=(vMapUv.x*max(2.,floor(span/2.95+.5))+floor(v0*${[7,10,5,16][style]}.0))/${[7,10,5,16][style]}.0;`);
-    shader.fragmentShader="varying float facadeShade;\n"+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>","#include <map_fragment>\n diffuseColor.rgb*=facadeShade;");
-  };m.customProgramCacheKey=()=>"street-wall-shapes-"+style;
- });
- const roofMat=new T.MeshBasicMaterial({color:0x3d4653}),baseMat=new T.MeshBasicMaterial({color:0x30353c});
- const plinthMat=new T.MeshBasicMaterial({color:0x554d3d});
+ const box=new T.BoxGeometry(1,1,1),archMat=architectureMaterial(assets);
  const poleMat=new T.MeshBasicMaterial({color:0x313842}),bulbMat=new T.MeshBasicMaterial({color:0xffe0a9});
  const bridgeMat=new T.MeshBasicMaterial({color:0x63717e});
  const signCanvas=document.createElement("canvas");signCanvas.width=signCanvas.height=128;
@@ -66,66 +46,35 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  function transform(x:number,y:number,z:number,w:number,h:number,d:number,angle=0){
   dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(0,angle,0);dummy.updateMatrix();return dummy.matrix.clone();
  }
- function chunk(c:Chunk){
+ function cityDistance(c:Chunk,x:number,z:number){
+  return Math.hypot(Math.max(c.cx*CITY_CHUNK-x,0,x-(c.cx+1)*CITY_CHUNK),Math.max(c.cz*CITY_CHUNK-z,0,z-(c.cz+1)*CITY_CHUNK));
+ }
+ function fineEnough(c:Chunk,x:number,z:number,was=false){
+  return cityDistance(c,x,z)<(software?96:138)+(was?58:0);
+ }
+ function architectureGroup(c:Chunk,fine:boolean){
+  const g=new T.Group(),details=new StreetDetails(),architecture=new Architecture();
+  for(const p of c.buildings)architecture.build(p,details,fine);
+  if(architecture.vertices.length)g.add(new T.Mesh(architecture.geometry(),archMat));
+  const mesh=details.bake(humanScale);if(mesh)g.add(mesh);
+  return g;
+ }
+ function dropArchitecture(g:T.Group){
+  g.removeFromParent();g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});
+ }
+ function chunk(c:Chunk,x:number,z:number){
   const g=new T.Group();g.name="Chunk "+c.key;root.add(g);
   const owned:T.BufferGeometry[]=[];
   const b=roadsInChunk(c);
   if(b.vertices.length){const geo=b.geometry();owned.push(geo);g.add(new T.Mesh(geo,surfaces.mat));}
-  const buildings:T.Matrix4[][]=[[],[],[],[]],roofs:T.Matrix4[]=[],bottoms:T.Matrix4[]=[],shopWindows:T.Matrix4[]=[];
-  const details=new StreetDetails();
+  const details=new StreetDetails(),fine=fineEnough(c,x,z),arch=architectureGroup(c,fine);g.add(arch);
   for(const p of c.buildings){
     const sn=Math.sin(p.angle),cs=Math.cos(p.angle),v=p.variant,front=p.front;
-    const pos=(u:number,h:number,n:number)=>[p.x+u*cs+n*sn,h,p.z-u*sn+n*cs] as const;
-    const layer=(list:T.Matrix4[],u:number,y:number,n:number,w:number,h:number,d:number)=>
-      list.push(transform(...pos(u,y,n),w,h,d,p.angle));
-    // Keep the entire walk-collision footprint at ground level. Upper floors
-    // step back inside it, tile overhangs and shop insignia do not alter roads.
-    const setback=p.style===1&&v%3!==0?Math.min(7,p.h*.24):0;
-    layer(buildings[p.style],0,(p.h-setback)*.5,0,p.w,p.h-setback,p.d);
-    if(setback){
-      layer(roofs,0,p.h-setback+.09,0,p.w+.16,.18,p.d+.16);
-      layer(buildings[1],(v%2?1:-1)*p.w*.062,p.h-setback*.5,0,p.w*.78,setback,p.d*.75);
-      layer(roofs,(v%2?1:-1)*p.w*.062,p.h+.1,0,p.w*.78+.23,.2,p.d*.75+.23);
-    }else layer(roofs,0,p.h+.105,0,p.w+.34,.23,p.d+.34);
-    // Western office cluster: a coherent skyline with sky courts and a
-    // terraced crown, built on existing occupied parcels, not new obstacles.
-    if(p.style===1&&Math.hypot(p.x+1075,p.z-65)<265){
-      const ext=20+(v%26),dir=v%2?1:-1;
-      layer(buildings[3],dir*p.w*.055,p.h+ext*.5,0,p.w*.69,ext,p.d*.62);
-      layer(roofs,dir*p.w*.055,p.h+ext+.06,0,p.w*.70,.14,p.d*.63);
-      layer(buildings[3],dir*p.w*.105,p.h+ext+3.45,0,p.w*.45,6.8,p.d*.59);
-      layer(roofs,dir*p.w*.105,p.h+ext+6.91,0,p.w*.46,.16,p.d*.60);
-      for(const wing of [-1,1])layer(roofs,dir*p.w*.055+wing*p.w*.34,p.h+ext*.50,0,.24,ext,p.d*.64);
+    if(v%3!==0&&p.style!==2){
+      const u=(v%2-.5)*p.w*.73,n=front*(p.d*.5+3.45);
+      details.tree(p.x+u*cs+n*sn,p.z-u*sn+n*cs,6.2+(v%19)*.14,p.angle+v*.01,v%3);
     }
-    layer(roofs,p.w*.2,p.h+.67,0,p.roof,1.10,p.roof*.83);
-    if(p.style===0){ // Soviet apartment slab: recessed glazing + stacked concrete balcony edges.
-      const floors=Math.floor(p.h/3.5);
-      for(const wing of [-1,1]){
-        const u=(v%4===0?.34:.27)*p.w*wing;
-        for(let l=1;l<floors;l++){
-          const y=(l+.075)*(p.h/floors);
-          layer(roofs,u,y,front*(p.d*.5+.19),p.w*.145,.135,.55);
-          layer(bottoms,u,y+.52,front*(p.d*.5+.42),p.w*.139,.56,.11);
-        }
-      }
-    }else if(p.style===2){ // workshops: sawtooth vent housings and deep cornices
-      for(let j=0;j<3;j++)layer(bottoms,(j-1)*p.w*.23,p.h+.46,-p.d*.12,p.w*.14,.82,p.d*.21);
-      layer(roofs,0,p.h-.28,front*p.d*.5,p.w*.97,.26,.41);
-    }
-    layer(bottoms,0,.32,0,p.w+.14,.63,p.d+.16);
-    if((p.style!==2||v%3!==0)&&v%9!==1){
-      const count=p.style===2?2:v%2+1;
-      for(let j=0;j<count;j++){
-        const w=Math.min(9.75,p.w*.79/count),u=(j-(count-1)*.5)*(w+.50)+(v%2-.5)*p.w*.08;
-        layer(bottoms,u,1.69,front*(p.d*.5+.045),w+.18,2.81,.17);
-        details.panel(...pos(u,1.68,front*(p.d*.5+.143)),w,2.71,p.angle+(front<0?Math.PI:0),(v+j*5)%8);
-        layer(roofs,u,3.105,front*(p.d*.5+.20),w+.27,.14,.53);
-        layer(shopWindows,u,3.016,front*(p.d*.5+.39),w*.88,.034,.05);
-      }
-    }
-    if(v%3!==0&&p.style!==2){const [tx,,tz]=pos((v%2-.5)*p.w*.73,0,front*(p.d*.5+3.45));details.tree(tx,tz,6.2+(v%19)*.14,p.angle+v*.01,v%3);}
   }
-  buildings.forEach((v,i)=>batch(g,cubeMats[i],v));batch(g,roofMat,roofs);batch(g,baseMat,bottoms);batch(g,plinthMat,shopWindows);
   const poles:T.Matrix4[]=[],bulbs:T.Matrix4[]=[],rails:T.Matrix4[]=[],lights:number[]=[];
   for(const l of c.lamps){
     const d=Math.hypot(l.x-l.tipX,l.z-l.tipZ);
@@ -184,9 +133,9 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
   if(lights.length){const geom=new T.BufferGeometry();geom.setAttribute("position",new T.Float32BufferAttribute(lights,3));owned.push(geom);g.add(new T.Points(geom,lightDust));}
   const detailMesh=details.bake(humanScale);if(detailMesh){owned.push(detailMesh.geometry);g.add(detailMesh);}
   batch(g,poleMat,poles);batch(g,bulbMat,bulbs);batch(g,bridgeMat,rails);
-  active.set(c.key,{group:g,owned});
+  active.set(c.key,{group:g,owned,arch,fine,chunk:c});
  }
- function remove(k:string){const a=active.get(k)!;root.remove(a.group);a.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose()});for(const g of a.owned)g.dispose();active.delete(k);}
+ function remove(k:string){const a=active.get(k)!;dropArchitecture(a.arch);root.remove(a.group);a.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose()});for(const g of a.owned)g.dispose();active.delete(k);}
  let lastX=Infinity,lastZ=Infinity,pending:Chunk[]=[];
  function ensure(x:number,z:number,force=false){
   const ix=Math.floor(x/CITY_CHUNK),iz=Math.floor(z/CITY_CHUNK);
@@ -202,10 +151,18 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
   const remaining:Chunk[]=[];
   for(const c of pending){
     const qx=Math.max(c.cx*CITY_CHUNK-x,0,x-(c.cx+1)*CITY_CHUNK),qz=Math.max(c.cz*CITY_CHUNK-z,0,z-(c.cz+1)*CITY_CHUNK);
-    if(force||Math.hypot(qx,qz)<270||extras-->0)chunk(c);
+    if(force||Math.hypot(qx,qz)<270||extras-->0)chunk(c,x,z);
     else remaining.push(c);
   }
   pending=remaining;
+  // At most one façade LOD transition per normal update, with hysteresis.
+  if(!force){
+    const changed=[...active.values()].filter(a=>a.chunk.buildings.length&&a.fine!==fineEnough(a.chunk,x,z,a.fine)).sort((a,b)=>cityDistance(a.chunk,x,z)-cityDistance(b.chunk,x,z))[0];
+    if(changed){
+      const fine=fineEnough(changed.chunk,x,z,changed.fine),replacement=architectureGroup(changed.chunk,fine);
+      dropArchitecture(changed.arch);changed.arch=replacement;changed.fine=fine;changed.group.add(replacement);
+    }
+  }
  }
  // The fixed landmark source is placed at the verified graph asset origin,
  // never recentred or rescaled. Every POI parking lot is separately rendered.
