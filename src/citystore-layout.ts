@@ -16,7 +16,12 @@ export function storeSolidSafe(p:Landmark,r:LocalRect,padding=.12){
  const steps=Math.max(2,Math.ceil(Math.max(r.w,r.d)/2.5));
  return localStoreRect(p,r,padding,steps).every(x=>drivableClearance(x)<-3.45&&!insideCityWalkable(x)&&walkableCityExterior(x,.2));
 }
+const planCache=new WeakMap<Landmark,ReturnType<typeof buildStoreDistrict>>();
 export function planStoreDistrict(p:Landmark){
+ const old=planCache.get(p);if(old)return old;
+ const plan=buildStoreDistrict(p);planCache.set(p,plan);return plan;
+}
+function buildStoreDistrict(p:Landmark){
  const W=p.parking.halfWidth,L=p.parking.halfLength,front=L+4;
  const cars:StoreCar[]=[],trees:{u:number;v:number;size:number;variant:number}[]=[],lamps:{u:number;v:number;toward:number;h:number}[]=[],benches:LocalRect[]=[],buildings:CityBuilding[]=[];
  for(const side of [-1,1]){

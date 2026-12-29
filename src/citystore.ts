@@ -4,6 +4,7 @@ import {Architecture} from "./cityarchitecture.ts";
 import {StreetDetails} from "./citydetails.ts";
 import {SurfaceBuilder} from "./cityroad.ts";
 import {planStoreDistrict,storePoint} from "./citystore-layout.ts";
+import {occupiedStoreStalls} from "./store-parking.ts";
 import {parkedCarGeometry} from "./parkedcar.ts";
 import {urbanProp,type UrbanAssets} from "./urbanassets.ts";
 import {winterTree,snowSpruce} from "./winter-tree.ts";
@@ -105,14 +106,15 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
   trim:new T.MeshBasicMaterial({color:0x22272b,side:T.DoubleSide}),head:new T.MeshBasicMaterial({color:0xb6c1ca,side:T.DoubleSide}),
   tail:new T.MeshBasicMaterial({color:0x551b22,side:T.DoubleSide}),tyre:new T.MeshBasicMaterial({color:0x14191c}),rim:new T.MeshPhongMaterial({color:0x8c949d,shininess:35})
  };
+ const parked=[...plan.cars,...occupiedStoreStalls.map(s=>({...s,w:s.model==="van"?1.96:1.89,d:4.59}))];
  for(const model of ["sedan","wagon","van"] as const){
-  const cars=plan.cars.filter(c=>c.model===model);if(!cars.length)continue;
+  const cars=parked.filter(c=>c.model===model);if(!cars.length)continue;
   const geometry=parkedCarGeometry(model),poses=cars.map(c=>matrix(c.u,c.v,.024,1,1,1,c.turn??0));
   for(const k of Object.keys(geometry) as (keyof GeometrySet)[])batch(geometry[k],carmat[k],poses,k==="body"?cars.map(c=>c.paint):undefined);
  }
  const plane=()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
  const shade=new T.MeshBasicMaterial({map:gradient("#ffffffa4","#ffffff55","#ffffff00"),color:0x000000,transparent:true,opacity:.85,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
- batch(plane(),shade,plan.cars.map(c=>matrix(c.u,c.v,.051,c.w*1.30,1,c.d*1.13,c.turn??0)));
+ batch(plane(),shade,parked.map(c=>matrix(c.u,c.v,.051,c.w*1.30,1,c.d*1.13,c.turn??0)));
  for(let v=0;v<3;v++){
    const trees=plan.trees.filter(t=>t.variant===v);
    batch(v===2?snowSpruce(v%2):winterTree(v),new T.MeshBasicMaterial({vertexColors:true,color:0x9da6ac,side:T.DoubleSide}),trees.map(t=>matrix(t.u,t.v,.047,t.size,t.size,t.size,t.v*.05)));

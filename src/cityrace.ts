@@ -9,7 +9,7 @@ import { clamp } from "./vehicle.ts";
 import { CityTraffic, type CityTrafficVehicle, type CityTrafficPlayer } from "./citytraffic.ts";
 import {
   CITY_MAP, type CityPoint, type Landmark, cityRoad, sampleRoad, projectRoad,
-  footprintInside, drivableClearance, navigateToLandmark,
+  footprintInside, cityCollisionClearance, parkedClearance, navigateToLandmark,
 } from "./citymap.ts";
 type Pose={x:number;distance:number;yaw:number};
 type Start=Readonly<{roadId?:string; offset?:number; reverse?:boolean; traffic?:boolean}>;
@@ -164,12 +164,12 @@ export class CityRace extends Race {
     // including the road's curve and widened connected parking polygons.
     let worst=samples[0],smallest=Infinity;
     for(const p of samples){
-      const c=drivableClearance(p);
+      const c=cityCollisionClearance(p);
       if(c<smallest){smallest=c;worst=p;}
     }
     const h=.18;
-    let nx=drivableClearance(position(worst.x+h,worst.z))-drivableClearance(position(worst.x-h,worst.z));
-    let mapZ=drivableClearance(position(worst.x,worst.z+h))-drivableClearance(position(worst.x,worst.z-h));
+    let nx=cityCollisionClearance(position(worst.x+h,worst.z))-cityCollisionClearance(position(worst.x-h,worst.z));
+    let mapZ=cityCollisionClearance(position(worst.x,worst.z+h))-cityCollisionClearance(position(worst.x,worst.z-h));
     let mag=Math.hypot(nx,mapZ);
     if(mag<1e-5){
       const nearest=projectRoad(worst);
@@ -202,8 +202,9 @@ export class CityRace extends Race {
       this.x=before.x;this.distance=before.distance;this.yaw=before.yaw;
       this.speed=this.lateral=this.rate=0;
     }
-    this.hit("Граница дороги",closing,contact.side,contact.zone,undefined,undefined,undefined,
-      "city-boundary:"+(roadId??"outside"));
+    const parked=parkedClearance(worst)<.18;
+    this.hit(parked?"Припаркованный автомобиль":"Граница дороги",closing,contact.side,contact.zone,undefined,undefined,undefined,
+      (parked?"city-parking:":"city-boundary:")+(roadId??"outside"));
     this.rebound(nx,nz);
     this.rate*=.45;
   }

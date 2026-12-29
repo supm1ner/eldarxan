@@ -1,3 +1,4 @@
+import {parkingCarClearance,parkingHullClear} from "./store-parking.ts";
 /**
  * Finite, procedural city for a future open-world mode.
  * Coordinates are metres on the ground (Three.js +X east, -Z north).
@@ -275,6 +276,9 @@ export function projectRoad(p:CityPoint):RoadProjection|null {
   }
   return nearest??null;
 }
+const storeWithParking=CITY_MAP.landmarks.find(p=>p.kind==="department-store")!;
+export function parkedClearance(p:CityPoint){return parkingCarClearance(p,storeWithParking);}
+export function cityCollisionClearance(p:CityPoint){return Math.min(parkedClearance(p),drivableClearance(p));}
 function parkingClearance(p:CityPoint,parking:Landmark["parking"]) {
   const dx=p.x-parking.center.x,dz=p.z-parking.center.z;
   const along=dx*parking.direction.x+dz*parking.direction.z;
@@ -334,7 +338,7 @@ export function insideDrivable(p:CityPoint,margin=0):boolean {
 }
 /** Sample convex footprint edges too, not just vertices at road crossings. */
 export function footprintInside(points:readonly CityPoint[],margin=0):boolean {
-  if(points.length<3||!points.every(finite))return false;
+  if(points.length<3||!points.every(finite)||!parkingHullClear(points,storeWithParking,margin))return false;
   for(let i=0;i<points.length;i++){
     const a=points[i],b=points[(i+1)%points.length],n=Math.max(1,Math.ceil(dist(a,b)/1.5));
     for(let j=0;j<n;j++){
@@ -349,7 +353,7 @@ export function footprintInside(points:readonly CityPoint[],margin=0):boolean {
 
 /** Continuous corridor check for scooters and other small rideable props. */
 export function canRideCity(from:CityPoint,to:CityPoint,radius=.32):boolean {
-  return sweepSurface(from,to,radius,insideDrivable);
+  return sweepSurface(from,to,radius,(p,r)=>insideDrivable(p,r)&&parkedClearance(p)>=r);
 }
 function sweepSurface(from:CityPoint,to:CityPoint,radius:number,
   inside:(p:CityPoint,radius:number)=>boolean):boolean {
@@ -386,7 +390,7 @@ function localToParking(p:CityPoint,poi:Landmark) {
  * Over the river, only actual bridge/road deck is walkable.
  */
 export function insideCityWalkable(p:CityPoint,radius=.25):boolean {
-  if(!finite(p)||!Number.isFinite(radius)||radius<0||radius>1.5)return false;
+  if(!finite(p)||!Number.isFinite(radius)||radius<0||radius>1.5||parkedClearance(p)<radius)return false;
   let frontage=false;
   for(const poi of CITY_MAP.landmarks){
     const {along,across}=localToParking(p,poi);

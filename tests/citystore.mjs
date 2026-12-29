@@ -44,3 +44,27 @@ test("static parking meshes retain low-poly budget and bounded real metre-size s
  }
  assert.ok(roof[0]<roof[1]&&roof[1]<roof[2]);
 });
+
+import {occupiedStoreStalls,parkingCarClearance,parkingHullClear} from "../src/store-parking.ts";
+import {canRideCity,footprintInside} from "../src/citymap.ts";
+import {CityRace} from "../src/cityrace.ts";
+test("occupied marked spaces match all three actual mesh envelopes, with 15m+ clear route between rows",()=>{
+ for(const slot of occupiedStoreStalls){
+  const pt=storePoint(p,slot.u,slot.v);assert.ok(insideDrivable(pt)); // underlying asphalt only
+  assert.ok(parkingCarClearance(pt,p)<-.85);assert.equal(canRideCity(pt,pt,.32),false);assert.equal(insideCityWalkable(pt,.25),false);
+  const geom=parkedCarGeometry(slot.model),dir=slot.turn===0?1:-1;let lo=99,hi=-99;
+  for(const g of Object.values(geom)){const a=g.attributes.position;for(let i=0;i<a.count;i++){const pos=storePoint(p,slot.u+a.getX(i)*dir,slot.v-a.getZ(i)*dir);
+    const d=parkingCarClearance(pos,p);assert.ok(d<.00001,"visual car extends outside collider");lo=Math.min(lo,d);hi=Math.max(hi,d);}g.dispose();}
+  assert.ok(hi>-.00001&&lo<-.13);
+  assert.equal(footprintInside(localStoreRect(p,{...slot,w:1,d:2},0,1)),false);
+ }
+ for(let v=-23;v<=23;v+=1)assert.ok(footprintInside([[-1,-1.7],[1,-1.7],[1,1.7],[-1,1.7]].map(([u,d])=>storePoint(p,u,v+d)),.08));
+ for(let u=-38;u<=38;u+=2)assert.ok(canWalkCity(storePoint(p,u,-8),storePoint(p,u,8),.28));
+ assert.ok(parkingHullClear([[-14,20],[-13,20],[-13,21],[-14,21]].map(([u,v])=>storePoint(p,u,v)),p,.03));
+});
+test("actual vehicle cannot drive through an occupied marked stall",()=>{
+ const car=new CityRace({roadId:"parking-"+p.id,traffic:false}),slot=occupiedStoreStalls[1],start=storePoint(p,slot.u,8);
+ car.x=start.x;car.distance=-start.z;const dir=p.parking.direction;car.yaw=Math.atan2(dir.x,-dir.z);car.speed=14;
+ let hit=false;for(let f=0;f<125;f++){car.step(1/120,new Set());assert.ok(car.isOnRoad);for(const e of car.drainEvents())if(e.type==="impact")hit=true;}
+ assert.ok(hit);assert.ok(Math.hypot(car.x-start.x,-car.distance-start.z)<11);
+});
