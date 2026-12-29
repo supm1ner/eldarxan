@@ -155,7 +155,7 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
         return mix(mix(wearHash(i),wearHash(i+vec2(1,0)),f.x),mix(wearHash(i+vec2(0,1)),wearHash(i+vec2(1,1)),f.x),f.y);}
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-   float abrasion=0.; float gouge=0.; float stress=0.;
+   float abrasion=0.; float gouge=0.; float stress=0.; float fracture=0.;
    if(damageCount>.5) {
       for(int i=0;i<8;i++){
         vec4 m=damageMarks[i];
@@ -181,15 +181,32 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
         abrasion=max(abrasion,a*(.54+.46*rough));
         gouge=max(gouge,mask*stripe*taper*draw*smoothstep(.33,.76,seed)*smoothstep(.025,.4,m.w));
         stress=max(stress,mask*smoothstep(.36,.93,m.w));
+        ${kind==='glass'?`// Fracture rays start at this contact, not at a fixed global coordinate.
+        vec2 cp=uv-vec2((wearHash(vec2(float(i),7.))-.5)*.09,(wearHash(vec2(float(i),5.))-.5)*.065);
+        float radius=length(cp)+.0001,angle=atan(cp.y,cp.x);
+        float reach=.10+.38*m.w;
+        float sectors=(angle+.16*sin(radius*19.+float(i)))*1.114085;
+        float rayDist=abs(fract(sectors+.5)-.5)*radius;
+        float fw=min(.008,max(.001,fwidth(radius)));
+        float radial=1.-smoothstep(.0012,.0027+fw,rayDist);
+        float ring=abs(radius-(.088+.013*sin(angle*7.+float(i))));
+        float branch=(1.-smoothstep(.0013,.0032+fw,ring))*smoothstep(.43,.64,wearNoise(7.*cp+float(i)));
+        fracture=max(fracture,max(radial,branch*.85)*(1.-smoothstep(.035,reach,radius))*mask*smoothstep(.36,.89,m.w));
+        `:''}
       }
    }
    ${kind==='paint'?`diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.080,.081,.079),abrasion*.72);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.36,.32),clamp(gouge*.88+abrasion*.17,0.,.74));`
-      :kind==='glass'?`float crack=stress*(1.-smoothstep(.095,.45,abs(fract(6.4*atan(wearPoint.y-.71,wearPoint.x-.45)+wearPoint.z*7.)-.5)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.43,.45),clamp(crack*.77+gouge*.82,0.,.76));diffuseColor.a=max(diffuseColor.a,crack*.89);`
+      :kind==='glass'?`float crack=fracture;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.61,.64),clamp(crack+gouge*.55,0.,.86));diffuseColor.a=max(diffuseColor.a,crack*.72);`
       : 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.058,.06),abrasion*.55);'}
    `);
    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.88,clamp(abrasion+gouge,0.,1.));');
+   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
+    #ifdef USE_CLEARCOAT
+     material.clearcoat*=1.-clamp(abrasion*.70+gouge,0.,1.);material.clearcoatRoughness=mix(material.clearcoatRoughness,.65,abrasion);
+    #endif
+    `);
    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=1.-stress*.82;');
  };
  mat.customProgramCacheKey=()=>prevKey+'/wear/'+kind;mat.needsUpdate=true;

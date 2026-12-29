@@ -234,3 +234,33 @@ test('Honda Civic cockpit retains native dash, seats and steering wheel with wor
  fx.select('bmw');assert.ok(!native.visible);
  fx.reset();assert.equal(gauge.userData.kmh,0);
 });
+
+test('paint stack distinguishes enamel, glazing and rubber without high-cost transmission or NPC clearcoat', async()=>{
+ const {finishVehicleSurface}=await import('../src/vehiclefinish.ts');
+ const surface=(name)=>{const a=new T.MeshStandardMaterial({color:'#3c5159'});a.name=name;return a;};
+ const paint=surface('Paint'),hero=finishVehicleSurface(paint,false),traffic=finishVehicleSurface(paint,false,false),software=finishVehicleSurface(paint,true);
+ assert.ok(hero.isMeshPhysicalMaterial&&hero.clearcoat===1&&hero.clearcoatRoughness<hero.roughness);
+ assert.notEqual(hero,paint);assert.equal(paint.isMeshPhysicalMaterial,undefined);
+ assert.ok(traffic.isMeshStandardMaterial&&!traffic.isMeshPhysicalMaterial);
+ assert.ok(software.isMeshPhongMaterial);
+ const softGlass=surface('bmwcar_glass1');softGlass.transparent=true;softGlass.opacity=.85;
+ const original=new T.MeshPhysicalMaterial({color:'#71858c',transparent:true,opacity:.85,transmission:.65});original.name=softGlass.name;
+ const glass=finishVehicleSurface(original,false),tire=finishVehicleSurface(surface('Tyre'),false);
+ assert.equal(glass.transmission,0);assert.equal(original.transmission,.65);assert.ok(glass.transparent);
+ assert.ok(tire.roughness>.74&&tire.metalness===0&&glass.roughness<.18);
+ assert.ok(finishVehicleSurface(surface('Tyre'),true).shininess<software.shininess);
+});
+
+test('winter finish and localized damage compose on clearcoat without additional meshes and reset as one state',async()=>{
+ const {coat}=await import('../src/snowfx.ts'),{installWear,damageState}=await import('../src/damagefx.ts');
+ const mat=new T.MeshPhysicalMaterial({clearcoat:1}),snow={value:.5},warm={value:.25},dam=damageState(),frame=new T.Matrix4();
+ coat(mat,frame,snow,false,warm);installWear(mat,frame,dam,'paint');
+ const shader={uniforms:{},vertexShader:T.ShaderLib.physical.vertexShader,fragmentShader:T.ShaderLib.physical.fragmentShader};
+ mat.onBeforeCompile(shader,{});
+ assert.equal(shader.uniforms.fxWarm,warm);assert.equal(shader.uniforms.fxSnow,snow);assert.equal(shader.uniforms.damageCount,dam.active);
+ assert.match(shader.fragmentShader,/material\.clearcoat\*=1\.-snowMask/);assert.match(shader.fragmentShader,/float thaw/);
+ assert.match(shader.fragmentShader,/clearcoatRoughness=mix/);
+ const glass=new T.MeshPhongMaterial(),frag={uniforms:{},vertexShader:T.ShaderLib.phong.vertexShader,fragmentShader:T.ShaderLib.phong.fragmentShader};
+ installWear(glass,frame,dam,'glass');glass.onBeforeCompile(frag,{});
+ assert.match(frag.fragmentShader,/vec2 cp=uv-/);assert.match(frag.fragmentShader,/atan\(cp\.y,cp\.x\)/);
+});
