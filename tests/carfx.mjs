@@ -374,3 +374,23 @@ test('powder rejects smoothed vertical bumpers and keeps patchy low-opacity road
    assert.doesNotMatch(sh.fragmentShader,/\.44,\.47,\.51/);
  }
 });
+
+test('cheap 330i rear plate recess and painted fascia calibrate only local direct specular',async()=>{
+ const {coat}=await import('../src/snowfx.ts'),{enamelOptics}=await import('../src/vehiclefinish.ts');
+ const frame=new T.Matrix4(),snow={value:0};
+ for(const [name,cheap] of [['bmwcar_body1',true],['bmwcar_bodykit1',true],['bmwcar_hood1',true],['Paint',true],['bmwcar_body1',false]]){
+   const mat=cheap?new T.MeshPhongMaterial():new T.MeshPhysicalMaterial();mat.name=name;
+   coat(mat,frame,snow,false);enamelOptics(mat,false);
+   const p=cheap?T.ShaderLib.phong:T.ShaderLib.physical;
+   const sh={uniforms:{},vertexShader:p.vertexShader,fragmentShader:p.fragmentShader};mat.onBeforeCompile(sh,{});
+   const scoped=cheap&&(name==='bmwcar_body1'||name==='bmwcar_bodykit1');
+   assert.equal(sh.fragmentShader.includes('reflectedLight.directSpecular*=1.-rearRecess'),scoped);
+   if(scoped){
+     assert.match(sh.fragmentShader,/smoothstep\(2\.07,2\.155,-fxObjectP\.z\)/);
+     assert.match(sh.fragmentShader,/1\.-smoothstep\(\.875,\.945,fxObjectP\.y\)/);
+     assert.match(sh.fragmentShader,/rearRecess\*\(1\.-grazing\)\*\.72/);
+     assert.doesNotMatch(sh.fragmentShader,/reflectedLight\.directDiffuse\*=/);
+     assert.ok(sh.fragmentShader.includes('#include <envmap_fragment>'));
+   }
+ }
+});

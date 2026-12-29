@@ -51,8 +51,21 @@ export function enamelOptics(mat:Finish,pane:boolean){
   // a nearly opaque .85 tint. Keep its reversible cockpit opacity state, and
   // angle-correct the exterior without putting glass over the actual dash.
   const nativeTint=pane&&mat.name==='bmwcar_glass1';
+  const nativeRearLacquer=mat instanceof T.MeshPhongMaterial&&
+    /^(bmwcar_body1|bmwcar_bodykit1)$/.test(mat.name);
   mat.onBeforeCompile=function(sh,r){
     before.call(this,sh,r);
+    if(nativeRearLacquer)sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+      // Authored rear plate recess / lower painted fascia, not chrome. The
+      // fallback's single Phong lobe has too much face-on white direct
+      // specular here (the native GLB uses a .382 dielectric specular factor).
+      // At grazing angles retain the lacquer highlight. Leave diffuse paint,
+      // environment probe, metal trim, native maps and lamps alone.
+      float rearRecess=smoothstep(2.07,2.155,-fxObjectP.z)*smoothstep(.48,.57,fxObjectP.y)*
+        (1.-smoothstep(.875,.945,fxObjectP.y))*smoothstep(.35,.80,-normalize(fxUpNormal).z);
+      float grazing=smoothstep(.18,.70,1.-abs(dot(normal,normalize(vViewPosition))));
+      reflectedLight.directSpecular*=1.-rearRecess*(1.-grazing)*.72;
+    `);
     sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 eyeRay=normalize(vViewPosition);
       float mu=saturate(abs(dot(eyeRay,normal)));
@@ -86,7 +99,7 @@ export function enamelOptics(mat:Finish,pane:boolean){
       #endif
       #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey=()=>key+'/fixture-optics-v1'+(nativeTint?'g':'p');mat.needsUpdate=true;
+  mat.customProgramCacheKey=()=>key+'/fixture-optics-v2'+(nativeTint?'g':nativeRearLacquer?'r':'p');mat.needsUpdate=true;
 }
 
 // The original 330i GLB bakes an immutable '0' into its shared diffuse AND
