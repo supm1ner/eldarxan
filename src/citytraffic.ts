@@ -14,7 +14,7 @@ export type CityTrafficVehicle={
   x:number;z:number;yaw:number;speed:number;brake:boolean;indicator:number;
   vx:number;vz:number;rate:number;reaction:number;recovering:boolean;
   roadId:string;s:number;dir:1|-1;lane:number;desired:number;personality:number;
-  next?:Arc;turns:number;stalled:number;maneuver:number;
+  next?:Arc;turns:number;stalled:number;maneuver:number;laneCooldown:number;laneSignal:number;
 };
 export type CityTrafficPlayer={
   x:number;z:number;yaw:number;vx:number;vz:number;rate:number;
@@ -23,7 +23,12 @@ export type CityTrafficPlayer={
 };
 export type CityTrafficImpact={trafficIndex:number;severityClosing:number;
   nx:number;north:number;playerSide:number;trafficZone:"front"|"side"|"rear";trafficSide:number};
-const COUNT=28;
+export const CITY_TRAFFIC_COUNT=28;
+// A fully faded actor outside the visibility box and camera rebase margin
+// may be streamed. Keep the 28 existing render meshes/physics slots.
+export const CITY_TRAFFIC_VISIBLE=260;
+export const CITY_TRAFFIC_RECYCLE=420;
+const COUNT=CITY_TRAFFIC_COUNT,STREAM_NEAR=430,STREAM_FAR=595;
 const shapes:Record<CollisionModel,readonly[number,number,number,number]>={bmw:[.94,2.36,.22,.19],sedan:[.927,2.27,.22,.20],wagon:[.943,2.30,.23,.20],van:[.965,2.30,.25,.19]};
 const kind=(i:number):CollisionModel=>i%7===0?"van":i%3===0?"wagon":"sedan";
 const dim=(s:Shape)=>typeof s==="string"?shapes[s]:s;
@@ -87,6 +92,18 @@ function chooseNext(v:CityTrafficVehicle,r:CityRoad):Arc|undefined {
   // Most vehicles continue around the ring or along a radial; varied choices
   // sometimes turn into district streets instead of looping one segment.
   const suitable=aims.filter(a=>a.angle<2.15);
+  const continuation=aims.filter(a=>a.same);
+  // A fast multi-lane ring is an actual through road. Only the appropriate
+  // exit-side lane may occasionally branch at a junction.
+  if(r.kind==="mkad"&&continuation.length){
+    const exits=suitable.filter(a=>{
+      if(a.same)return false;
+      const right=turnAt(r,v.dir,a.arc)>0;
+      return right?v.lane>=laneCount(r)-2:v.lane===0;
+    });
+    const main=exits.length&&rng()<.07?exits:continuation;
+    return main[Math.floor(rng()*main.length)].arc;
+  }
   const pick=(rng()<.72&&straight.length?straight:suitable.length?suitable:aims);
   return pick[Math.floor(rng()*pick.length)].arc;
 }
@@ -100,53 +117,127 @@ function trafficZone(yaw:number,nx:number,north:number,rx:number,rz:number){
 function respond(v:CityTrafficVehicle,r:ContactVelocity,closing:number){
   v.vx=clamp(r.vx,-55,55);v.vz=clamp(-r.vz,-55,55);
   v.speed=Math.hypot(v.vx,v.vz);v.rate=clamp(r.rate,-2.15,2.15);
-  v.reaction=Math.max(v.reaction,clamp(.42+closing*.072,.42,2.1));v.recovering=true;v.maneuver=0;v.stalled=0;v.brake=true;
+  v.reaction=Math.max(v.reaction,clamp(.42+closing*.072,.42,2.1));v.recovering=true;v.maneuver=0;v.laneCooldown=2;v.laneSignal=0;v.stalled=0;v.brake=true;
 }
 function body(v:CityTrafficVehicle,px:number,pz:number){
   const [w,l]=shapes[kind(v.id)],mass=vehicleMass(kind(v.id));
   return {vx:v.vx,vz:-v.vz,rate:v.rate,mass,inertia:bodyInertia(mass,w,l),rx:px-v.x,rz:pz+v.z};
 }
-function findStartCandidates(center:CityPoint,minimum:number,maximum:number){
-  const candidates:{road:CityRoad,s:number,dir:1|-1,lane:number,p:ReturnType<typeof lanePose>,distance:number}[]=[];
-  for(const r of driveRoads){
-    if(Math.hypot(Math.max(r.limits.minX-center.x,0,center.x-r.limits.maxX),Math.max(r.limits.minZ-center.z,0,center.z-r.limits.maxZ))>maximum+24)continue;
-    for(let s=25;s<r.length-20;s+=34)for(const dir of [-1,1] as const){
-      for(let lane=0;lane<Math.min(3,laneCount(r));lane++){
-        const p=lanePose(r,s,dir,lane),d=length(p,center);
-        if(d>=minimum&&d<=maximum)candidates.push({road:r,s,dir,lane,p,distance:d});
+type SpawnCandidate={
+  road:CityRoad;s:number;dir:1|-1;lane:number;p:ReturnType<typeof lanePose>;
+  distance:number;along:number;heading:number;alongVelocity:number;corridor:boolean;
+};
+type Candidates=readonly SpawnCandidate[];
+type Corridor={road:CityRoad;tx:number;tz:number};
+function corridorAt(center:CityPoint):Corridor|undefined{
+  const p=projectRoad(center);if(!p)return;
+  const road=cityRoad(p.roadId)!;
+  // Access lanes are for parking, not through traffic.
+  if(road.kind==="access")return;
+  return {road,tx:p.tangent.x,tz:p.tangent.z};
+}
+function lanePace(road:CityRoad,lane:number,personality:number,pace:number){
+  const n=laneCount(road),outer=lane/Math.max(1,n-1);
+  const bias=n>=3?.09*(.5-outer):0;
+  return roadSpeed(road)*(pace+bias)*(personality===0&&n>=4?.98:1);
+}
+function findStartCandidates(center:CityPoint,minimum:number,maximum:number,incoming:boolean){
+  const candidates:SpawnCandidate[]=[],corridor=corridorAt(center);
+  for(const [index,r] of driveRoads.entries()){
+    if(Math.hypot(Math.max(r.limits.minX-center.x,0,center.x-r.limits.maxX),Math.max(r.limits.minZ-center.z,0,center.z-r.limits.maxZ))>maximum+26)continue;
+    const edge=Math.max(24,r.width*.88),n=laneCount(r);
+    for(const dir of [-1,1] as const)for(let lane=0;lane<n;lane++){
+      const period=incoming?24:21,phase=((index*19+lane*11+(dir>0?13:0))%period);
+      for(let s=edge+phase;s<r.length-edge;s+=period){
+        const p=lanePose(r,s,dir,lane),dx=p.x-center.x,dz=p.z-center.z,d=Math.hypot(dx,dz);
+        if(d<minimum||d>maximum)continue;
+        const tx=Math.sin(p.yaw),tz=-Math.cos(p.yaw),radial=(dx*tx+dz*tz)/d;
+        // Incoming traffic must actually travel towards the scene.
+        if(incoming&&radial>-.36)continue;
+        candidates.push({road:r,s,dir,lane,p,distance:d,
+          along:corridor?dx*corridor.tx+dz*corridor.tz:dx,
+          heading:corridor?tx*corridor.tx+tz*corridor.tz:tx,
+          alongVelocity:radial,corridor:!!corridor&&(r.id===corridor.road.id||
+             r.name===corridor.road.name&&r.kind===corridor.road.kind)});
       }
     }
   }
-  return candidates.sort((a,b)=>a.distance-b.distance);
+  return candidates;
+}
+function safeSeed(c:SpawnCandidate,pace:number,id:number,vehicles:readonly CityTrafficVehicle[],player?:CityTrafficPlayer){
+  const tx=Math.sin(c.p.yaw),tz=-Math.cos(c.p.yaw);
+  if(player&&Math.hypot(c.p.x-player.x,c.p.z-player.z)<50)return false;
+  for(const o of vehicles){
+    if(!o.active||o.id===id)continue;
+    const dx=o.x-c.p.x,dz=o.z-c.p.z,d=Math.hypot(dx,dz);
+    if(d>90)continue;
+    if(d<7.5)return false;
+    const along=dx*tx+dz*tz,across=dx*(-tz)+dz*tx,lead=o.vx*tx+o.vz*tz;
+    if(Math.cos(wrap(o.yaw-c.p.yaw))>.78&&Math.abs(across)<2.1){
+      // Real front/rear speed and metre headway.
+      const speed=lanePace(c.road,c.lane,id%4,pace);
+      const closing=along>=0?Math.max(0,speed-lead):Math.max(0,lead-speed);
+      if(Math.abs(along)<Math.max(23,(along>=0?speed:lead)*1.12)+7+closing*.85)return false;
+    }
+  }
+  return true;
 }
 
 export class CityTraffic {
  readonly vehicles:CityTrafficVehicle[]=[];
- private cursor=0;
  private recycleTimer=0;
+ private streamRound=0;
  constructor(center:CityPoint,generationBase=0){
    for(let i=0;i<COUNT;i++)this.vehicles.push({
      id:i,generation:generationBase,active:false,x:0,z:0,yaw:0,speed:0,brake:false,indicator:0,vx:0,vz:0,rate:0,
-     reaction:0,recovering:false,roadId:"",s:0,dir:1,lane:0,desired:0,personality:i%4,turns:0,stalled:0,maneuver:0,
+     reaction:0,recovering:false,roadId:"",s:0,dir:1,lane:0,desired:0,personality:i%4,turns:0,stalled:0,maneuver:0,laneCooldown:0,laneSignal:0,
    });
-   const options=findStartCandidates(center,42,700);
+   const options=findStartCandidates(center,46,435,false);
    for(const v of this.vehicles)this.spawn(v,center,options,true);
  }
- private spawn(v:CityTrafficVehicle,center:CityPoint,options:ReturnType<typeof findStartCandidates>,initial=false) {
+ private spawn(v:CityTrafficVehicle,center:CityPoint,options:Candidates,initial=false,player?:CityTrafficPlayer) {
    if(!options.length)return false;
    const rng=random((v.id+1)*12923+(v.generation+1)*517879);
-   // Initial distribution has several nearby cars and the remainder farther
-   // down the connecting roads. Recycling is always out of visible range.
-   const cap=initial?Math.min(options.length,Math.max(16,(v.id+1)*12)):options.length;
-   for(let attempts=0;attempts<Math.min(cap,60);attempts++){
-     const c=options[(Math.floor(rng()*cap)+attempts*7)%cap];
-     if(length(c.p,center)<(initial?42:390))continue;
-     if(this.vehicles.some(other=>other!==v&&other.active&&length(other,c.p)<10))continue;
-     if(!valid(v,c.p.x,c.p.z,c.p.yaw))continue;
-     const pace=[.68,.84,1,1.15][v.personality]*(.94+.12*rng()),speed=roadSpeed(c.road)*pace*.85;
+   const primary=initial?v.id%5!==4:this.streamRound%5!==4;
+   // Split the entry pool across the visible corridor in both directions
+   // before/after focus, use every lane, and stagger longitudinal gaps.
+   const direction=initial?(Math.floor(v.id/2)%2===0?1:-1):0;
+   const side=initial?(v.id%2===0?1:-1):0;
+   const targetDistance=initial?
+      (v.id<20?62+((v.id*79)%156):225+((v.id*61)%156)):
+      STREAM_NEAR+25+((v.id*61+v.generation*23)%105);
+   const preferCorridor=options.some(c=>c.corridor)&&primary,alternate=options.some(c=>!c.corridor);
+   const pace=[.68,.84,1,1.15][v.personality]*(.94+.12*rng());
+   const laneLoads=new Map<string,number>(),flows=[0,0],fronts=[0,0],focusCorridor=corridorAt(center);
+   for(const o of this.vehicles){
+     if(!o.active||o===v||Math.hypot(o.x-center.x,o.z-center.z)>650)continue;
+     const r=cityRoad(o.roadId);if(!r)continue;
+     const key=r.name+":"+o.dir+":"+o.lane;laneLoads.set(key,(laneLoads.get(key)??0)+1);
+     if(!focusCorridor||r.name!==focusCorridor.road.name)continue;
+     const c=Math.sin(o.yaw)*focusCorridor.tx-Math.cos(o.yaw)*focusCorridor.tz;
+     flows[c>0?0:1]++;
+     const a=(o.x-center.x)*focusCorridor.tx+(o.z-center.z)*focusCorridor.tz;
+     fronts[a>0?0:1]++;
+   }
+   const ranked=options.map(c=>{
+     const h=c.heading>0?0:1,a=c.along>0?0:1;
+     const lane=laneLoads.get(c.road.name+":"+c.dir+":"+c.lane)??0;
+     const mismatch=(preferCorridor&&!c.corridor?125:!preferCorridor&&c.corridor&&alternate?45:0);
+     const preferredLane=kind(v.id)==="van"?laneCount(c.road)-1:
+       Math.round((1-v.personality/3)*(laneCount(c.road)-1));
+     const lanePenalty=Math.abs(c.lane-preferredLane)*(kind(v.id)==="van"?5:1.75);
+     const score=mismatch+Math.abs(c.distance-targetDistance)*.32
+       +lane*11+lanePenalty+(c.corridor?Math.abs(c.heading-direction)*12+
+       Math.abs((c.along>0?1:-1)-side)*(initial?16:0)+flows[h]*4.8+fronts[a]*4.5:0)
+       +(initial?0:c.alongVelocity*9)+rng()*31;
+     return {c,score};
+   }).sort((a,b)=>a.score-b.score);
+   for(const {c} of ranked){
+     if(!safeSeed(c,pace,v.id,this.vehicles,player)||!valid(v,c.p.x,c.p.z,c.p.yaw))continue;
+     const speed=lanePace(c.road,c.lane,v.personality,pace)*.91;
      Object.assign(v,{generation:v.generation+1,active:true,x:c.p.x,z:c.p.z,yaw:c.p.yaw,
        speed,vx:Math.sin(c.p.yaw)*speed,vz:-Math.cos(c.p.yaw)*speed,rate:0,reaction:0,recovering:false,brake:false,indicator:0,
-       roadId:c.road.id,s:c.s,dir:c.dir,lane:c.lane,desired:pace,next:undefined,turns:0,stalled:0,maneuver:0});
+       roadId:c.road.id,s:c.s,dir:c.dir,lane:c.lane,desired:pace,next:undefined,turns:0,stalled:0,maneuver:0,laneCooldown:0,laneSignal:0});
      return true;
    }
    return false;
@@ -194,6 +285,7 @@ export class CityTraffic {
  }
  private motion(v:CityTrafficVehicle,player:CityTrafficPlayer,dt:number){
    const r=cityRoad(v.roadId);if(!r)return;
+   v.laneCooldown=Math.max(0,v.laneCooldown-dt);
    if(v.reaction<=0&&(v.stalled>.26||v.maneuver>0)&&this.freeManeuver(v,dt))return;
    v.s=nearProjection(v,r);
    const remaining=v.dir>0?r.length-v.s:v.s;
@@ -202,12 +294,13 @@ export class CityTraffic {
    const turning=!!v.next&&Math.abs(turnAt(r,v.dir,v.next))>.38;
    if(remaining<3.1&&v.next&&(!turning||length(v,endpoint)<6)){
      v.roadId=v.next.road.id;v.dir=v.next.dir;v.s=v.dir>0?0:v.next.road.length;
-     v.lane=turning?0:Math.min(v.lane,laneCount(v.next.road)-1);v.next=undefined;v.turns++;
+     v.lane=turning?0:Math.min(v.lane,laneCount(v.next.road)-1);v.next=undefined;v.turns++;v.laneSignal=0;
    }
    const road=cityRoad(v.roadId)!;
    const remain=v.dir>0?road.length-v.s:v.s;
    if(remain<65&&!v.next)v.next=chooseNext(v,road);
    const tangent=lanePose(road,v.s,v.dir,v.lane);
+   if(v.laneSignal&&length(tangent,v)<.42&&Math.abs(wrap(tangent.yaw-v.yaw))<.075)v.laneSignal=0;
    let blockedRecovery=false;
    if(v.recovering&&v.reaction<=0){
      const forward={x:Math.sin(tangent.yaw),z:-Math.cos(tangent.yaw)},right={x:-forward.z,z:forward.x};
@@ -239,7 +332,7 @@ export class CityTraffic {
    }
    const tx=Math.sin(v.yaw),tz=-Math.cos(v.yaw);
    const aim=heading(target.x-v.x,target.z-v.z),error=wrap(aim-v.yaw);
-   let desired=blockedRecovery?2.0:roadSpeed(road)*v.desired;
+   let desired=blockedRecovery?2.0:lanePace(road,v.lane,v.personality,v.desired);
    if(next&&remain<55){
      const end=lanePose(road,v.dir>0?road.length:0,v.dir,v.lane);
      const begin=lanePose(next.road,next.dir>0?0:next.road.length,next.dir,Math.min(v.lane,laneCount(next.road)-1));
@@ -249,19 +342,59 @@ export class CityTraffic {
        v.indicator=turn>0?1:-1;
      }else v.indicator=0;
    }else v.indicator=0;
-   // Following and junction yielding use actual moving vehicles and player
-   // coordinates. They are not animated rails through one another.
+   // Anticipatory following: stopping distance is set by metres and the
+   // actual closing speed. Brake before a stopped car rather than relying
+   // on a two-second gap formula that reacts too late at MKAD speeds.
    const obstacles=[...this.vehicles.filter(o=>o.active&&o!==v),{...player,speed:Math.hypot(player.vx,player.vz),id:-1}];
+   let leadBlock:number|undefined,leadGap=Infinity;
+   const lookFar=Math.max(72,35+v.speed*4);
    for(const o of obstacles){
-     const dx=o.x-v.x,dz=o.z-v.z;if(Math.abs(dx)>70||Math.abs(dz)>70)continue;
+     const dx=o.x-v.x,dz=o.z-v.z;if(Math.abs(dx)>lookFar||Math.abs(dz)>lookFar)continue;
      const advance=dx*tx+dz*tz,lateral=dx*(-tz)+dz*tx;
-     if(advance>0&&advance<Math.max(18,v.speed*2.7)&&Math.abs(lateral)<2.15){
-       const lead=o.vx*tx+o.vz*tz,safe=Math.max(0,(advance-5.1)/(1.15+(3-v.personality)*.14));
-       desired=Math.min(desired,Math.max(0,lead)+safe*.42,safe+Math.max(0,lead*.55));
+     if(advance>0&&advance<lookFar&&Math.abs(lateral)<2.06){
+       const lead=Math.max(0,o.vx*tx+o.vz*tz),headway=1.15+(3-v.personality)*.14;
+       const gap=Math.max(0,advance-6.1),closing=Math.max(0,v.speed-lead);
+       const brakingLimit=Math.sqrt(lead*lead+2*3.35*gap);
+       const following=lead+Math.max(0,gap-lead*headway)/headway;
+       const limit=Math.max(0,Math.min(brakingLimit,following,lead+gap*.68));
+       if(limit<desired){desired=limit;if(closing>1.5||lead+5<lanePace(road,v.lane,v.personality,v.desired)){leadBlock=o.id;leadGap=advance;}}
      }
-     if(remain<25&&Math.hypot(dx,dz)<11&&advance>-.8&&advance<10&&Math.abs(wrap(o.yaw-v.yaw))>.63&&o.id<v.id)
-       desired=Math.min(desired,Math.max(0,(Math.hypot(dx,dz)-6)*1.2));
+     // Opposite carriageways of the same ring never yield to each other.
+     // Only cars genuinely crossing a different road at a junction defer.
+     const crossing="roadId" in o&&o.roadId!==road.id&&cityRoad(o.roadId)?.name!==road.name;
+     const turns=next&&Math.abs(turnAt(road,v.dir,next))>.38;
+     if(crossing&&turns&&remain<32&&Math.hypot(dx,dz)<14&&advance>-.8&&advance<14&&Math.abs(wrap(o.yaw-v.yaw))>.63)
+       desired=Math.min(desired,Math.max(0,(Math.hypot(dx,dz)-8)*1.0));
    }
+   // A turning car yields before the shoulder of a wide destination road.
+   if(next&&remain<Math.max(65,next.road.width+32)&&Math.abs(turnAt(road,v.dir,next))>.38){
+     const end=sampleRoad(road.id,v.dir>0?road.length:0)!.point;
+     const stopLine=next.road.width*.5+5,entryTime=Math.max(0,remain-stopLine)/Math.max(4,v.speed);
+     const conflict=obstacles.some(o=>{
+       if(!("roadId" in o)||o.roadId===road.id||cityRoad(o.roadId)?.name===road.name)return false;
+       const dx=end.x-o.x,dz=end.z-o.z,d=Math.hypot(dx,dz);
+       if(d>Math.max(35,Math.hypot(o.vx,o.vz)*4.0))return false;
+       const toward=(o.vx*dx+o.vz*dz)/Math.max(1,d);
+       return d<next.road.width*.74+6||toward>1&&d/toward<entryTime+3.1;
+     });
+     if(conflict&&remain>stopLine-2)desired=Math.min(desired,Math.sqrt(Math.max(0,2*3.1*(remain-stopLine))));
+   }
+   // Pass only on a safe adjacent MKAD lane. Existing swept steering moves
+   // the car smoothly; never snap to a lane center or overtake near a turn.
+   if(road.kind==="mkad"&&leadBlock!==undefined&&leadGap<Math.max(68,v.speed*2.7)&&
+     !v.recovering&&!v.laneSignal&&v.reaction<=0&&!v.laneCooldown&&remain>112&&Math.abs(error)<.18){
+     const choices=[v.lane-1,v.lane+1].filter(l=>l>=0&&l<laneCount(road));
+     for(const lane of choices){
+       const dest=lanePose(road,v.s,v.dir,lane),delta=(dest.x-v.x)*(-tz)+(dest.z-v.z)*tx;
+       const safe=obstacles.every(o=>{
+         const dx=o.x-v.x,dz=o.z-v.z,a=dx*tx+dz*tz,c=dx*(-tz)+dz*tx,otherSpeed=Math.max(0,o.vx*tx+o.vz*tz);
+         return Math.abs(c-delta)>2.35||a>Math.max(24,v.speed*1.35)||a<-Math.max(24,otherSpeed*1.6);
+       });
+       if(!safe)continue;
+       v.laneSignal=lane>v.lane?1:-1;v.lane=lane;v.laneCooldown=4+v.personality*.6;break;
+     }
+   }
+   if(v.laneSignal&&v.reaction<=0)v.indicator=v.laneSignal;
    // Keep impacts as real world velocity for a measured interval, then let
    // the tyres and AI regain the route. No set-position to a lane centre.
    const prevX=v.x,prevZ=v.z,prevYaw=v.yaw;
@@ -347,14 +480,24 @@ export class CityTraffic {
    for(const v of this.vehicles)if(v.active)this.motion(v,player,dt);
    for(const v of this.vehicles){const hit=this.playerContact(player,v);if(hit)impacts.push(hit);}
    for(let i=0;i<this.vehicles.length;i++)for(let j=i+1;j<this.vehicles.length;j++)this.npcContacts(this.vehicles[i],this.vehicles[j]);
-   // Reuse only far-away slots. A hit can never teleport a visible NPC.
+   // Prioritize an unseen departing actor instead of a useful inbound
+   // vehicle. New candidates are installed outside the same safe halo.
    this.recycleTimer-=dt;
    if(this.recycleTimer<=0){
-     this.recycleTimer=.38;
-     const v=this.vehicles[this.cursor++%COUNT];
-     if(!v.active||Math.hypot(v.x-focus.x,v.z-focus.z)>1120){
-       const candidates=findStartCandidates(focus,430,780);
-       this.spawn(v,focus,candidates,false);
+     this.recycleTimer=.23;
+     const safe=this.vehicles.map(v=>{
+       const dx=v.x-focus.x,dz=v.z-focus.z,d=Math.hypot(dx,dz);
+       const outbound=d>1?(v.vx*dx+v.vz*dz)/d:0;
+       const farPlayer=Math.hypot(v.x-player.x,v.z-player.z)>CITY_TRAFFIC_RECYCLE;
+       const allowed=!v.active||d>CITY_TRAFFIC_RECYCLE&&farPlayer&&
+         (outbound>3||d>STREAM_FAR+55||v.reaction>0&&d>STREAM_FAR);
+       return {v,d,allowed,score:(!v.active?1e6:0)+d+Math.max(0,outbound)*7};
+     }).filter(o=>o.allowed).sort((a,b)=>b.score-a.score);
+     if(safe.length){
+       const candidates=findStartCandidates(focus,STREAM_NEAR,STREAM_FAR,true);
+       for(const entry of safe.slice(0,3)){
+         if(this.spawn(entry.v,focus,candidates,false,player)){this.streamRound++;break;}
+       }
      }
    }
    return impacts;
