@@ -1,4 +1,5 @@
 import { pavement } from "./asphalt";
+import { highwayStations } from "./night-atmosphere";
 import { winterStages } from "./winter";
 import { cafeOffset, driveRightAt } from "./route.ts";
 import { loadUrbanAssets, repeatTexture, urbanProp, type UrbanAssets } from "./urbanassets";
@@ -465,14 +466,14 @@ function* buildWorld(scene: T.Scene, kit:T.Group, software:boolean,assets?:Urban
   const roadLamps=[new T.PointLight(0xffc48d,240,30,2),new T.PointLight(0xdce9f9,270,30,2)];
   road.add(...roadLamps);
   function localRoadLights(distance:number){
-    const base=Math.round(distance/24)*24;
+    const stations=highwayStations(distance);
     for(let i=0;i<2;i++){
-      const s=i===0?-1:1,fixture=roadLamps[i];
-      const edge=s<0?-8.35:driveRightAt(base)+.35;
-      fixture.position.set(edge-s*2.,8.42,distance-base);
+      const s=i===0?-1:1,fixture=roadLamps[i],{station,fade}=stations[i];
+      const edge=s<0?-8.35:driveRightAt(station)+.35;
+      fixture.position.set(edge-s*2.,8.42,distance-station);
       // The exact fixture may be absent over a service-station access.
       // Keep compiled light counts fixed; vary intensity instead.
-      fixture.intensity=(s<0||Math.abs(cafeOffset(base))>27)?(i===0?265:300):0;
+      fixture.intensity=(s<0||Math.abs(cafeOffset(station))>27)?(i===0?295:320)*fade:0;
     }
   }
   localRoadLights(0);

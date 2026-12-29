@@ -106,7 +106,7 @@ test("the detail pass preserves a strict small-vehicle triangle budget",()=>{
  }
 });
 
-import {projectParcels,lampMood,practicalLight,HORIZON_MIN,HORIZON_MAX,HORIZON_ELEVATION} from "../src/night-atmosphere.ts";
+import {projectParcels,lampMood,practicalLight,highwayStations,HORIZON_MIN,HORIZON_MAX,HORIZON_ELEVATION} from "../src/night-atmosphere.ts";
 import {cityChunks} from "../src/citygeometry.ts";
 import {sampleRoad} from "../src/citymap.ts";
 
@@ -142,5 +142,15 @@ test("practical lamps keep stable colors and power, rebase scene coordinates and
    assert.ok(facade.vertexShader.includes("streetWash"));assert.ok(ground.fragmentShader.includes("streetWash"));
    assert.ok(facade.vertexShader.includes("practicalLamps["+n+"]"));
    lighting.update([],500);assert.ok(lighting.lamps.every(p=>p.w===0));
+ }
+});
+
+test("highway practical sources cross a fixture station without teleporting light",()=>{
+ for(const d of [-48,-24,0,24,48,240]){
+   const a=highwayStations(d-.001),b=highwayStations(d+.001);
+   const stayed=a.findIndex((q,i)=>q.station===b[i].station);
+   assert.ok(stayed>=0);
+   assert.equal(a[stayed].fade,b[stayed].fade);
+   assert.ok(a[1-stayed].fade<.00001&&b[1-stayed].fade<.00001);
  }
 });
