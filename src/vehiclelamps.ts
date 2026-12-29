@@ -69,3 +69,31 @@ export function lensOptics(mat:Finish){
  };
  mat.customProgramCacheKey=()=>key+'/moulded-optic';mat.needsUpdate=true;
 }
+
+// The original emission atlas covers both front and rear light guides. Their
+// actual car-space positions determine whether a brake or headlight is active.
+export function bmwLuminaire(mat:Finish,frame:T.Matrix4,channels:{value:T.Vector3}){
+ const prior=mat.onBeforeCompile,key=mat.customProgramCacheKey(),name=mat.name,emitter=name==='bmwcar_emissive1',tail=name==='red_glass';
+ mat.onBeforeCompile=function(shader,renderer){
+   prior.call(this,shader,renderer);
+   shader.uniforms.unitLampFrame={value:frame};shader.uniforms.lampChannels=channels;
+   shader.vertexShader='uniform mat4 unitLampFrame; varying vec3 lampP;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlampP=(unitLampFrame*vec4(transformed,1.)).xyz;');
+   shader.fragmentShader='varying vec3 lampP; uniform vec3 lampChannels;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+       float isNose=step(0.,lampP.z);
+       ${emitter?`
+         float running=lampChannels.x*.73+.065;
+         float braking=lampChannels.y*2.7+lampChannels.x*.58+.035;
+         vec3 authored=diffuseColor.rgb;
+         vec3 warmLight=vec3(1.,.90,.73)*max(authored.r,max(authored.g,authored.b));
+         vec3 rearLight=mix(vec3(authored.r,authored.g*.33,authored.b*.25),vec3(max(authored.r,.17),authored.g*.11,authored.b*.075),lampChannels.y*.7);
+         totalEmissiveRadiance=mix(rearLight*braking,warmLight*running,isNose);
+       `:tail?`
+         float stopGlow=lampChannels.y*.22+lampChannels.x*.065;
+         totalEmissiveRadiance=vec3(.75,.018,.012)*stopGlow;
+       `:`totalEmissiveRadiance=vec3(.075,.070,.056)*lampChannels.x*.075;`}
+   `);
+ };
+ mat.customProgramCacheKey=()=>key+'/330i-lamp/'+name;mat.needsUpdate=true;
+}

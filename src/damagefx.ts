@@ -48,8 +48,11 @@ export function crushPoint(x:number,y:number,z:number,hits:readonly Hit[],out:T.
    if(hit.zone==='side'){
      const q=((x-.96*side)/.73)**2+((y-.70)/.73)**2+(z/1.49)**2;
      const f=falloff(q);
-     const crease=falloff(((z-.28)/.81)**2+((y-.91+.11*z)/.22)**2)*falloff(((x-.96*side)/.63)**2);
-     dx-=side*(.207*crush*f+.044*crush*crease);
+     const crease=falloff(((z-.28)/.81)**2+((y-.91+.11*z)/.17)**2)*falloff(((x-.96*side)/.63)**2);
+     // A fold at the upper edge of a concentrated side impact rather than
+     // uniform balloon warping. Narrowly supported, continuous at the seams.
+     const ridge=falloff(((z-.24)/.78)**2+((y-1.09+.13*z)/.19)**2)*falloff(((x-.96*side)/.63)**2);
+     dx-=side*(.207*crush*f+.055*crush*crease-.026*crush*crush*ridge);
      dy+=.038*crush*f*(y-.62);
      dz+=.045*crush*f*(z-.1);
    }else{
@@ -63,7 +66,10 @@ export function crushPoint(x:number,y:number,z:number,hits:readonly Hit[],out:T.
      dz-=end*.435*crush*f;
      dx+=(x-center)*.105*crush*f;
      const buckle=falloff(((x-center)/.93)**2+((y-.91)/.63)**2+((z*end-1.52)/.59)**2);
-     dy+=.105*crush*crush*buckle+.032*crush*f;
+     const shear=falloff(((x-center)/.92)**2+((y-.84)/.45)**2+((z*end-1.81-(x-center)*side*.24)/.268)**2);
+     // Collapsed front apron pushes a genuine broad ridge into the hood.
+     dz-=end*.032*crush*crush*shear;
+     dy+=.105*crush*crush*buckle+.032*crush*f+.032*crush*crush*shear;
    }
  }
  out.set(x+clamp(dx,-.26,.26),y+clamp(dy,-.075,.145),z+clamp(dz,-.49,.49));return out;
@@ -177,9 +183,9 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
         float taper=1.-smoothstep(.15,.48,abs(track.x+(seed-.5)*.78));
         float draw=smoothstep(.25,.57,wearNoise(vec2(track.x*9.,row*.42+float(i)*4.)));
         float rough=wearNoise(uv*vec2(5.5,16.)+float(i));
-        float a=smoothstep(.26,.75,mask*m.w*(.60+.58*rough));
+        float a=smoothstep(.18,.79,mask*m.w*(.42+.85*rough));
         abrasion=max(abrasion,a*(.54+.46*rough));
-        gouge=max(gouge,mask*stripe*taper*draw*smoothstep(.33,.76,seed)*smoothstep(.025,.4,m.w));
+        gouge=max(gouge,mask*stripe*taper*draw*smoothstep(.25,.78,seed)*smoothstep(.025,.4,m.w));
         stress=max(stress,mask*smoothstep(.36,.93,m.w));
         ${kind==='glass'?`// Fracture rays start at this contact, not at a fixed global coordinate.
         vec2 cp=uv-vec2((wearHash(vec2(float(i),7.))-.5)*.09,(wearHash(vec2(float(i),5.))-.5)*.065);
@@ -196,7 +202,9 @@ export function installWear(mat:Finish,frame:T.Matrix4,state:DamageState,kind:We
       }
    }
    ${kind==='paint'?`diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.080,.081,.079),abrasion*.72);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.36,.32),clamp(gouge*.88+abrasion*.17,0.,.74));`
+      // Fine bright exposed metal in a darker chipped primer/scuff bed.
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.27,.25),clamp(gouge*.94+abrasion*.21,0.,.74));
+      diffuseColor.rgb+=vec3(.045,.047,.045)*smoothstep(.35,.8,gouge);`
       :kind==='glass'?`float crack=fracture;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.61,.64),clamp(crack+gouge*.55,0.,.86));diffuseColor.a=max(diffuseColor.a,crack*.72);`
       : 'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.058,.06),abrasion*.55);'}
