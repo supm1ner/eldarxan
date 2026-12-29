@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import {insideDrivable,insideCityWalkable,sampleRoad} from "../src/citymap.ts";
+import {cityChunks,chunksNear,walkableCityExterior} from "../src/citygeometry.ts";
+import {avenueFootprint,avenuePlan,addAvenue} from "../src/cityavenue.ts";
+const spawn=sampleRoad("mkad:0",100).point;
+const nearby=chunksNear(cityChunks(),spawn.x,spawn.z,490);
+const dest=(q,x)=>({x:q.point.x+x*Math.cos(q.yaw),z:q.point.z-x*Math.sin(q.yaw)});
+function free(q){assert.ok(!insideDrivable(q),"road encroachment "+JSON.stringify(q));assert.ok(!insideCityWalkable(q,.22),"pedestrian encroachment "+JSON.stringify(q));assert.ok(walkableCityExterior(q,.30),"building encroachment");}
+test("finite ring contains a designed medium-distance streetscape with no blocked route",()=>{
+ const a=nearby.flatMap(c=>avenuePlan(c).rails);
+ const f=nearby.flatMap(c=>avenuePlan(c).fixtures);
+ const g=nearby.flatMap(c=>avenuePlan(c).gantries);
+ assert.ok(a.length>80);assert.ok(f.length>40);assert.ok(g.length>=1);
+ for(const side of [-1,1])for(const kind of ["trees","kiosk","shelter"])assert.ok(f.some(p=>p.kind===kind&&p.side===side));
+ assert.ok(g.some(q=>q.road.road.id==="mkad:0"&&Math.hypot(q.point.x-spawn.x,q.point.z-spawn.z)<72));
+ for(const q of a)for(const p of avenueFootprint(q.point,q.yaw,.3,q.length+.06))free(p);
+ for(const q of f)for(const p of avenueFootprint(q.point,q.yaw,q.kind==="trees"?5:q.kind==="shelter"?5.2:4.7,q.kind==="trees"?3.4:q.kind==="shelter"?2.7:3.45))free(p);
+ for(const q of g)for(const side of [-1,1])for(const p of avenueFootprint(dest(q,side*q.width*.5),q.yaw,.63,.66))free(p);
+});
+test("roadside details are two merged draws per occupied chunk with bounded geometry",()=>{
+ let count=0,calls=0;const mats={art:new T.MeshBasicMaterial(),sign:new T.MeshBasicMaterial()};
+ for(const c of nearby){
+  const scene=new T.Group(),geos=addAvenue(scene,c,mats);
+  assert.ok(scene.children.length<=2);assert.equal(scene.children.length,geos.length);calls+=geos.length;
+  for(const geo of geos){
+    const p=geo.attributes.position;const tris=(geo.index?.count??p.count)/3;count+=tris;
+    assert.ok(tris<20000);assert.ok(geo.boundingSphere&&Number.isFinite(geo.boundingSphere.radius));
+    if(geo.attributes.uv)assert.equal(geo.attributes.uv.count,p.count);
+    for(let i=0;i<p.count;i++)assert.ok(Number.isFinite(p.getX(i)+p.getY(i)+p.getZ(i)));
+    // No floor-level vertices occupy a driveable lane; overhead boards are at 6m+.
+    if(!geo.attributes.uv)for(let i=0;i<p.count;i+=3)if(p.getY(i)<5.5)assert.equal(insideDrivable({x:p.getX(i),z:p.getZ(i)}),false);
+  }
+  geos.forEach(g=>g.dispose());
+ }
+ assert.ok(count<85000);assert.ok(calls<=20);mats.art.dispose();mats.sign.dispose();
+});
