@@ -56,15 +56,23 @@ function buildStoreDistrict(p:Landmark){
     if(storeSolidSafe(p,t,.25))benches.push(t);
    }
  }
- const parcels=[[-47,51,25,19,14,2,11128], [47,57,26,21,17,0,7144],
-   [-66,74,27,19,21,0,19523], [61,80,27,21,21,1,22321],
-   [-36,100,34,21,32,1,23195], [3,117,32,22,35,0,27423],
-   [44,113,35,23,38,1,28577],[-74,119,29,18,31,0,41424]];
+ // The square is framed by two different neighbourhoods: on the west,
+ // smaller, low historic shops with a taller backdrop; on the east, a
+ // continuous mid-rise street rises to offices behind. Nothing competes with
+ // the original store's sign in the front plane of the square.
+ const parcels=[[-50,43,23,14,13.4,2,11128], [49,46,24,16,15.2,0,7144],
+   [-55,65,25,21,18.3,0,19523], [49,70,25,19,22.0,0,22321],
+   [-32,91,22,16,25.9,0,23195], [-5,112,25,21,34.2,1,27423],
+   [32,108,27,20,29.3,1,28577],[-70,103,23,19,26.8,0,41424],
+   [79,83,22,18,18.8,2,17304], [68,113,25,19,35.9,1,31426]];
  for(const [u,v,w,d,h,style,variant] of parcels){
    if(!storeSolidSafe(p,{u,v,w,d},.8))continue;
    const C=storePoint(p,u,v),c=p.building.center;
    if(Math.hypot(C.x-c.x,C.z-c.z)<Math.hypot(w*.5,d*.5)+25)continue;
-   buildings.push({x:C.x,z:C.z,w,d,h,style,variant,angle:p.building.yaw,front:1,roof:3+.5*(variant%4)});
+   const roof=style===2?3.8:style===0?2.65:1.35;
+   if(buildings.some(b=>{const P=storePoint(p,u,v),dx=P.x-b.x,dz=P.z-b.z,pa=p.parking.direction;
+      return Math.abs(-dx*pa.z+dz*pa.x)<(w+b.w)/2+1.6&&Math.abs(dx*pa.x+dz*pa.z)<(d+b.d)/2+1.6;}))continue;
+   buildings.push({x:C.x,z:C.z,w,d,h,style,variant,angle:p.building.yaw,front:1,roof});
  }
  const a=p.parking;
  const intersects=(u:number,v:number,pad:number)=>buildings.some(b=>{

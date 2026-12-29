@@ -1,5 +1,6 @@
 // Pure shared render geometry and POI coordinates. No DOM or GPU required.
 import { CITY_MAP, insideDrivable, sampleRoad, type CityPoint, type CityRoad, type Landmark } from "./citymap.ts";
+import {districtMassing} from "./district-composition.ts";
 export const CITY_CHUNK=208;
 export type RoadSlice={road:CityRoad;a:CityPoint;b:CityPoint;s0:number;length:number;ux:number;uz:number;nx:number;nz:number};
 /** Affine lane coordinates, with lane count constant on each road slice.
@@ -120,7 +121,7 @@ export function cityChunks(){
     if(neighbors(loc0.x,loc0.z).some(p=>dist(p,loc0)<.64*(r+Math.hypot(p.w,p.d)*.5)))continue;
     const inner=Math.hypot(loc0.x,loc0.z)<1600;
     const h=style===2?7+hseed*10:inner?20+hseed*42:12+hseed*26;
-    const parcel={x:loc0.x,z:loc0.z,w,d,h,angle,style,roof:2+rnd(seed*31)*3,front:-side,variant:Math.floor(rnd(seed*71)*65536)};
+    const parcel=districtMassing({x:loc0.x,z:loc0.z,w,d,h,angle,style,roof:2+rnd(seed*31)*3,front:-side,variant:Math.floor(rnd(seed*71)*65536)},road,offset,side);
     at(parcel.x,parcel.z).buildings.push(parcel);
     const k=Math.floor(parcel.x/64)+":"+Math.floor(parcel.z/64),list=occupied.get(k)??[];list.push(parcel);occupied.set(k,list);
    }
