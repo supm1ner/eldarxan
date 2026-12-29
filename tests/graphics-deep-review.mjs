@@ -22,10 +22,10 @@ try {
  const q=s=>page.locator(s),mode=s=>page.waitForFunction(v=>document.body.dataset.state===v,s,{timeout:180000});
  const frames=n=>page.evaluate(n=>new Promise(r=>{const f=()=>--n?requestAnimationFrame(f):r();requestAnimationFrame(f)}),n);
  const quality=async m=>{await q('.rt-trigger').click();await q(`[data-quality=${m}]`).click();assert.equal(await q(`[data-quality=${m}]`).getAttribute('aria-pressed'),'true');await q('.rt-trigger').click();};
- const photo=async name=>{await frames(10);await page.screenshot({path:join(out,name+'.png'),animations:'disabled'});captures[name]=await q('#view').evaluate(c=>({viewport:[innerWidth,innerHeight],buffer:[c.width,c.height],state:document.body.dataset.state}));};
- const sample=async name=>{await frames(8);const dt=await page.evaluate(()=>new Promise(r=>{const samples=[];let last;const f=t=>{if(last)samples.push(t-last);last=t;samples.length<14?requestAnimationFrame(f):r(samples)};requestAnimationFrame(f)}));const order=dt.sort((a,b)=>a-b);captures[name]={buffer:await q('#view').evaluate(c=>[c.width,c.height]),medianMs:order[7],p90Ms:order[12],frames:order.length};};
+ const photo=async name=>{await frames(6);assert.deepEqual(errors,[],'WebGL before '+name);await page.screenshot({path:join(out,name+'.png'),animations:'disabled'});captures[name]=await q('#view').evaluate(c=>({viewport:[innerWidth,innerHeight],buffer:[c.width,c.height],state:document.body.dataset.state}));};
+ const sample=async name=>{await frames(4);const dt=await page.evaluate(()=>new Promise(r=>{const samples=[];let last;const f=t=>{if(last)samples.push(t-last);last=t;samples.length<8?requestAnimationFrame(f):r(samples)};requestAnimationFrame(f)}));const order=dt.sort((a,b)=>a-b);captures[name]={buffer:await q('#view').evaluate(c=>[c.width,c.height]),medianMs:order[4],p90Ms:order[7],frames:order.length};};
  await page.goto(pathToFileURL(resolve(process.env.ELDARHANKA_HTML||'dist/ELDARHANKA.html')).href);
- await q('#start:enabled').waitFor();await mode('menu');assert.match(await q('#garage-name').innerText(),/BMW/i);
+ await q('#start:enabled').waitFor();await mode('menu');assert.deepEqual(errors,[],'Garage shader compilation');assert.match(await q('#garage-name').innerText(),/BMW/i);
  await quality('clear');await photo('clear-garage-bmw');
  await q('[data-map-mode="city"]').click();await page.waitForFunction(()=>document.querySelector('#start').textContent==='Выехать в город'&&!document.querySelector('#start').disabled);
  await q('#start').click();await mode('drive');await q('#citymap-toggle').waitFor();assert.equal(Number(await q('#kmh').textContent()),0);

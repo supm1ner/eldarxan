@@ -64,7 +64,7 @@ export function contactShadows(scene:T.Scene, maxCars:number){
         gl_FragColor=vec4((vec3(.0019,.0022,.0030)*dark+vec3(.62,.010,.018)*red*(1.-dark))/alpha,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      `
+      }`
   });
   const mesh=new T.InstancedMesh(geom,mat,maxCars);mesh.name='Vehicle contact and projected road shadows';
   // Streamed world/terrain shift. This tiny batch follows the actor list.
