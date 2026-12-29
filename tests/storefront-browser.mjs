@@ -26,11 +26,11 @@ const report={};try{for(const mobile of [false,true]){
   await p.keyboard.press('f');await shot('headlights-off');await p.keyboard.press('f');
   await p.keyboard.press('c');await p.keyboard.press('c');await raf(6);assert.match(await q('#cam').getAttribute('title'),/Из салона/);await q('#minifuse-dashboard').waitFor();await shot('bmw-minifuse');await p.keyboard.press('c');
   await p.keyboard.press('e');await mode('foot');await q('#enter:enabled').waitFor();await shot('on-foot');await tap('#enter');await mode('drive');
-  await p.keyboard.down('w');try{await p.waitForFunction(()=>Number(document.querySelector('#kmh').textContent())>=12)}finally{await p.keyboard.up('w')}
+  await p.keyboard.down('w');try{await p.waitForFunction(()=>Number(document.querySelector('#kmh').textContent)>=12)}finally{await p.keyboard.up('w')}
  }else{
   const k=q('#touch [data-key=KeyW]'),box=await k.boundingBox();assert.ok(box&&box.x>=0&&box.y+box.height<=viewport.height+1);
   const cdp=await c.newCDPSession(p);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
-  try{await p.waitForFunction(()=>Number(document.querySelector('#kmh').textContent())>=7)}finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
+  try{await p.waitForFunction(()=>Number(document.querySelector('#kmh').textContent)>=7)}finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
  }
  await raf(4);assert.notEqual(await marker(),start);assert.deepEqual(errors,[]);assert.deepEqual(network,[]);report[name]={point,d,errors,network,moved:await marker()};await c.close();
 }await writeFile(join(out,'actual-storefront.json'),JSON.stringify(report,null,2));console.log('Real desktop/mobile public storefront start, walk, BMW native MiniFuse and ordinary drive: PASS');
