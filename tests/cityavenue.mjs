@@ -68,3 +68,22 @@ test("flat road hardware is deterministic, stays in the driveable surface and of
  }
  assert.ok(stats.every(n=>n>80));assert.ok(patchNearSpawn);
 });
+
+test("road albedo changes remain bounded; wet and repaired areas don't become opaque dark polygons", async()=>{
+ const {ROAD_FINISH:f,roadFinishGLSL}=await import("../src/road-finish.ts");
+ // All broad material factors are in linear colour space, and the same
+ // constants are interpolated into the GLSL functions in both renderers.
+ assert.ok(f.wetDiffuse/f.dryDiffuse>=.77);
+ assert.ok(f.patchDiffuseMin>=.85&&f.patchDiffuseMax<=1.);
+ assert.ok(1-f.rutLoss>=.86);
+ assert.ok(f.sealLoss<=.42&&f.patchSeamLoss<=.30);
+ assert.ok(roadFinishGLSL.includes(String(f.wetDiffuse))&&roadFinishGLSL.includes(String(f.patchDiffuseMin)));
+ const read=(await import('node:fs/promises')).readFile;
+ for(const p of ['cityroad','asphalt']){
+   const shader=await read(new URL('../src/'+p+'.ts',import.meta.url),'utf8');
+   assert.ok(shader.includes('${roadFinishGLSL}'));assert.ok(shader.includes('asphaltDiffuse(damp)'));
+ }
+ const shader=await read(new URL('../src/cityroad.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('base=gradedAsphalt*asphaltPatch('));
+ assert.ok(!shader.includes('if(radius>1.) discard'));
+});

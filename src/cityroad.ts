@@ -1,5 +1,6 @@
 // Streamed road capsules use the same sampled centerline and widths as CityRace.
 import * as T from "three";
+import { roadFinishGLSL } from "./road-finish.ts";
 import { roadFixings } from "./roadfixings.ts";
 import { surfaceLaneCoords, type Chunk, type RoadSlice } from "./citygeometry.ts";
 import { type CityPoint, type Landmark, CITY_MAP, insideDrivable } from "./citymap.ts";
@@ -194,6 +195,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
    fragmentShader:`
     uniform sampler2D road,normalMap0,roughMap0,tiles,conditionMap;uniform vec4 lamps[12],driver;uniform vec3 lampTints[12];uniform float clock;
     varying float k;varying vec2 absolute;varying vec4 lane;varying vec3 sceneP;
+    ${roadFinishGLSL}
     void main(){
       vec2 uv=absolute*.5;
       vec3 sampleRoad=texture2D(road,uv).rgb;
@@ -206,7 +208,8 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       // The condition field covers 32 real metres, whereas the scanned
       // aggregate repeats at 2 m. The two domains keep distant asphalt
       // varied without inflating the authored textures or scene geometry.
-      vec3 condition=texture2D(conditionMap,absolute*.03125).rgb;
+      vec2 conditionUV=mat2(.7986,.6018,-.6018,.7986)*absolute*.03125;
+      vec3 condition=texture2D(conditionMap,conditionUV).rgb;
       float chips=0.;
       if(k>.5&&k<2.5){
         float abrasion=texture2D(conditionMap,absolute*.153+vec2(.13,.41)).b;
@@ -233,18 +236,20 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
       float coarse=texture2D(roughMap0,absolute*.081).r;
       float broken=texture2D(normalMap0,absolute*vec2(.13,.41)).x;
-      float damp=smoothstep(.36,.67,condition.r+.09*(coarse-.5));
-      float wet=.065+.70*damp+.13*(1.-rough);
+      float damp=smoothstep(.28,.75,condition.r+.09*(coarse-.5));
+      float wet=.22+.47*damp+.13*(1.-rough);
       float repair=condition.g;
       base*=mix(.87,1.11,clamp(gray*4.4+.25,0.,1.));
+      vec3 gradedAsphalt=base*asphaltDiffuse(damp)*(.83+.34*coarse)*asphaltSeal(repair);
       if(k<.5){
         float track=abs(abs(fract(lane.x)-.5)-.225);
         float linearRun=smoothstep(7.,28.,lane.z);
-        track+=.019*sin(lane.y*.08+floor(lane.x)*2.1);
-        float tire=(1.-smoothstep(.038,.165,track))*(.47+.53*coarse)*linearRun;
-        wet=clamp(wet+.34*tire*(.3+.7*damp),0.,1.);base*=1.-.29*tire;
-        // Wet macadam becomes darker except where it reflects a lamp.
-        base*=mix(1.20,.69,damp);
+        track+=.028*sin(lane.y*.087+floor(lane.x)*2.1);
+        // Faint interrupted wheel bands, not the same dark stripe in all
+        // lanes. Use the same condition field as the water and weathering.
+        float tire=(1.-smoothstep(.028,.16,track))*(.36+.64*condition.b)*linearRun;
+        wet=clamp(wet+.23*tire*(.3+.7*damp),0.,1.);
+        base=gradedAsphalt*asphaltRut(tire);
         // Reconstruct edge distance after interpolation; lane.z keeps end
         // effects away from junction aprons. Approximated metres from a
         // typical 3.65m lane also scale naturally on different road widths.
@@ -254,11 +259,10 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         base=mix(base,vec3(.076,.093,.119)*(.81+.36*coarse),shoulder*.48);
         wet*=1.-shoulder*.39;
         if(lane.w>=0.)base=mix(base,vec3(.18,.22,.29)*(0.77+.22*rough),salt*.75);
-        base*=.83+.34*coarse;
-        base*=1.-repair*.63;wet=mix(wet,.42,repair);
+        wet=mix(wet,.42,repair);
         // Dark runoff at the kerb, broken by tiny islands of salt.
         float gutter=(1.-smoothstep(.22,.55,edge))*linearRun*step(0.,lane.w);
-        base*=1.-gutter*.27;wet+=gutter*.16*(1.-wet);
+        base*=1.-gutter*.15;wet+=gutter*.16*(1.-wet);
       }
       float metal=0.;
       if(k>7.5) {
@@ -281,11 +285,12 @@ export function citySurfaceMaterial(assets:UrbanAssets){
           base=mix(vec3(.09,.10,.103),vec3(.015,.021,.027),mix(.42,gap,detail));
           base*=mix(1.,.51,smoothstep(.86,.95,max(g.x,g.y)));metal=.5;
         }else{
-          float fade=1.-smoothstep(42.,85.,length(cameraPosition-sceneP));
-          float edge=max(abs(st.x),abs(st.y))+.018*(condition.b-.5);
-          float rim=smoothstep(.93,.985,edge)*fade;
-          base=pavement*mix(1.05,.72,damp)*mix(.48,.73,condition.r)*(.89+.22*rough)*(1.-rim*.58);
-          wet=clamp(.24+.54*damp+.08*rough,0.,1.);
+          // A real cut-out repair: same aggregate, small age difference,
+          // narrow bitumen seam. At a distance blend back to normal asphalt.
+          float edge=max(abs(st.x),abs(st.y))+.012*(condition.b-.5);
+          float rim=smoothstep(.950,.986,edge);
+          base=gradedAsphalt*asphaltPatch(condition.r,rim,length(cameraPosition-sceneP));
+          wet=clamp(wet+.07,0.,1.);
         }
       }
       if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);

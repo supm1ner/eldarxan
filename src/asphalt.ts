@@ -1,4 +1,5 @@
 import * as T from "three";
+import {roadFinishGLSL} from "./road-finish.ts";
 import { roadRightAt, driveRightAt } from "./route.ts";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
@@ -50,12 +51,13 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
     varying vec3 point;
     varying vec2 coord;
     varying vec2 section;
+    ${roadFinishGLSL}
     void main(){
       vec2 uv=photo>.5?vec2(point.x*.5,(offset-point.z)*.5):
         (lot>.5?coord*vec2(4.,4.):vec2((point.x+8.)/4.,(offset-point.z)/16.));
       vec3 base=texture2D(surface,uv).rgb;
       vec3 condition=photo>.5?texture2D(conditionMap,vec2(point.x,conditionOffset-point.z)*.03125).rgb:vec3(.5,0.,.5);
-      float damp=smoothstep(.35,.68,condition.r);
+      float damp=smoothstep(.28,.75,condition.r);
       if(photo>.5){
         // The scan's original warm outdoor color is graded toward dark wet
         // neutral tarmac at night; preserve aggregate and genuine roughness.
@@ -63,7 +65,7 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
         float coarse=dot(texture2D(surface,uv*.61).rgb,vec3(.2126,.7152,.0722));
         vec2 relief=texture2D(groundNormal,uv*.77).xy-.5;
         float detailLight=clamp(.92+(coarse-luminance)*4.6+dot(relief,vec2(.42,.36)),.56,1.36);
-        base=mix(base,vec3(luminance)*vec3(.91,1.0,1.08),.95)*detailLight*.72*mix(1.19,.67,damp)*(1.-.58*condition.g);
+        base=mix(base,vec3(luminance)*vec3(.91,1.0,1.08),.95)*detailLight*.72*asphaltDiffuse(damp)*asphaltSeal(condition.g);
       }
       float slush=0.,paint=0.;
       float chips=photo>.5?.54+.46*smoothstep(.15,.77,condition.b+base.r*.80):1.;
@@ -135,13 +137,13 @@ export function pavement(map:T.Texture,parking=false,software=false, detail?:{no
       float gloss=(.028+.285*pow(grazing,3.))*(1.-slush*.83)*(1.-smoothstep(.14,.48,base.r))*broken;
       // Retroreflective paint stays matte away from light; close tire tracks
       // catch the real car/gantry reflection more strongly than salt and snow.
-      gloss*=(1.-paint*.46)*mix(.44,1.35,damp);
+      gloss*=(1.-paint*.46)*mix(.70,1.25,damp);
             // Small ribbons of reflected fixtures stretch toward the eye in the
       // wetter tracks; keep the rest of the aggregate matte.
       vec2 groundView=normalize(cameraPosition.xz-point.xz+vec2(.00003,.00001));
       float grazingStreak=pow(max(0.,grazing),3.);
       float roughWet=clamp((1.-roughness)*.70+noise.y*.95,.10,.95)*(1.-slush*.80);
-      float localGlint=pool*grazingStreak*roughWet*(.36+1.25*damp)*(.035+.034*abs(groundView.y));
+      float localGlint=pool*grazingStreak*roughWet*(.63+.8*damp)*(.035+.034*abs(groundView.y));
       vec3 result=lit+mirror*gloss*1.04+lightColor*localGlint;
       gl_FragColor=vec4(mix(result,vec3(.010,.015,.025),1.-exp(-dist*dist*.0000355)),1.);
       #include <colorspace_fragment>
