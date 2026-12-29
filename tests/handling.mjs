@@ -57,8 +57,22 @@ test("steer-and-throttle catch recovers on the actual highway and earns one drif
     const opposite = direction < 0 ? "KeyD" : "KeyA";
     raceStep(r, .35, "KeyW", turn, "Space");
     raceStep(r, .65, "KeyW", turn);
-    const events = r.drainEvents();
+    const initial = r.drainEvents();
+    if(speed>=40){
+      // A high-speed entry builds a little longer; body-slip time, rather
+      // than how long the key was held, decides payment.
+      assert.ok(r.driftStatus.seconds>=.55&&r.driftStatus.seconds<.65);
+      assert.ok(r.driftStatus.distance>=4&&Math.abs(r.driftStatus.angle)>10);
+      assert.equal(r.points,0);
+      assert.deepEqual(initial,[]);
+    }else{
+      assert.equal(initial.length,1);
+      assert.ok(r.points>0);
+    }
+    raceStep(r,.10,"KeyW",turn);
+    const events=[...initial,...r.drainEvents()];
     assert.equal(events.length, 1);
+    assert.ok(events[0].seconds>=.65&&r.driftStatus.distance>=4&&r.points>0);
     assert.equal(events[0].type, "drift");
     assert.ok(events[0].angle * -direction > .29);
     raceStep(r, .35, "KeyW", opposite);
@@ -188,4 +202,20 @@ test("rear tyre controller never latches a drift in reverse and throttle-free st
     }
     assert.ok(peak<25.1,"no invented speed with no gas");
   }
+});
+
+test("ordinary steering traces at 70 and 78 km/h earn genuine drift segments, not key presses",()=>{
+ for(const [kmh,tap,hold] of [[70,.4,.6],[78,.45,.8]])for(const direction of [-1,1]){
+   const r=new Race();r.traffic=[];r.x=-2*direction;r.distance=350;r.speed=kmh/3.6;
+   const turn=direction<0?"KeyA":"KeyD",opposite=direction<0?"KeyD":"KeyA";
+   raceStep(r,tap,"KeyW",turn,"Space");assert.equal(r.points,0);assert.deepEqual(r.drainEvents(),[]);
+   raceStep(r,hold,"KeyW",turn);
+   const awards=r.drainEvents();assert.equal(awards.length,1);
+   assert.equal(awards[0].type,"drift");assert.ok(awards[0].seconds>=.65&&awards[0].angle*-direction>.3);
+   assert.ok(r.driftStatus.distance>=4&&r.points>=20&&Math.sign(r.driftStatus.angle)===-direction);
+   const credited=r.points;
+   raceStep(r,.35,"KeyW",opposite);raceStep(r,1.1,"KeyW");
+   assert.equal(r.driftStatus.state,"idle");assert.ok(Math.abs(r.driftStatus.angle)<1&&Math.abs(r.yaw)<.03&&Math.abs(r.rate)<.08);
+   assert.deepEqual(r.drainEvents(),[]);assert.equal(r.points,credited);
+ }
 });

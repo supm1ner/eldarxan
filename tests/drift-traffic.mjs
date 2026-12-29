@@ -47,8 +47,16 @@ test("sustained slide pays discrete distance-time events, never for parking or s
   step(r, 40, "Space", "KeyA", "KeyW");
   assert.deepEqual(r.drainEvents(), []);
   step(r, 75, "KeyA", "KeyW");
+  // This used to pay after elapsed input time, even though the new physical
+  // car has actually held sideways travel for only about .567 s.
+  assert.ok(r.driftStatus.seconds>=.5&&r.driftStatus.seconds<DRIFT_SECONDS);
+  assert.ok(r.driftStatus.distance>=DRIFT_METRES&&Math.abs(r.driftStatus.angle)>6);
+  assert.equal(r.points,0);
+  assert.deepEqual(r.drainEvents(),[]);
+  step(r, 14, "KeyA", "KeyW");
   const out = r.drainEvents();
   assert.equal(out.length, 1);
+  assert.ok(r.points>0&&r.driftStatus.distance>=DRIFT_METRES);
   assert.equal(out[0].type, "drift");
   assert.ok(out[0].seconds >= 0.65 && Math.abs(out[0].angle) > 0.19);
   assert.deepEqual(r.drainEvents(), []);
