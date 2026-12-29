@@ -30,7 +30,7 @@ try{for(const quality of (process.env.ELDARHANKA_MODES||'eco,clear').split(','))
  await p.evaluate(()=>{window.routeDT=[];window.recordRoute=true;let last;const f=t=>{if(window.recordRoute){if(last!=null)window.routeDT.push(t-last);last=t}else last=null;requestAnimationFrame(f)};requestAnimationFrame(f)});
  await p.keyboard.down('w');
  for(const d of [30,75]){await distance(d);await p.evaluate(()=>window.recordRoute=false);const shot=await snap(d+'m');const pos=nums(shot.pose);shot.distance=+(Math.hypot(pos[0]-xy[0],pos[1]-xy[1])/mapProjection.scale).toFixed(1);runs.checkpoints[d+'m']=shot;console.log(quality,d,shot);await p.evaluate(()=>window.recordRoute=true)}
- await p.keyboard.up('w');const dt=await p.evaluate(()=>{window.recordRoute=false;return window.routeDT});const sort=dt.filter(v=>v>0).sort((a,b)=>a-b);assert.ok(sort.length>=25,'enough gameplay frames: '+sort.length);const pct=n=>Math.round(sort[Math.ceil(sort.length*n)-1]*10)/10;
+ await p.waitForFunction(()=>window.routeDT.length>=64,null,{polling:'raf',timeout:240000});await p.keyboard.up('w');const dt=await p.evaluate(()=>{window.recordRoute=false;return window.routeDT});const sort=dt.filter(v=>v>0).sort((a,b)=>a-b);assert.ok(sort.length>=60,'enough gameplay frames: '+sort.length);const pct=n=>Math.round(sort[Math.ceil(sort.length*n)-1]*10)/10;
  Object.assign(runs,{frames:sort.length,p50Ms:pct(.50),p95Ms:pct(.95),rawMs:dt,errors,network});
  assert.deepEqual(errors,[]);assert.deepEqual(network,[]);await writeFile(join(dir,'route.json'),JSON.stringify(results,null,2));await c.close();console.log(quality,'p50',runs.p50Ms,'p95',runs.p95Ms,sort.length);
 }}finally{await browser.close();await new Promise(r=>server.close(r))}
