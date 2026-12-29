@@ -101,7 +101,7 @@ export class Architecture {
    const night=tile>=8&&tile<12?1:tile>=4&&tile<8?.88:.75;
    this.clr.setHex(col).multiplyScalar(shade*night);
    const i=this.vertices.length/3;
-   const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz),glassAxis=tile>=4&&tile<12&&Math.abs(a[1]-b[1])<.001&&len>.0001;
+   const dx=b[0]-a[0],dz=b[2]-a[2],len=tile>=4&&tile<12&&Math.abs(a[1]-b[1])<.001?Math.hypot(dx,dz):0,glassAxis=len>.0001;
    const ux8=glassAxis?Math.round(127*(cs*dx+sn*dz)/len):0,uz8=glassAxis?Math.round(127*(-sn*dx+cs*dz)/len):0;
    this.index.push(i,i+1,i+2,i,i+2,i+3);
    for(const [a0,ux,uy] of [[a,l,f],[b,r,f],[c,r,t],[d,l,t]] as const){
@@ -170,6 +170,31 @@ export class Architecture {
      this.rect([land-strip*.5,yy,face2],[land+strip*.5,yy,face2],[land+strip*.5,yy+hh,face2],[land-strip*.5,yy+hh,face2],hol?9:5,hol?0xdbd3b3:0xc2cccf,hol?.90:.76);
    }
    this.box(center,cap+.15,face-sign*d*.095,cw+.38,.30,d*.2+.53,12,0x79868a);
+ }
+ // A canted oriel has three genuinely differently oriented panes. The full
+ // polygon has a shallow lower corbel and cornice: no new collidable volume
+ // at pedestrian height. On glass offices it becomes a larger splayed atrium.
+ private foldedBay(wg:Wing,b:number,t:number,kind:0|2,sign:number,col:number,seed:number){
+  if(t-b<(kind===0?5.5:6.5))return;
+  const w=Math.min(wg.w*(kind===0?.37:.43),kind===0?4.5:12),shift=kind===0?0:((seed%2)*2-1)*wg.w*.13,x=wg.x+shift,z=wg.z+sign*wg.d*.5,
+        reach=Math.min(kind===0?1.25:2.36, Math.max(.18,this.current.d*.5+.28-sign*z));
+  const edge=[[-w*.53,0],[-w*.33,reach],[w*.31,reach],[w*.53,0]],nr=Math.max(2,Math.round((t-b)/(kind===0?3.45:3.74))),pitch=(t-b)/nr;
+  const path=(a:number[],b:number[],u:number,y:number,offset=0):V=>[x+a[0]+(b[0]-a[0])*u,y,z+sign*(a[1]+(b[1]-a[1])*u+offset)];
+  for(let i=0;i<3;i++){
+   const a=edge[i],k=edge[i+1],lit=(seed+i)%5,side=i===1?1.03:i===0?.82:.70;
+   const q=(l:number,r:number,bot:number,top:number,offset:number,slot:number,color:number,intensity=side)=>
+     this.rect(path(a,k,l,bot,offset),path(a,k,r,bot,offset),path(a,k,r,top,offset),path(a,k,l,top,offset),slot,color,intensity);
+   this.rect([x+a[0],b-.38,z],[x+k[0],b-.38,z],path(a,k,1,b),path(a,k,0,b),kind===0?0:15,col,side*.8);
+   for(let j=0;j<nr;j++){
+    const yy=b+j*pitch,litPane=kind===0?(j+lit)%4===0:(j+Math.floor(seed/5))%5===1,win=(litPane?8:4)+(i+j+seed)%4;
+    q(0,1,yy,yy+pitch,0,kind===0?0:15,col);
+    q(kind===0?.12:.025,kind===0?.88:.975,yy+pitch*(kind===0?.21:.12),yy+pitch*.85,.016,win,0xe3e6e1);
+    if(i===1&&this.high)q(.485,.511,yy+pitch*.15,yy+pitch*.85,.035,15,kind===0?col:0x5d7079);
+    q(0,1,yy+pitch*.9,yy+pitch*.96,.05,15,col,side*1.12);
+   }
+   q(-.016,1.016,t-.07,t+.13,.055,15,col,side*1.13);
+   this.rect(path(a,k,0,t+.13,.055),path(a,k,1,t+.13,.055),[x+k[0],t+.22,z],[x+a[0],t+.22,z],12,0x84949a,.99);
+  }
  }
  private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails,partySides=0){
    const B=this.current,ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
@@ -298,6 +323,7 @@ export class Architecture {
      const wp=makePalette(wing.slot),height=base+wing.h;
      this.facade(wing.x,wing.z,wing.w,wing.d,base,wing.h,k,wp,s+wing.slot*23,undefined,(i<wings.length-1?1:0)|(i>0?2:0));
      if(k===0){
+       if((i+s)%3===1)this.foldedBay(wing,base+.24,height-.38,0,p.front,wp[1],s+wing.slot);
        if(wing.slot%3!==0)this.mansard(wing,height+.06,p.front,wp[1]);
        else this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
        if(wing.slot%3===1)this.box(wing.x-wing.w*.17,height+1.10,wing.z+wing.d*.08,.62,1.95,.88,0,wp[0]);
@@ -311,6 +337,7 @@ export class Architecture {
    const cap=s%3===1?Math.min(7,h*.20):0,base=Math.min(h*.29,8.5),dir=s%2===0?-1:1;
    this.facade(0,0,w,d,0,base,k,pal,s,details);
    this.facade(dir*w*.025,-p.front*d*.045,w*.91,d*.85,base,h-base-cap,k,makePalette((s+1)%6),s+7);
+   if(s%3!==0)this.foldedBay({x:dir*w*.025,z:-p.front*d*.045,w:w*.91,d:d*.85,h:h-base-cap,slot:s%6},base+.16,h-cap-.31,2,p.front,pal[3],s);
    if(cap>0)this.facade(dir*w*.06,-p.front*d*.09,w*.70,d*.63,h-cap,cap,k,pal,s+2);
    if(Math.hypot(p.x+1075,p.z-65)<265){const ext=20+s%23;this.facade(dir*w*.055,0,w*.65,d*.62,h,ext,k,pal,s+8);this.facade(dir*w*.10,0,w*.45,d*.47,h+ext,6.8,k,pal,s+13);}
    else this.box(dir*w*.12,h+.34,0,Math.min(w*.49,p.roof*1.35),.68,p.roof*.86,12,pal[2]);

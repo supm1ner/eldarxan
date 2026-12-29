@@ -130,3 +130,37 @@ test("commercial street fronts fill the parcel without overlap and low-rise mass
  }
  assert.ok(sets.size>=8,"not a fixed silhouette repeated in every block");
 });
+
+test("windows carry a bounded world-space tangent; roof and oriel profiles are not painted-on façades",async()=>{
+ const {Architecture,archetype}=await import("../src/cityarchitecture.ts");
+ const {StreetDetails}=await import("../src/citydetails.ts");
+ const b=[...cityChunks().values()].flatMap(c=>c.buildings),styles=[];
+ for(let k=0;k<4;k++){
+   let picked=0;
+   for(const p of b){if(archetype(p)!==k||p.h<12||p.w<18||p.variant%3===0)continue;styles.push(p);if(++picked===4)break;}
+ }
+ assert.equal(styles.length,16);
+ let angledGlass=0,pitchedRoofs=0;
+ for(const p of styles){
+   const a=new Architecture();a.build(p,new StreetDetails());const g=a.geometry();
+   const pos=g.getAttribute('position'),axis=g.getAttribute('roomAxis'),uv=g.getAttribute('uv'),cs=Math.cos(p.angle),sn=Math.sin(p.angle);
+   assert.equal(pos.count,axis.count);assert.equal(axis.itemSize,2);assert.equal(axis.normalized,true);
+   let clear=0,wall=0;
+   for(let i=0;i<pos.count;i+=4){
+     const x=axis.getX(i),z=axis.getY(i),l=Math.hypot(x,z);
+     if(l>.01){
+       assert.ok(Math.abs(l-1)<.008,"normalised packed facade tangent");
+       assert.ok(uv.getY(i)>.25&&uv.getY(i)<.75);clear++;
+       const localX=Math.abs(x*cs-z*sn),localZ=Math.abs(x*sn+z*cs);
+       if(localX>.15&&localZ>.15)angledGlass++;
+     }else wall++;
+     // Roof-material quads with both a vertical and horizontal extent, not
+     // just caps on extruded boxes. Atlas slot 12 is folded sheet metal.
+     if(uv.getY(i)<.25&&uv.getX(i)<.25&&Math.abs(pos.getY(i)-pos.getY(i+2))>.55&&
+        Math.hypot(pos.getX(i)-pos.getX(i+2),pos.getZ(i)-pos.getZ(i+2))>1)pitchedRoofs++;
+   }
+   assert.ok(clear>12&&wall>40);g.dispose();
+ }
+ assert.ok(angledGlass>6,"canted bays present from real parcels");
+ assert.ok(pitchedRoofs>6,"three-dimensional roof profiles");
+});
