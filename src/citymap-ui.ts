@@ -27,16 +27,18 @@ function s<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,strin
   const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;
 }
 const coffeePath="M-5 -5H3V1Q3 5 -1 5Q-5 5 -5 1ZM3 -4H5A2 2 0 0 1 5 0H3M-6 7H5";
+const officePath="M-5 6V-5L3 -7V6ZM-6 6H6M-2 -3V-1M1 -4V-2M-2 1V3M1 0V2";
+const pinPath=(p:Landmark)=>p.kind==="office"?officePath:p.kind==="coffee"?coffeePath:storePath;
 const storePath="M-6 -1L-4 -6H4L6 -1Z M-5 -1V6H5V-1 M-1 6V2H2V6";
 function poiIcon(poi:Landmark,small=false){
   const g=s("g",{class:"cm-pin "+(poi.kind==="coffee"?"cm-coffee":"cm-store"),"data-poi":poi.id});
   const radius=small?6.7:12;
-  g.append(s("circle",{r:radius,class:"cm-pin-ring"}),s("path",{d:poi.kind==="coffee"?coffeePath:storePath,transform:small?"scale(.57)":"scale(.96)",class:"cm-pin-icon"}));
+  g.append(s("circle",{r:radius,class:"cm-pin-ring"}),s("path",{d:pinPath(poi),transform:small?"scale(.57)":"scale(.96)",class:"cm-pin-icon"}));
   return g;
 }
 function miniIcon(poi:Landmark){
   const icon=s("svg",{viewBox:"-11 -11 22 22","aria-hidden":"true",class:"cm-list-icon"});
-  icon.append(s("path",{d:poi.kind==="coffee"?coffeePath:storePath}));return icon;
+  icon.append(s("path",{d:pinPath(poi)}));return icon;
 }
 function svgMap(mini:boolean,onSelect:(id:string)=>void){
   const svg=s("svg",{class:mini?"cm-svg cm-svg-mini":"cm-svg cm-svg-full",viewBox:"0 0 "+MAP_WIDTH+" "+MAP_HEIGHT,"aria-hidden":"true",preserveAspectRatio:"xMidYMid meet"});
@@ -127,7 +129,7 @@ export function mountCityMapUI(options:CityMapOptions={}):MapController{
   for(const poi of CITY_MAP.landmarks){
     const b=h("button","cm-poi");b.type="button";b.dataset.cityDestination=poi.id;b.setAttribute("aria-pressed","false");
     const icon=h("span","cm-poi-icon "+(poi.kind==="coffee"?"cm-icon-coffee":"cm-icon-store"));icon.append(miniIcon(poi));
-    const info=h("span","cm-poi-info");info.append(h("strong","",poi.name),h("small","",poi.kind==="coffee"?"Кафе · парковка":"Магазин · парковка"));
+    const info=h("span","cm-poi-info");info.append(h("strong","",poi.name),h("small","",poi.kind==="office"?"Лобби · кабинеты · лифт":poi.kind==="coffee"?"Кафе · парковка":"Магазин · парковка"));
     b.append(icon,info,h("span","cm-poi-chevron","›"));b.onclick=()=>setDestination(poi.id);
     list.append(b);poiButtons.set(poi.id,b);
   }

@@ -1,5 +1,6 @@
 // City pedestrians use absolute map metres (X east, Z south). The game
 // scrolls Z by race.distance; all collision math here stays in world space.
+import {officeClear,officeLocal,type OfficeEntrance} from "./office-layout.ts";
 export type FootPoint=Readonly<{x:number;z:number}>;
 type Bounds=Readonly<{minX:number;maxX:number;minZ:number;maxZ:number}>;
 type CityLandmarkLike=Readonly<{
@@ -20,7 +21,7 @@ type OrientedSolid=Readonly<{door:FootPoint;axis:FootPoint;minAlong:number;maxAl
 type RiverSpan=Readonly<{a:FootPoint;b:FootPoint;bounds:Bounds}>;
 type GroundCheck=(point:FootPoint,radius:number)=>boolean;
 export type CityWalkContext=Readonly<{
-  bounds:Bounds;cafes:readonly CityFootCafe[];solids:readonly OrientedSolid[];
+  bounds:Bounds;cafes:readonly CityFootCafe[];solids:readonly OrientedSolid[];office?:OfficeEntrance;officeFloor?:number;
   river:readonly RiverSpan[];riverHalfWidth:number;
   groundClear?:GroundCheck;exteriorClear?:GroundCheck;
 }>;
@@ -38,8 +39,9 @@ export function cafeCoordinates(point:FootPoint,cafe:Pick<CafeAccess,"door"|"axi
 }
 export function makeCityWalkContext<L extends CityLandmarkLike>(map:CityMapLike<L>,access:(poi:L)=>CafeAccess,
   groundClear?:GroundCheck,exteriorClear?:GroundCheck):CityWalkContext {
-  const cafes:CityFootCafe[]=[],solids:OrientedSolid[]=[];
+  const cafes:CityFootCafe[]=[],solids:OrientedSolid[]=[];let office:OfficeEntrance|undefined;
   for(const poi of map.landmarks){
+    if(poi.kind==="office"){office={door:poi.building.door,axis:unit(poi.parking.direction)};continue;}
     if(poi.kind==="coffee"){const a=access(poi);cafes.push({...a,axis:unit(a.axis),id:poi.id,name:poi.name});continue;}
     const axis=unit(poi.parking.direction),door=poi.building.door;
     const coords=poi.building.corners.map(p=>cafeCoordinates(p,{axis,door}));
@@ -52,12 +54,12 @@ export function makeCityWalkContext<L extends CityLandmarkLike>(map:CityMapLike<
     const a=points[i-1],b=points[i];
     river.push({a,b,bounds:{minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minZ:Math.min(a.z,b.z),maxZ:Math.max(a.z,b.z)}});
   }
-  return {bounds:map.bounds,cafes,solids,river,riverHalfWidth:Math.max(0,(map.river?.width??0)/2),groundClear,exteriorClear};
+  return {bounds:map.bounds,cafes,solids,office,river,riverHalfWidth:Math.max(0,(map.river?.width??0)/2),groundClear,exteriorClear};
 }
 /** Select nearby geometry once at exit/dismount, not full map per footstep. */
 export function localCityWalkContext(ctx:CityWalkContext,point:FootPoint,radius=78):CityWalkContext{
   const reach=Math.max(0,radius);
-  return {...ctx,cafes:ctx.cafes.filter(c=>dist(point,c.door)<=reach+c.depth+c.halfWidth+2),
+  return {...ctx,office:ctx.office&&dist(point,ctx.office.door)<reach+24?ctx.office:undefined,cafes:ctx.cafes.filter(c=>dist(point,c.door)<=reach+c.depth+c.halfWidth+2),
     solids:ctx.solids.filter(s=>dist(point,s.door)<=reach+Math.max(Math.abs(s.minAlong),Math.abs(s.maxAlong))+Math.max(Math.abs(s.minAcross),Math.abs(s.maxAcross))+2),
     river:ctx.river.filter(s=>spatial(point,s.bounds,reach+ctx.riverHalfWidth+2))};
 }
@@ -107,6 +109,7 @@ function segmentDistance(p:FootPoint,a:FootPoint,b:FootPoint){
 export function cityFootClear(p:FootPoint,ctx:CityWalkContext,radius=size):boolean {
   const r=Math.max(.01,Math.min(.75,radius));
   if(!valid(p)||!spatial(p,ctx.bounds,-r))return false;
+  if(ctx.office){const ok=officeClear(officeLocal(p,ctx.office),ctx.officeFloor??0,r);if(ok!==undefined)return ok;}
   for(const s of ctx.solids){
     const {along,across}=cafeCoordinates(p,s);
     if(along>=s.minAlong-r&&along<=s.maxAlong+r&&across>=s.minAcross-r&&across<=s.maxAcross+r)return false;

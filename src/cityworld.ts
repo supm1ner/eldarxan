@@ -5,6 +5,7 @@ import { CITY_MAP, sampleRoad } from "./citymap.ts";
 import { cityChunks,chunksNear,CITY_CHUNK,type Chunk } from "./citygeometry.ts";
 import { addBuildingForecourts } from "./cityforecourt.ts";
 import { roadsInChunk,parkingSurface,citySurfaceMaterial } from "./cityroad.ts";
+import {makeOfficeView} from "./office-view.ts";
 import { cityCafe } from "./citycafe.ts";
 import { dressStoreWindows } from "./place-windows.ts";
 import { footTraffic, type Walker } from "./place-life.ts";
@@ -176,6 +177,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  // The fixed landmark source is placed at the verified graph asset origin,
  // never recentred or rescaled. Every POI parking lot is separately rendered.
  const lotLights:Luminaire[]=[];
+ const officePoi=CITY_MAP.landmarks.find(p=>p.kind==="office")!,office=makeOfficeView(officePoi);
  const landmarks=CITY_MAP.landmarks.map(p=>{
   const lot=new T.Mesh(parkingSurface(p).geometry(),surfaces.mat);
   const g=new T.Group();g.add(lot);root.add(g);
@@ -185,13 +187,13 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     model.rotation.y=p.building.yaw;dressStoreWindows(model);g.add(model);
     lotLights.push(...storeLuminaires(p));
     g.add(createStoreDistrict(p,assets,surfaces.mat,archMat,humanScale,software));
-  }else g.add(cityCafe(p,assets));
+  }else if(p.kind==="office")g.add(office.g);else g.add(cityCafe(p,assets));
   // Door-local metres: +Z towards parking. Keep aisles, lanes and doors clear.
   const people:Walker[]=p.kind==="department-store"?[
    {x:-19,z:2.2,toX:-6,toZ:2.2,phase:5,outfit:1,bag:true},{x:7,z:2.65,toX:18,toZ:1.75,phase:6,outfit:0},
    {x:18.55,z:1.15,yaw:-2.3,phase:2,outfit:4,bag:true},{x:17.65,z:1.05,yaw:1.42,phase:4,outfit:2},
    {x:-14.75,z:1.10,yaw:2.85,phase:2,outfit:3},{x:-10,z:1.5,toX:-17.7,toZ:1.70,phase:4,outfit:6}
-  ]:[
+  ]:p.kind==="office"?[]:[
    {x:-1.45,z:-11.8,yaw:-.3,kind:"barista",phase:2,outfit:1,floor:.10},
    {x:9.75,z:-3.1,yaw:-Math.PI/2,kind:"sitting",phase:4,outfit:3,floor:.17},
    {x:-9.75,z:-7.1,yaw:Math.PI/2,kind:"sitting",phase:5,outfit:p.id==="coffee-south"?5:2,floor:.17}
@@ -242,7 +244,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
        if(q){const mood=lampMood(q);l.set(q.tipX,q.tipZ,q.radius,mood.power);tints?.[i]?.set(mood.r,mood.g,mood.b);}
        else l.set(10000,10000,1,0);
      });
-     nearestCoffee=CITY_MAP.landmarks.filter(p=>p.kind==="coffee").find(p=>Math.hypot(p.building.door.x-x,p.building.door.z-z)<95);
+     nearestCoffee=CITY_MAP.landmarks.filter(p=>p.kind==="coffee"||p.kind==="office").find(p=>Math.hypot(p.building.door.x-x,p.building.door.z-z)<95);
    }
    practical.update(selected,distance);practical.beam.set(lightX,lightZ+distance,lightYaw,Number(headlights));
    const live=slots(selected,dt);street.forEach((l,i)=>{
@@ -258,9 +260,10 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const spawn=sampleRoad("mkad:0",38)!;ensure(spawn.point.x,spawn.point.z,true);
  update(true,-spawn.point.z,0,0,spawn.point.x,Math.atan2(spawn.tangent.x,-spawn.tangent.z),true);
  return {
-   update,
+   update,officeFrame:office.frame,
    async prewarm(renderer:T.WebGLRenderer,_camera:T.Camera,focus?:{x:number;distance:number;yaw:number}){
     if(focus){
+      if(Math.hypot(focus.x-officePoi.parking.center.x,-focus.distance-officePoi.parking.center.z)<465)await office.load();
       slots=practicalSlots();
       ensure(focus.x,-focus.distance,true);
       update(true,focus.distance,0,0,focus.x,focus.yaw,true,focus);

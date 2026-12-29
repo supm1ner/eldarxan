@@ -1,3 +1,4 @@
+import {FLOOR_NAMES,officeLocal,officeInside,officeLift,officeZone} from "./office-layout.ts";
 import type { Look } from "./look";
 import * as T from "three";
 import { clamp } from "./vehicle.ts";
@@ -92,6 +93,7 @@ export function parking(
   const action = document.getElementById("enter") as HTMLButtonElement;
   let roadside = false, routeDistance = 0, cafe: WalkCafe | undefined;
   let city: CityWalkContext | undefined, cityAnchor: FootPoint | undefined, entrySide = 1;
+  let officeFloor=0,atOfficeLift=false,liftTimer=0,liftTarget=0;
   let byCoffee = false, sipping = 0, hot = 0;
   // A takeaway cup only drawn on foot after a visit; simple geometry also works
   // with software WebGL and requires no extra asset/download.
@@ -122,6 +124,7 @@ export function parking(
       && Math.abs(xx * Math.sin(yaw) + zz * Math.cos(yaw)) < 2.40 + pad;
   }
   function resetWalk() {
+    officeFloor=liftTarget=0;atOfficeLift=false;liftTimer=0;if(city)city={...city,officeFloor:0};
     velocity.set(0, 0);
     lift = phase = entry = stride.value = bend.value = phaseAngle.value = hinge.rotation.y = 0;
     near = byCoffee = false;
@@ -158,6 +161,7 @@ export function parking(
       city=cityAnchor=undefined;hide();return false;
     }
     driver.position.copy(door);driver.rotation.y=car.rotation.y;near=true;
+    if(city?.office)look.yaw=Math.atan2(city.office.axis.x,-city.office.axis.z);
     return true;
   }
   /** Dismount a bicycle/scooter at its actual world position; never teleport
@@ -194,8 +198,13 @@ export function parking(
     car.rotation.set(0, Math.PI, 0);
     resetWalk();
   }
+  function officeLiftTo(f:number){
+    if(!atOfficeLift||!city?.office||!Number.isInteger(f)||f<0||f>2||f===officeFloor||liftTimer>0)return false;
+    liftTarget=f;liftTimer=.82;velocity.set(0,0);return true;
+  }
   function enter() {
-    if (entry || sipping > 0) return;
+    if (entry || sipping > 0||liftTimer>0) return;
+    if(atOfficeLift){officeLiftTo((officeFloor+1)%3);return;}
     if (byCoffee && hot <= 0) {
       sipping = 1.9;
       hot = 7;
@@ -212,13 +221,14 @@ export function parking(
     const z =
       Number(keys.has("KeyS") || keys.has("ArrowDown")) -
       Number(keys.has("KeyW") || keys.has("ArrowUp"));
-    const speed = keys.has("ShiftLeft") ? 4.7 : 1.88;
+    const speed = keys.has("ShiftLeft")||keys.has("ShiftRight") ? 4.7 : 1.88;
+    if(liftTimer>0){liftTimer=Math.max(0,liftTimer-dt);if(liftTimer<=.40&&officeFloor!==liftTarget&&city?.office){const axis=city.office.axis;officeFloor=liftTarget;city={...city,officeFloor};look.yaw=Math.atan2(-axis.x,axis.z);}}
     const c = Math.cos(look.yaw),
       s = Math.sin(look.yaw);
     sipping = Math.max(0, sipping - dt);
     hot = Math.max(0, hot - dt);
     if (!entry) {
-      const scale = (sipping > 0 ? 0 : speed) / Math.max(1, Math.hypot(x, z));
+      const scale = (sipping > 0||liftTimer>0 ? 0 : speed) / Math.max(1, Math.hypot(x, z));
       const weight = 1 - Math.exp(-dt * (x || z ? 13 : 20));
       velocity.x += ((x * c - z * s) * scale - velocity.x) * weight;
       velocity.y += ((x * s + z * c) * scale - velocity.y) * weight;
@@ -289,10 +299,14 @@ export function parking(
     camera.lookAt(cx, 1.05, cz);
     const absolute=city?toAbsolute(p.x,p.z,routeDistance):undefined;
     const cityCafe=city&&absolute?currentCityCafe(absolute,city):undefined;
+    const off=city?.office&&absolute?officeLocal(absolute,city.office):undefined;
+    const inOffice=!!off&&officeInside(off);atOfficeLift=!!off&&inOffice&&officeLift(off);
+    const nearOffice=!!off&&Math.hypot(off.x,off.z-10)<35;
     const nearCafe=city&&absolute?nearestCityCafe(absolute,city,36):undefined;
-    if(cityCafe){
-      camera.position.set(p.x,1.63,p.z);
-      camera.lookAt(p.x+s*2,1.60-look.pitch*2,p.z-c*2);
+    if(cityCafe||inOffice){
+      const eye=1.63+(inOffice?officeFloor*5+.018*Math.sin(phase*2)*stride.value:0);
+      camera.position.set(p.x,eye,p.z);
+      camera.lookAt(p.x+s*2,eye-.03-look.pitch*2,p.z-c*2);
       driver.visible=false; shadow.visible=false;
     } else if(city && !cityCameraClear(toAbsolute(p.x,p.z,routeDistance),toAbsolute(cx2,cz2,routeDistance),city)){
       // Keep the camera on the same side of a facade instead of behind a wall.
@@ -313,16 +327,20 @@ export function parking(
       cup.position.set(p.x + Math.cos(right) * offset + s * 0.25, 1.03 + 0.51 * t, p.z - Math.sin(right) * offset - c * 0.25);
       cup.rotation.z = -0.20 - 0.36 * t;
     }
-    camera.fov = 52 + Math.max(0, 1 - camera.aspect) * 38;
+    camera.fov = (inOffice ? 65 : 52) + Math.max(0, 1 - camera.aspect) * (inOffice ? 25 : 38);
     camera.updateProjectionMatrix();
-    const disabled = !!entry || sipping > 0 || (!near && (!byCoffee || hot > 0));
+    const disabled = !!entry || sipping > 0 || liftTimer>0|| (!near && !atOfficeLift && (!byCoffee || hot > 0));
     if (action.disabled !== disabled) action.disabled = disabled;
     const zCafe = cafe ? routeDistance - cafe.distance : 0;
     const cafeGap = cafe ? Math.round(Math.hypot(p.x - cafe.doorX, p.z - zCafe)) : Infinity;
     const label = entry ? "Посадка…"
       : sipping > 0 ? "Пьёшь кофе…"
       : byCoffee ? (hot > 0 ? "Кофе выпит · согрелся" : "E  ·  Выпить кофе")
+      : liftTimer>0 ? "Лифт → "+(liftTarget+1)+" · "+FLOOR_NAMES[liftTarget]
+      : atOfficeLift ? "Лифт · 1 / 2 / 3　 E → "+(1+(officeFloor+1)%3)+" этаж"
       : near ? "E  ·  Сесть за руль"
+      : inOffice&&off ? "Рассвет · "+(officeFloor+1)+" этаж · "+officeZone(off,officeFloor)
+      : nearOffice&&off ? "Офис Рассвета · вход "+Math.ceil(Math.hypot(off.x,off.z-10))+" м"
       : cityCafe && absolute ? "Кофемания · стойка " + Math.ceil(Math.hypot(absolute.x-cityCafe.approach.x,absolute.z-cityCafe.approach.z)) + " м"
       : nearCafe && absolute ? "Вход в Кофеманию · " + Math.ceil(Math.hypot(absolute.x-nearCafe.door.x,absolute.z-nearCafe.door.z)) + " м"
       : cafe && cafeGap < 30
@@ -336,7 +354,8 @@ export function parking(
       hinge.rotation.y = 0;
       bend.value = stride.value = 0;
   }
-  return {reset,exit,exitCity,spawnCityAt,rebaseCityScene,enter,update,hide,
+  return {reset,exit,exitCity,spawnCityAt,rebaseCityScene,enter,update,hide,officeLiftTo,
+    get officeLevel(){return officeFloor;},get officeLiftClosing(){return liftTimer>0;},
     get worldPoint(){return toAbsolute(driver.position.x,driver.position.z,routeDistance);}};
 
 }

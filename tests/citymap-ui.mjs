@@ -18,8 +18,9 @@ test("local map centered on player, bounded range and real orientation",()=>{
   assert.equal(headingDegrees(Math.PI/2),90);assert.equal(headingDegrees(-Math.PI/2),270);
   assert.equal(headingDegrees(NaN),0);assert.equal(validCityPoint(null),false);
 });
-test("all four destination lines come directly from graph routing and never fake a route outside city",()=>{
-  assert.equal(CITY_MAP.landmarks.length,4);
+test("all five destination lines come directly from graph routing and never fake a route outside city",()=>{
+  assert.equal(CITY_MAP.landmarks.length,5);
+  assert.equal(CITY_MAP.landmarks.filter(p=>p.kind==="office").length,1);
   assert.equal(CITY_MAP.landmarks.filter(p=>p.kind==="coffee").length,3);
   const from=CITY_MAP.nodes[1].point;
   for(const poi of CITY_MAP.landmarks){

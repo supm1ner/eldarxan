@@ -367,7 +367,7 @@ async function init() {
   });
   document.querySelectorAll<HTMLButtonElement>("[data-city-departure]").forEach(b=>b.onclick=()=>{
     if(state!=="menu"||requestedMap!=="city")return;
-    cityDeparture=b.dataset.cityDeparture==="univermag"?"univermag":"mkad";
+    cityDeparture=b.dataset.cityDeparture==="rassvet-office"?"rassvet-office":b.dataset.cityDeparture==="univermag"?"univermag":"mkad";
     document.querySelectorAll<HTMLButtonElement>("[data-city-departure]").forEach(q=>q.setAttribute("aria-pressed",String(q.dataset.cityDeparture===cityDeparture)));
   });
   selectMap(requestedMap);
@@ -743,7 +743,7 @@ async function init() {
   }
   const mobilityUI=mountMobilityUI({
     getMode:()=>cityActive()?"city":"highway",
-    canSelect:()=>cityActive()&&state==="foot",
+    canSelect:()=>cityActive()&&state==="foot"&&walk.officeLevel===0,
     onSelect(id:MobilityId){
       if(!cityActive()||state!=="foot")return false;
       const at=walk.worldPoint,radius=MOBILITY_SPECS[id].radius,local=localCityWalkContext(cityWalkContext,at,3);
@@ -812,7 +812,7 @@ async function init() {
       // The city is streamed, not a loaded-at-once map. Prep all nearby
       // chunks and shaders while still in the garage before revealing a new
       // district. Neither the old vehicle pose nor saved profile is changed.
-      if(departure==="univermag"||stagedDeparture!==departure){
+      if(departure!=="mkad"||stagedDeparture!==departure){
         launchingCity=true;updateStart();
         try{
           await new Promise<void>(r=>requestAnimationFrame(()=>r()));
@@ -889,6 +889,7 @@ async function init() {
       $("sound").click();
     if (e.code === "Enter" && state === "menu")
       $("start").click();
+    if(state==="foot"&&!e.repeat&&/^(Digit|Numpad)[123]$/.test(e.code))walk.officeLiftTo(Number(e.code.at(-1))-1);
     if ((state === "walk" || state === "foot") && e.code === "KeyE")
       walk.enter();
     if (state === "menu" && ["KeyW", "KeyS", "KeyA", "KeyD"].includes(e.code))
@@ -1024,6 +1025,7 @@ async function init() {
         const point=riding?ride!.point:onFoot?walk.worldPoint:race.worldPoint;
         const yaw=riding?ride!.yaw:onFoot?Math.PI-driver.rotation.y:race.yaw;
         cityWorld!.update(true,citySceneDistance,frozen?0:dt,state==="drive"?race.magnitude:riding?Math.abs(ride!.speed):0,point.x,yaw,headlights.visible,race);
+        cityWorld!.officeFrame(point,onFoot?walk.officeLevel:null,onFoot&&walk.officeLiftClosing,frozen?0:dt);
         maps.update({...point,yaw,mode:state,speed:riding?ride!.speed:state==="drive"?race.speed:0});
       }else{
         world.update(!race.parking,race.distance,frozen?0:dt,state==="drive"?race.magnitude:0,race.x,race.yaw,headlights.visible);

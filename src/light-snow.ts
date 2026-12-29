@@ -7,15 +7,16 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;values[i]=seed/4294967296;
   }
   const geo=new T.BufferGeometry();geo.setAttribute("position",new T.BufferAttribute(values,3));
+  const shelterSize=new T.Vector3(14,12.15,4.25);
   const shelter=new T.Vector4(10000,10000,0,1);
   const streetLamps=Array.from({length:4},()=>new T.Vector4(10000,10000,1,0));
   const u={streetLamps:{value:streetLamps},clock:{value:0},origin:{value:0},px:{value:1},height:{value:600},
-    motion:{value:1},speed:{value:0},shelter:{value:shelter}};
+    motion:{value:1},speed:{value:0},shelter:{value:shelter},shelterSize:{value:shelterSize}};
   const mat=new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
     defines: highway?{HIGHWAY_WEATHER:1}:{},
     vertexShader:`
     uniform float clock,origin,px,height,motion,speed;
-    uniform vec4 shelter,streetLamps[4];
+    uniform vec4 shelter,streetLamps[4];uniform vec3 shelterSize;
     varying float alpha,core,warm;varying vec2 blur;
     void main() {
       float r=fract(position.x*437.), s=fract(position.y*571.);
@@ -33,7 +34,7 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
         bool inside=(p.x>21.92&&p.x<30.1&&abs(p.z-shelter.y)<4.24&&p.y<3.84);
       #else
         float l=dot(q,shelter.zw), w=dot(q,vec2(-shelter.w,shelter.z));
-        bool inside=(l>0.&&l<14.&&abs(w)<12.15&&p.y<4.25);
+        bool inside=(l>0.&&l<shelterSize.x&&abs(w)<shelterSize.y&&p.y<shelterSize.z);
       #endif
       vec4 mv=viewMatrix*vec4(p,1.);float depth=-mv.z;
       alpha=0.;warm=0.;core=.1;blur=vec2(0.);
@@ -82,7 +83,7 @@ export function lightSnow(parent:T.Object3D, software:boolean, seed:number, high
   const flakes=new T.Points(geo,mat);flakes.name="weather/light-snow";
   flakes.frustumCulled=false;flakes.renderOrder=10;parent.add(flakes);
   const media=typeof matchMedia==="function"?matchMedia("(prefers-reduced-motion: reduce)"):undefined;
-  return {shelter,setLamps(list:readonly T.Vector4[]){streetLamps.forEach((l,i)=>{if(list[i])l.copy(list[i]);else l.w=0;});}, update(dt:number,origin:number,speed:number){
+  return {shelter,shelterSize,setLamps(list:readonly T.Vector4[]){streetLamps.forEach((l,i)=>{if(list[i])l.copy(list[i]);else l.w=0;});}, update(dt:number,origin:number,speed:number){
     const reduced=!!media?.matches;
     geo.setDrawRange(0,reduced?Math.ceil(count*.26):count);
     u.clock.value+=Math.min(.10,Math.max(0,dt))*(reduced?.35:1);u.motion.value=reduced?0:1;
