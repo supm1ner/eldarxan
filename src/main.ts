@@ -764,7 +764,10 @@ async function init() {
       if(!p||!walk.spawnCityAt(citySceneDistance,cityWalkContext,p,pose.yaw))return false;
       clearRide();change("foot");return true;
     },
-    onOpenChange:()=>{keys.clear();dirty=true;},
+    // Opening consumes old foot controls; selecting a ride synchronously
+    // switches mode and clears them again. A dialog's native close event
+    // is queued: W/J may already belong to the newly mounted ride.
+    onOpenChange(open){if(open)keys.clear();dirty=true;},
     onInput(code,down){
       if(state==="mobility"){advanceMobility(performance.now());if(down)keys.add(code);else keys.delete(code);}
       else keys.delete(code);

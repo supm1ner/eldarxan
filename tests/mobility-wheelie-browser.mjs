@@ -21,9 +21,18 @@ try{
  await q("#mobility-dialog[open]").waitFor();
  const labels=await q(".mb-choice-stats b").allInnerTexts();assert.deepEqual(labels,["60 км/ч","91 км/ч","143 км/ч"]);
  const kind=process.env.WHEELIE_RIDE||"scooter";
- await q('[data-mobility-choice="'+kind+'"]').click();await mode("mobility");
+ const choice=q('[data-mobility-choice="'+kind+'"]'),early=process.env.WHEELIE_IMMEDIATE_GAS==="1";
+ // Deterministically reproduce W arriving between the real choice click
+ // and the queued native close event. This uses the regular keyboard
+ // handler, not a velocity write; the default run uses only real input.
+ if(early)await choice.evaluate(button=>button.addEventListener("click",()=>{
+   if(!document.querySelector("#mobility-dialog").open&&document.body.dataset.state==="mobility"){
+     document.body.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",bubbles:true}));
+   }
+ },{once:true}));
+ await choice.click();await mode("mobility");
  const init=await q('[data-city-player="mini"]').getAttribute("transform");
- await p.keyboard.down("w");await wait(()=>+document.querySelector(".mb-speed strong").textContent>=15);
+ if(!early)await p.keyboard.down("w");await wait(()=>+document.querySelector(".mb-speed strong").textContent>=15);
  await p.keyboard.down("j");
  await wait(()=>{const n=document.querySelector(".mb-manual-readout").textContent;return parseFloat(n)>=0.7&&parseFloat(n.split("·")[1])>=4});
  const stats=await q(".mb-manual-readout").innerText();
@@ -34,6 +43,6 @@ try{
  assert.notEqual(await q('[data-city-player="mini"]').getAttribute("transform"),init);
  if(out){await mkdir(out,{recursive:true});const {writeFile}=await import("node:fs/promises");await writeFile(join(out,"wheelie-"+kind+".png"),await raised);}
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- console.log(JSON.stringify({kind,stats,points,speed,labels,errors,external}));
+ console.log(JSON.stringify({kind,early,stats,points,speed,labels,errors,external}));
  await ctx.close();
 }finally{await browser.close()}
