@@ -1,4 +1,5 @@
 import * as T from "three";
+import {cityRoad} from "./citymap.ts";
 import {roadVehicle} from "./roadcar.ts";
 import {sample,local,nearestStart,canStage,StreetRace,type Pose,type Course} from "./street-races.ts";
 import "./street-races.css";
@@ -20,8 +21,8 @@ function gate(label:string,accent:string){
   g.font="bold 36px sans-serif";g.fillStyle="#f8fcff";g.textBaseline="middle";g.fillText(s,64,46,431);texture.needsUpdate=true;
  }
  write(label);return {group,update(c:Course,dist:number,zOrigin:number,name:string){
-  const o=sample(c,dist);group.position.set(o.x,0,o.z+zOrigin);group.rotation.y=-o.yaw;
-  const w=c.road?c.width:Math.min(c.width,15);for(let i=0;i<2;i++)for(const p of stands[i])p.position.x=(i?1:-1)*(w/2+.25);
+  const o=sample(c,dist,c.road?c.width/4:0);group.position.set(o.x,0,o.z+zOrigin);group.rotation.y=-o.yaw;
+  const w=c.road?c.width/2:Math.min(c.width,15);for(let i=0;i<2;i++)for(const p of stands[i])p.position.x=(i?1:-1)*(w/2+.25);
   bar.scale.x=w+1;line.scale.x=w;write(name);
  }};
 }
@@ -51,7 +52,10 @@ export function mountRoadEvents(scene:T.Scene,logic:StreetRace,action:()=>void,e
    b.group.visible=phase==="racing"&&Math.abs(c.marks[logic.next]-logic.progress)<295;
    if(b.group.visible)b.update(c,c.marks[logic.next],sceneOffset,logic.next===3?"ФИНИШ":"РУБЕЖ   0"+(logic.next+1)+" / 04");
    for(let i=0;i<rivals.length;i++){const r=logic.rivals[i],m=rivals[i];m.visible=!!r&&(phase==="countdown"||phase==="racing");
-    if(m.visible){const q=sample(c,r.distance,r.lane);m.visible=Math.hypot(p.x-q.x,p.z-q.z)<250;
+    if(m.visible){const runout=Number.isFinite(r.finish)?Math.max(0,logic.time-r.finish)*r.speed:0;
+     const room=c.road?Math.min(55,cityRoad(c.road)!.length-c.at-c.length-3):55;
+     if(runout>room){m.visible=false;continue;}
+     const q=sample(c,r.distance+runout,r.lane);m.visible=Math.hypot(p.x-q.x,p.z-q.z)<250;
      m.position.set(q.x,.012,q.z+sceneOffset);m.rotation.y=Math.PI-q.yaw;}}
    el.hidden=!drive||(!raceOn&&(v.s>12||d>150));
    readout.hidden=!drive||!(phase==="countdown"||phase==="racing"&&logic.time<.8);

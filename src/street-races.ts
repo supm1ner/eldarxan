@@ -32,7 +32,7 @@ export function nearestStart(p:P,city:boolean):Course{
   return CITY_RUNS.reduce((a,b)=>{const A=sample(a,0),B=sample(b,0);return (A.x-p.x)**2+(A.z-p.z)**2<(B.x-p.x)**2+(B.z-p.z)**2?a:b});
 }
 export function canStage(p:Pose,c:Course){
- const t=local(p,sample(c,0));return t.s>=-34&&t.s<=10&&Math.abs(t.l)<c.width*.5-.4&&Math.abs(p.speed)<=10&&Math.cos(p.yaw-sample(c,0).yaw)>.48;
+ const t=local(p,sample(c,0));return t.s>=-34&&t.s<=10&&(c.road?t.l>-.25&&t.l<c.width*.5-.4:Math.abs(t.l)<c.width*.5-.4)&&Math.abs(p.speed)<=10&&Math.cos(p.yaw-sample(c,0).yaw)>.48;
 }
 export type Obstacle=P&{speed:number};
 export type Competitor={name:string;distance:number;lane:number;target:number;speed:number;time:number;finish:number;desired:number;accel:number;preference:number};
@@ -91,7 +91,7 @@ export class StreetRace{
    this.time+=dt;this.tickBots(dt,p,traffic);const c=this.course,o=this.stations[this.next],now=local(p,o),before=local(this.prev,o);
    if(before.s<0&&now.s>=0){
      const alpha=-before.s/(now.s-before.s),side=before.l+(now.l-before.l)*alpha;
-     if(Math.abs(side)<=c.width/2+.1&&Math.hypot(p.x-this.prev.x,p.z-this.prev.z)<=Math.max(4,dt*140)){
+     if((c.road?side>=-.3&&side<=c.width/2+.1:Math.abs(side)<=c.width/2+.1)&&Math.hypot(p.x-this.prev.x,p.z-this.prev.z)<=Math.max(4,dt*140)){
        this.next++;
        if(this.next===c.marks.length){
           this.phase="result";this.time-=dt*(1-alpha);this.rank=1+this.rivals.filter(r=>r.finish<this.time).length;
