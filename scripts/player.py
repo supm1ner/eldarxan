@@ -27,7 +27,13 @@ cream=material('Ivory','FFF6E5')
 black=material('Trousers','212535')
 gold=material('Gold','E7B963',.65)
 iris=material('Eyes','28181A')
-shoe=material('Sneakers','212338')
+shoe=material('Sneakers','20242B')
+thread=material('Stitching','8D939D')
+sole=material('Sole rubber','C1BEB4')
+button=material('Buttons','B7B6AE')
+leather=material('Dark leather','252429')
+zipmetal=material('Brushed clasp','ABA7A0',.32)
+
 def mesh(m,v,f):
     data=bpy.data.meshes.new(m.name)
     data.from_pydata(v,[],f)
@@ -66,9 +72,10 @@ for j in range(128):
         c=[.067,.105,.27]
         for k in (p,q):
             if k<30: c=[v*1.41 for v in c]
-            if k in (0,1,29,30,31): c=[.71,.76,.89]
-            if k in (15,70): c=[.36,.42,.68]
-        pixels.extend([v*(.94+.06*((i+j)%2)) for v in c]+[1])
+            if k in (0,1,29,30,31): c=[.59,.66,.81]
+            if k in (15,70): c=[.32,.39,.61]
+        twill=1.0+.035*sin((i+j*2)*pi/2)+.022*cos(j*pi)+.019*sin(i*pi/2)
+        pixels.extend([max(0,min(1,v*twill)) for v in c]+[1])
 im.pixels[:]=pixels
 im.pack()
 nodes=shirt.node_tree.nodes
@@ -85,7 +92,20 @@ def cloth(rows,n=40):
             uv.data[index].uv=(i/n*(9 if n==40 else 4)+.48,rows[j][0]*8)
 rows=[(.847,0,0,.206,.151),(.884,0,0,.203,.15),(.93,0,0,.212,.158),(1.04,0,0,.199,.146),(1.08,0,0,.204,.149),(1.25,0,0,.216,.151),(1.33,0,0,.225,.154),(1.43,0,0,.231,.137),(1.49,0,0,.184,.107),(1.53,0,0,.087,.084)]
 cloth(rows)
-for z,x,y,w,d in rows[1:6]: oval(cream,0,-d-.002,z,.005,.004,.005,8)
+# Bound placket and buttonholes retain the hue-changeable shirt material.
+for k in range(1,len(rows)-2):
+    z0,_,_,_,d0=rows[k]
+    z1,_,_,_,d1=rows[k+1]
+    bar(thread,(-.014,-d0-.0005,z0),(-.014,-d1-.0005,z1),.0014)
+    bar(thread,(.014,-d0-.0005,z0),(.014,-d1-.0005,z1),.0014)
+    oval(button,0,-d0-.004,z0,.0060,.0030,.0060,12)
+    for sx in [-1,1]: oval(iris,sx*.002,-d0-.0067,z0,.0010,.0007,.0010,8)
+for i in range(40):
+    a=2*pi*i/40;b=2*pi*(i+.79)/40
+    bar(thread,(.205*sin(a),-.152*cos(a),.888),(.205*sin(b),-.152*cos(b),.888),.0013)
+for (a,b) in [((.076,-.143,1.284),(.156,-.113,1.284)),((.156,-.113,1.284),(.151,-.11,1.174)),((.151,-.11,1.174),(.078,-.14,1.164)),((.078,-.14,1.164),(.076,-.143,1.284))]: bar(thread,a,b,.0022)
+oval(button,.114,-.143,1.263,.0046,.0023,.0046,10)
+
 loft(skin,[(1.45,0,0,.077,.077),(1.64,0,0,.068,.07)])
 panel(cream,[(-.07,-.113,1.496),(0,-.165,1.31),(.07,-.113,1.496),(0,-.135,1.459)])
 loft(black,[(.815,0,0,.174,.098),(.85,0,0,.189,.111),(.96,0,0,.178,.128)])
@@ -93,12 +113,21 @@ for s in [-1,1]:
     def side(m,rows): loft(m,[(z,s*x,y,w,d) for z,x,y,w,d in rows])
     side(black,[(.119,.148,0,.069,.073),(.15,.148,0,.075,.078),(.19,.146,0,.069,.076),(.43,.13,-.014,.089,.092),(.5,.125,-.024,.084,.093),(.82,.1,0,.104,.128),(.91,.093,0,.095,.126)])
     oval(shoe,s*.148,-.045,.084,.081,.154,.064)
-    side(cream,[(.01,.148,-.045,.081,.155),(.035,.148,-.045,.082,.155)])
-    for i in range(3): bar(cream,(s*.117,-.115+i*.018,.137),(s*.179,-.115+i*.018,.137),.0025)
+    side(sole,[(.009,.148,-.045,.081,.155),(.028,.148,-.045,.083,.155)])
+    side(cream,[(.028,.148,-.045,.083,.155),(.044,.148,-.045,.080,.151)])
+    for i in range(7):
+        bar(leather,(s*.093,-.159+i*.037,.010),(s*.202,-.159+i*.037,.010),.006)
+    bar(thread,(s*.09,-.162,.045),(s*.105,-.099,.070),.0025)
+    bar(thread,(s*.206,-.162,.045),(s*.191,-.099,.070),.0025)
+    oval(zipmetal,s*.148,.10,.060,.026,.004,.014,12)
+    for i in range(5): bar(cream,(s*.117,-.115+i*.018,.137),(s*.179,-.115+i*.018,.137),.0025)
     oval(skin,.30*s,-.08,.825,.039,.049,.075)
     for i in range(4): oval(skin,.30*s,-.11+.022*i,.759+.006*abs(i-1),.019,.014,.047,10)
     oval(skin,.274*s,-.116,.799,.018,.024,.041)
     cloth([(z,s*x,y,w,d) for z,x,y,w,d in [(.845,.30,-.077,.052,.054),(.905,.30,-.061,.055,.062),(.923,.298,-.052,.07,.073),(.96,.299,-.046,.065,.068),(1.10,.29,.007,.077,.088),(1.13,.284,0,.072,.077),(1.17,.273,0,.087,.092),(1.36,.231,0,.093,.112),(1.429,.213,0,.084,.095),(1.484,.181,0,.053,.057)]],24)
+    a=(s*.246,-.076,.959);b=(s*.245,-.065,.905)
+    bar(thread,a,b,.0024)
+    oval(button,s*.257,-.106,.928,.005,.0025,.005,12)
     panel(shirt,[(s*.026,-.156,1.385),(s*.101,-.155,1.36),(s*.116,-.113,1.49),(s*.067,-.076,1.55)])
     bar(shirt,(s*.068,-.111,1.49),(0,-.163,1.31),.009)
 # Chin, jaw, cheekbones and temples.
@@ -134,6 +163,7 @@ bpy.context.object.name='Driver'
 bpy.context.object.data.validate()
 shirt.use_backface_culling=False
 bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+bpy.context.preferences.filepaths.save_version=0
 bpy.ops.wm.save_as_mainfile(compress=True,filepath=os.path.abspath('scripts/player.blend'))
 bpy.ops.export_scene.gltf(filepath=os.path.abspath('public/models/player.glb'),export_format='GLB',use_selection=True)
 print('Driver exported',len(bpy.context.object.data.vertices))

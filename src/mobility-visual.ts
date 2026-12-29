@@ -27,7 +27,8 @@ export function createMobilityVisual(id:MobilityId){
     const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);parts.add(mat);return m;
   }
   function box(parent:T.Object3D,w:number,h:number,d:number,mat:T.Material,x:number,y:number,z:number,round=0){
-    const geo=round?new RoundedBoxGeometry(w,h,d,2,Math.min(round,w/2,h/2,d/2)):new T.BoxGeometry(w,h,d);
+    const min=Math.min(w,h,d);
+    const geo=round>=.005&&min>=.022?new RoundedBoxGeometry(w,h,d,min>=.09?2:1,Math.min(round,w/2,h/2,d/2)):new T.BoxGeometry(w,h,d);
     return mesh(parent,geo,mat,x,y,z);
   }
   function rod(parent:T.Object3D,a:XYZ,b:XYZ,r:number,mat:T.Material){
@@ -36,10 +37,21 @@ export function createMobilityVisual(id:MobilityId){
     m.position.copy(from).add(to).multiplyScalar(.5);
     m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return m;
   }
-  function limb(parent:T.Object3D,a:XYZ,b:XYZ,r:number,mat:T.Material){
-    const from=new T.Vector3(...a),to=new T.Vector3(...b),v=to.clone().sub(from);
-    const m=mesh(parent,new T.CapsuleGeometry(r,Math.max(.025,v.length()-r*1.65),4,8),mat);
-    m.position.copy(from).add(to).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return m;
+  function limb(parent:T.Object3D,a:XYZ,b:XYZ,r:number,mat:T.Material,arm=false){
+    const from=new T.Vector3(...a),to=new T.Vector3(...b),v=to.clone().sub(from),L=v.length();
+    const p=[],idx=[],n=12,folds=arm?[.76,1.04,1.01,.92,.98,.85,.77]:[.86,1.02,1.06,.94,1.01,.90,.80];
+    for(let i=0;i<folds.length;i++){
+      const t=i/(folds.length-1),y=(t-.5)*L-(1-t)*r*.25+t*r*.25;
+      for(let j=0;j<n;j++){
+        const theta=2*Math.PI*j/n,wr=r*folds[i]*(1+.035*Math.sin(theta*3+i*2.8));
+        p.push(wr*Math.cos(theta),y,wr*.93*Math.sin(theta));
+        if(i){const k=i*n+j,l=i*n+(j+1)%n;idx.push(k-n,k,l-n,l-n,k,l);}
+      }
+    }
+    const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setIndex(idx);g.computeVertexNormals();
+    const m=mesh(parent,g,mat);m.position.copy(from).add(to).multiplyScalar(.5);
+    m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());
+    return m;
   }
   // Curved guards stay rigid with the frame, independent of tyre rotation.
   function guard(parent:T.Object3D,x:number,y:number,z:number,r:number,w:number,mat:T.Material,span=1.92){
@@ -62,7 +74,9 @@ export function createMobilityVisual(id:MobilityId){
       const tire=mesh(g,new T.TorusGeometry(r-w*.38,w*.38,8,28),rubber);tire.rotation.y=Math.PI/2;
       const axle=mesh(g,new T.CylinderGeometry(r*.19,r*.19,w+.045,14),frame);axle.rotation.z=Math.PI/2;
     }else{
-      const tyre=mesh(g,new T.CylinderGeometry(r,r,w,24,1),rubber);tyre.rotation.z=Math.PI/2;
+      const tyreProfile=[new T.Vector2(r*.74,-w*.5),new T.Vector2(r*.91,-w*.5),new T.Vector2(r*.976,-w*.36),
+        new T.Vector2(r,-w*.19),new T.Vector2(r,w*.19),new T.Vector2(r*.975,w*.38),new T.Vector2(r*.91,w*.50),new T.Vector2(r*.74,w*.5)];
+      const tyre=mesh(g,new T.LatheGeometry(tyreProfile,30),rubber);tyre.rotation.z=Math.PI/2;
     }
     // Raised sidewalls and compact visible metal hubs, not opaque primitive discs.
     for(const sign of [-1,1]){
@@ -80,13 +94,17 @@ export function createMobilityVisual(id:MobilityId){
     }
     for(let n=0;n<12;n++){
       const a=n*Math.PI/6;
-      const tread=box(g,w*.82,.008,r*.13,pad,0,Math.cos(a)*r,Math.sin(a)*r);tread.rotation.x=a;
+      const tread=box(g,w*.70,.006,r*.12,pad,0,Math.cos(a)*(r-.001),Math.sin(a)*(r-.001));tread.rotation.x=a;
     }
     return g;
   }
   function foot(x:number,y:number,z:number){
-    box(body,.135,.095,.245,rubber,x,y,z,.032);
-    box(body,.138,.022,.246,alloy,x,y-.048,z,.008);
+    box(body,.135,.092,.245,frame,x,y,z,.032);
+    box(body,.138,.034,.246,rubber,x,y-.047,z,.010);
+    box(body,.136,.017,.24,alloy,x,y-.029,z,.008);
+    box(body,.115,.049,.10,pad,x,y+.035,z+.045,.023);
+    for(let n=0;n<3;n++)box(body,.079,.006,.010,alloy,x,y+.045-n*.003,z-.011-n*.022,.002);
+    for(let n=0;n<4;n++)box(body,.120,.008,.015,frame,x,y-.063,z-.075+n*.049,.002);
   }
   function rider(seated:boolean,feet:readonly XYZ[],hands:readonly XYZ[]){
     const hipY=seated?.78:1.02,shoulderY=seated?1.13:1.48,hipZ=seated?.11:.13,shoulderZ=seated?.06:.035;
@@ -115,23 +133,34 @@ export function createMobilityVisual(id:MobilityId){
     rod(body,zip(hipY-.040,hipZ-.153),zip(shoulderY-.184,shoulderZ-.119),.0045,frame);
     rod(body,zip(shoulderY-.184,shoulderZ-.119),zip(shoulderY-.094,shoulderZ-.139),.0045,frame);
     box(body,.013,.024,.009,alloy,0,shoulderY-.108,shoulderZ-.145,.003);
+    for(const side of [-1,1]){
+      const mid=hipY+(shoulderY-hipY)*.38;
+      rod(body,[side*.056,mid,hipZ-.146],[side*.131,mid+.078,shoulderZ-.105],.004,frame);
+      box(body,.028,.010,.008,alloy,side*.079,mid+.023,hipZ-.148,.003);
+      rod(body,[side*.169,hipY+.027,hipZ-.035],[side*.186,shoulderY-.196,shoulderZ-.005],.0043,coatPanel);
+    }
     const headY=shoulderY+.216;
     const hz=shoulderZ-.045;
     rod(body,[0,shoulderY-.015,shoulderZ],[0,headY-.075,hz],.058,skin);
     ellipsoid(body,coat,0,shoulderY+.024,hz,.087,.063,.078);
-    mesh(body,new T.SphereGeometry(.128,16,12),skin,0,headY,hz);
+    ellipsoid(body,skin,0,headY-.002,hz,.103,.124,.113);
+    ellipsoid(body,skin,0,headY-.072,hz-.026,.078,.073,.093);
+    ellipsoid(body,skin,0,headY-.034,hz-.110,.025,.030,.023);
     // Concentric shell avoids intersecting cap and head surfaces.
-    mesh(body,new T.SphereGeometry(.151,18,12,0,Math.PI*2,0,Math.PI*.54),helmet,0,headY,hz);
-    ellipsoid(body,helmet,0,headY+.023,hz-.102,.137,.04,.063);
+    const shell=mesh(body,new T.SphereGeometry(1,24,16,0,Math.PI*2,0,Math.PI*.58),helmet,0,headY+.016,hz);shell.scale.set(.126,.125,.139);
+    for(const side of [-1,1]){
+      ellipsoid(body,helmet,side*.114,headY-.026,hz+.012,.018,.052,.054);
+      for(let k=0;k<3;k++)box(body,.035,.005,.020,frame,side*(.033+.023*k),headY+.134-k*.009,hz+.034,.002);
+    }
+    ellipsoid(body,helmet,0,headY+.022,hz-.104,.111,.022,.043);
     // Smoky wrap-around goggles and an insulated chinpiece; not a blank face.
-    ellipsoid(body,frame,0,headY-.020,hz-.062,.131,.044,.077);
-    ellipsoid(body,paint,0,headY-.012,hz-.084,.121,.030,.061);
+    ellipsoid(body,frame,0,headY-.016,hz-.065,.115,.038,.060);
+    ellipsoid(body,paint,0,headY-.012,hz-.087,.105,.027,.049);
     for(const side of [-1,1]){
       rod(body,[side*.126,headY+.005,hz-.044],[side*.091,headY-.093,hz+.004],.008,rubber);
-      box(body,.017,.024,.044,accent,side*.143,headY+.018,hz+.012,.004);
+      box(body,.009,.019,.032,accent,side*.126,headY+.018,hz+.012,.003);
     }
-    for(const side of [-1,1])mesh(body,new T.SphereGeometry(.009,7,5),frame,side*.039,headY-.045,hz-.113);
-    mesh(body,new T.SphereGeometry(.022,9,6),skin,0,headY-.068,hz-.109);
+    ellipsoid(body,pad,0,headY-.083,hz-.034,.084,.057,.086);
     for(const [index,side] of [-1,1].entries()){
       const hip:[number,number,number]=[side*.10,hipY-.07,hipZ];
       const f=feet[index];
@@ -141,9 +170,12 @@ export function createMobilityVisual(id:MobilityId){
       const shoulder:XYZ=[side*.195,shoulderY-.10,shoulderZ];
       const hand=hands[index];const elbow:XYZ=[side*.24,(shoulder[1]+hand[1])*.5-.055,(shoulder[2]+hand[2])*.5+.045];
       ellipsoid(body,coat,...shoulder,.068,.071,.064);
-      limb(body,shoulder,elbow,.065,coat);limb(body,elbow,hand,.054,coat);
+      limb(body,shoulder,elbow,.066,coat,true);limb(body,elbow,hand,.057,coat,true);
       ellipsoid(body,coat,...elbow,.056,.058,.055);
-      mesh(body,new T.SphereGeometry(.055,9,7),rubber,...hand);
+      const glove=ellipsoid(body,rubber,...hand,.044,.035,.060);
+      glove.rotation.y=side*.19;
+      ellipsoid(body,pad,hand[0],hand[1]+.025,hand[2]-.017,.035,.012,.030);
+      ellipsoid(body,rubber,hand[0]-side*.031,hand[1]-.008,hand[2]-.012,.019,.022,.025);
     }
   }
   const boost=new T.Group();boost.name="fictional-boost";body.add(boost);boost.visible=false;
