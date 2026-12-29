@@ -1,21 +1,25 @@
 // Streamed road capsules use the same sampled centerline and widths as CityRace.
 import * as T from "three";
 import { type Chunk, type RoadSlice } from "./citygeometry.ts";
-import { type CityPoint, type Landmark, CITY_MAP } from "./citymap.ts";
+import { type CityPoint, type Landmark, CITY_MAP, insideDrivable } from "./citymap.ts";
 import { repeatTexture, type UrbanAssets } from "./urbanassets.ts";
 
-export type Surface=0|1|2|3|4; // asphalt, white, yellow, pavers, frozen water
+export type Surface=0|1|2|3|4|5|6|7; // asphalt, paint, pavers, water, curb, snow, entry plaza
 export class SurfaceBuilder{
   readonly vertices:number[]=[];readonly kinds:number[]=[];readonly laneCoords:number[]=[];
   axis:RoadSlice|undefined;
   private uv(p:CityPoint){
-    const s=this.axis;if(!s){this.laneCoords.push(0,0,-1);return}
+    const s=this.axis;if(!s){this.laneCoords.push(0,0,-1,-1);return}
     const dx=p.x-s.a.x,dz=p.z-s.a.z;
     const along=s.s0+dx*s.ux+dz*s.uz;
-    this.laneCoords.push(((dx*s.nx+dz*s.nz)+s.road.width*.5)/(s.road.width/s.road.lanes),along,Math.min(along,s.road.length-along)-s.road.width*.5);
+    this.laneCoords.push(((dx*s.nx+dz*s.nz)+s.road.width*.5)/(s.road.width/s.road.lanes),along,Math.min(along,s.road.length-along)-s.road.width*.5,s.road.width*.5-Math.abs(dx*s.nx+dz*s.nz));
   }
   tri(a:CityPoint,b:CityPoint,c:CityPoint,y:number,kind:Surface){
     this.vertices.push(a.x,y,a.z,b.x,y,b.z,c.x,y,c.z);this.kinds.push(kind,kind,kind);this.uv(a);this.uv(b);this.uv(c);
+  }
+  slope(a:CityPoint,b:CityPoint,c:CityPoint,d:CityPoint,y0:number,y1:number,kind:Surface){
+    const add=(p:CityPoint,y:number)=>{this.vertices.push(p.x,y,p.z);this.kinds.push(kind);this.uv(p)};
+    add(a,y0);add(b,y0);add(c,y1);add(a,y0);add(c,y1);add(d,y1);
   }
   quad(a:CityPoint,b:CityPoint,c:CityPoint,d:CityPoint,y:number,kind:Surface){this.tri(a,b,c,y,kind);this.tri(a,c,d,y,kind);}
   disk(center:CityPoint,r:number,y:number,kind:Surface,n=20){
@@ -31,7 +35,7 @@ export class SurfaceBuilder{
   geometry(){
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(this.vertices,3));
-    g.setAttribute("laneCoords",new T.Float32BufferAttribute(this.laneCoords,3));g.setAttribute("surfaceKind",new T.Float32BufferAttribute(this.kinds,1));g.computeBoundingSphere();return g;
+    g.setAttribute("laneCoords",new T.Float32BufferAttribute(this.laneCoords,4));g.setAttribute("surfaceKind",new T.Float32BufferAttribute(this.kinds,1));g.computeBoundingSphere();return g;
   }
 }
 function section(s:RoadSlice,t0:number,t1:number,b:SurfaceBuilder,half:number,offset:number,y:number,k:Surface){
@@ -57,12 +61,31 @@ export function roadsInChunk(c:Chunk){
     const bridge=r.bridges.some(q=>Math.abs(s.s0+s.length*.5-q.offset)<q.length*.5);
     if(!bridge&&r.kind!=="access"){
       for(const side of [-1,1]){
-        section(s,lo,hi,b,1.45,side*(h+1.5),.019,3);
+        // A raised granite curb and paver surface, with a ploughed-snow
+        // bank tapering toward terrain. Keep all geometry outside the graph.
+        const P=(u:number,w:number)=>({x:s.a.x+s.ux*u+s.nx*w*side,z:s.a.z+s.uz*u+s.nz*w*side});
+        const safe=[lo+.001,(lo+hi)*.5,hi-.001].every(u=> !insideDrivable(P(u,h+.29))&&!insideDrivable(P(u,h+2.95)));
+        if(safe){
+          const a0=P(lo,h+.08),b0=P(hi,h+.08),a1=P(lo,h+.30),b1=P(hi,h+.30),a2=P(lo,h+2.95),b2=P(hi,h+2.95);
+          b.slope(a0,b0,b0,a0,.010,.123,5);b.quad(a0,b0,b1,a1,.123,5);b.quad(a1,b1,b2,a2,.122,3);
+          const sw=.46+.23*Math.sin((s.s0+lo)*.023+side),f0=P(lo,h+3.06),g0=P(hi,h+3.06),f1=P(lo,h+3.06+sw),g1=P(hi,h+3.06+sw),f2=P(lo,h+3.79),g2=P(hi,h+3.79);
+          if(!insideDrivable(f2)&&!insideDrivable(g2)){b.slope(a2,b2,g0,f0,.122,.205,6);b.slope(f0,g0,g1,f1,.205,.135,6);b.slope(f1,g1,g2,f2,.135,-.028,6);}
+        }else section(s,lo,hi,b,1.45,side*(h+1.5),.019,3);
         section(s,lo,hi,b,.07,side*(h-.21),.027,1);
       }
     }
     if(r.kind==="access")continue;
     const lane=r.width/r.lanes;
+    // Drive direction arrows; no invented turning restrictions.
+    if(r.kind==="belt"||r.kind==="arterial"||r.kind==="street")for(const sign of [-1,1]){
+      const station=sign>0?r.length-junction-20:junction+20,t=station-s.s0;
+      if(t>=0&&t<s.length){
+        const laneIndex=sign>0?Math.floor(r.lanes/2):Math.floor(r.lanes/2)-1,center=-h+(laneIndex+.5)*lane;
+        const p=(u:number,v:number)=>({x:s.a.x+s.ux*(t+u*sign)+s.nx*(center+v),z:s.a.z+s.uz*(t+u*sign)+s.nz*(center+v)});
+        b.quad(p(-1.49,-.10),p(.36,-.10),p(.36,.10),p(-1.49,.10),.047,1);
+        b.tri(p(1.40,0),p(.26,.41),p(.26,-.41),.047,1);
+      }
+    }
     for(let n=1;n<r.lanes;n++){
       const lateral=-h+n*lane,mid=n===r.lanes/2;
       if(mid){
@@ -77,6 +100,17 @@ export function roadsInChunk(c:Chunk){
     }
   }
   b.axis=undefined;
+  // Actual paved forecourts in the pre-existing setback, not blocking
+  // objects or new colliders. Reject any approach that overlaps the road.
+  for(const p of c.buildings){
+    const cs=Math.cos(p.angle),sn=Math.sin(p.angle),fr=p.front,P=(u:number,n:number)=>({x:p.x+u*cs+fr*n*sn,z:p.z-u*sn+fr*n*cs});
+    const edge=p.d*.5,limit=edge+6.9,w=p.w*.47;
+    if([-w,0,w].some(u=>[edge+.2,edge+3.4,limit].some(n=>insideDrivable(P(u,n)))))continue;
+    b.quad(P(-w,edge),P(w,edge),P(w,limit-.6),P(-w,limit-.6),.036,7);
+    b.quad(P(-w,limit-.65),P(w,limit-.65),P(w,limit),P(-w,limit),.037,3);
+    const center=limit-.62,pocket=w*.33;
+    for(const side of [-1,1]){const a=side*.68*w-pocket*.5,z=side*.68*w+pocket*.5;b.quad(P(a,center-1.10),P(z,center-1.10),P(z,center-.15),P(a,center-.15),.041,6);}
+  }
   for(const q of c.crossings){
     const P=(along:number,across:number)=>({x:q.point.x+q.axis.x*along+q.normal.x*across,z:q.point.z+q.axis.z*along+q.normal.z*across});
     // Raised only above the road paint; a full 3.4m zebra across the actual
@@ -98,6 +132,14 @@ export function parkingSurface(p:Landmark){
     b.strip(c(offset,near),c(offset,far),n.x,n.z,.065,.035,1);
    }
   }
+  // Finite edge to car parks, no furniture in access lanes.
+  for(const side of [-1,1]){
+   const h=P.halfWidth,L=P.halfLength,edge=side*(h+.13),outer=side*(h+1.86);
+   if([-L*.68,0,L*.68].every(t=>!insideDrivable(c(outer,t)))){
+     b.slope(c(edge,-L*.68),c(edge,L*.68),c(edge,L*.68),c(edge,-L*.68),.009,.12,5);
+     b.quad(c(edge,-L*.68),c(edge,L*.68),c(outer,L*.68),c(outer,-L*.68),.119,3);
+   }
+  }
   // Pedestrian link from exact parking lip to exact building entrance.
   const A=P.halfLength,B=A+4.05;
   b.quad(c(-3.2,A),c(3.2,A),c(3.2,B),c(-3.2,B),.044,3);
@@ -115,12 +157,12 @@ export function citySurfaceMaterial(assets:UrbanAssets){
     lamps:{value:lamps},driver:{value:new T.Vector4()},clock:{value:0}
    },
    vertexShader:`
-    attribute float surfaceKind;attribute vec3 laneCoords;varying vec3 lane;varying float k;varying vec2 absolute;varying vec3 sceneP;
+    attribute float surfaceKind;attribute vec4 laneCoords;varying vec4 lane;varying float k;varying vec2 absolute;varying vec3 sceneP;
     void main(){lane=laneCoords;k=surfaceKind;absolute=position.xz;sceneP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
    `,
    fragmentShader:`
     uniform sampler2D road,normalMap0,roughMap0,tiles;uniform vec4 lamps[12],driver;uniform float clock;
-    varying float k;varying vec2 absolute;varying vec3 lane;varying vec3 sceneP;
+    varying float k;varying vec2 absolute;varying vec4 lane;varying vec3 sceneP;
     void main(){
       vec2 uv=absolute*.5;
       vec3 sampleRoad=texture2D(road,uv).rgb;
@@ -132,21 +174,34 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       if(k>.5&&k<1.5)base=vec3(.57,.56,.52);
       if(k>1.5&&k<2.5)base=vec3(.56,.40,.14);
       if(k>2.5&&k<3.5)base=texture2D(tiles,absolute/1.8).rgb*.8;
-      if(k>3.5){
+      if(k>3.5&&k<4.5){
         float wave=sin(absolute.x*.71+absolute.y*.34+clock*.14)*sin(absolute.y*.77-absolute.x*.15);
         base=vec3(.009,.027,.044)*(1.+wave*.11);
       }
+      if(k>4.5&&k<5.5){
+        float seam=1.-smoothstep(.017,.045,abs(fract(lane.y/.77)-.5));
+        base=texture2D(tiles,absolute*.73).rgb*vec3(.69,.75,.80)*(1.-seam*.33);
+        if(sceneP.y<.03)base*=.49;
+      }
+      if(k>5.5&&k<6.5)base=vec3(.27,.33,.41)*(.82+texture2D(roughMap0,absolute*.37).r*.29);
+      if(k>6.5)base=texture2D(tiles,absolute/2.1).rgb*vec3(.57,.61,.65);
       vec3 viewDir=normalize(cameraPosition-sceneP);
       vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
       float coarse=texture2D(roughMap0,absolute*.081).r,mottle=texture2D(road,absolute*.059).g;
-      float wet=clamp((1.-rough)*.46+coarse*.61+mottle*1.6-.22,.08,.91);
+      float broken=texture2D(normalMap0,absolute*vec2(.13,.41)).x;
+      float wet=clamp((1.-rough)*.58+coarse*.71+mottle*1.6-.31,.05,.92);
+      float repair=smoothstep(.43,.50,coarse)*smoothstep(.17,.30,broken);
+      base*=mix(.87,1.11,clamp(gray*4.4+.25,0.,1.));
       if(k<.5){
         float track=abs(abs(fract(lane.x)-.5)-.225);
         float linearRun=smoothstep(7.,28.,lane.z);
         float tire=(1.-smoothstep(.038,.175,track))*(.29+.71*coarse)*linearRun;
-        wet=clamp(wet+.18*tire,0.,1.);base*=1.-.14*tire;
+        wet=clamp(wet+.26*tire,0.,1.);base*=1.-.22*tire;
+        float salt=(1.-smoothstep(.04,.58,lane.w))*smoothstep(.49,.70,broken)*linearRun;
+        if(lane.w>=0.)base=mix(base,vec3(.18,.22,.29)*(0.77+.22*rough),salt*.75);
+        base*=.87+.28*coarse;base*=mix(1.,.72,repair*.49);wet*=1.-repair*.30;
         float tar=1.-smoothstep(.015,.056,abs(fract(lane.y/61.+.043*sin(absolute.x*.48))-.5));
-        base*=1.-tar*.12*linearRun;
+        base*=1.-tar*.19*linearRun;
       }
       if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);
       float pool=0.,streak=0.;
@@ -158,7 +213,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         // Lamp glints broaden across the viewing axis and stretch towards
         // the eye. No reflection render target or additional scene pass.
         float longitudinal=dot(q,alongView),crosswise=dot(q,acrossView)+relief.x*.24;
-        float footprint=.52+max(longitudinal,0.)*.061;
+        float footprint=.35+max(longitudinal,0.)*.055;
         float crossTerm=max(0.,1.-abs(crosswise)/footprint);
         streak+=lamps[i].w*crossTerm*crossTerm*smoothstep(-1.7,2.4,longitudinal)/(1.+longitudinal*longitudinal*.0075);
 
@@ -174,9 +229,10 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       if(k<.5){
         float fresnel=1.-abs(viewDir.y);
         color+=pool*fresnel*fresnel*wet*vec3(.034,.025,.018);
-        color+=streak*wet*(.50+.50*rough)*fresnel*fresnel*vec3(.48,.32,.18);
+        float scintillation=.53+.47*smoothstep(.25,.68,broken+relief.y*.36);
+        color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*vec3(.56,.37,.22);
       }
-      if(k>3.5)color+=vec3(.004,.008,.015)+pool*.022;
+      if(k>3.5&&k<4.5)color+=vec3(.004,.008,.015)+pool*.022;
       float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.000061);
       gl_FragColor=vec4(mix(color,vec3(.0065,.011,.022),fog),1.);
       #include <colorspace_fragment>
