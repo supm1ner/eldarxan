@@ -1,5 +1,9 @@
 import * as T from 'three';
 type Finish=T.MeshStandardMaterial|T.MeshPhongMaterial;
+// A running LED guide stays distinct from a stop lamp; approach beams retain
+// their cool-white signature after filmic compression and atmospheric extinction.
+// Shared by the authored NPC mesh materials and both runtime controllers.
+export const TRAFFIC_LAMPS = Object.freeze({head:1.75,tail:.94,stop:3.5,turn:2.7});
 // These amber segments are shaded directly on the original BMW lamp surfaces.
 // No billboard, box, offset glowing plane, or effect outside the model.
 export function bmwSignalSurface(mat:Finish,frame:T.Matrix4,lights:{value:T.Vector2},tail:boolean){
@@ -83,14 +87,14 @@ export function bmwLuminaire(mat:Finish,frame:T.Matrix4,channels:{value:T.Vector
    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
        float isNose=step(0.,lampP.z);
        ${emitter?`
-         float running=lampChannels.x*.73+.065;
-         float braking=lampChannels.y*2.7+lampChannels.x*.58+.035;
+         float running=lampChannels.x*1.12+.065;
+         float braking=lampChannels.y*2.5+lampChannels.x*1.15+.035;
          vec3 authored=diffuseColor.rgb;
          vec3 warmLight=vec3(1.,.90,.73)*max(authored.r,max(authored.g,authored.b));
          vec3 rearLight=mix(vec3(authored.r,authored.g*.33,authored.b*.25),vec3(max(authored.r,.17),authored.g*.11,authored.b*.075),lampChannels.y*.7);
          totalEmissiveRadiance=mix(rearLight*braking,warmLight*running,isNose);
        `:tail?`
-         float stopGlow=lampChannels.y*.22+lampChannels.x*.065;
+         float stopGlow=lampChannels.y*.25+lampChannels.x*.115;
          totalEmissiveRadiance=vec3(.75,.018,.012)*stopGlow;
        `:`totalEmissiveRadiance=vec3(.075,.070,.056)*lampChannels.x*.075;`}
    `);

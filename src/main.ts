@@ -3,6 +3,7 @@ import { contactShadows, footprint } from "./contact-shadows";
 import { rearView } from "./rearview";
 import { DriverView } from "./camera";
 import { showroom } from "./showroom";
+import { TRAFFIC_LAMPS } from "./vehiclelamps";
 import { setupDisplay, paintProbes, cameraResponse, makeBudget, mountBudget, headlampOptics, cabinExposure } from "./rendering";
 import { skids } from "./skids";
 import { parking } from "./parking";
@@ -571,10 +572,10 @@ async function init() {
         npcfx[i].update(dt,true,other.speed);
         if(!v.visible)return;
         v.position.set(other.x,0,z);v.rotation.y=Math.PI-other.yaw;
-        if(stops[i])stops[i].emissiveIntensity=other.brake?3:.45;
+        if(stops[i])stops[i].emissiveIntensity=other.brake?TRAFFIC_LAMPS.stop:TRAFFIC_LAMPS.tail;
         const blink=now%710<350;
-        if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?3.1:0;
-        if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?3.1:0;
+        if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?TRAFFIC_LAMPS.turn:0;
+        if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?TRAFFIC_LAMPS.turn:0;
       });
       return;
     }
@@ -584,10 +585,10 @@ async function init() {
       lastTrafficZ[i]=other.z;npcfx[i].update(dt,!race.parking,other.speed);
       v.visible=!race.parking&&other.z> -215&&other.z<80;if(!v.visible)return;
       v.rotation.y=Math.PI-(other.heading??Math.atan2(other.vx??0,Math.max(5,other.speed)));
-      if(stops[i])stops[i].emissiveIntensity=other.brake?3:.45;
+      if(stops[i])stops[i].emissiveIntensity=other.brake?TRAFFIC_LAMPS.stop:TRAFFIC_LAMPS.tail;
       const blink=now%710<350;
-      if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?3.1:0;
-      if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?3.1:0;
+      if(signals[i].left)signals[i].left!.emissiveIntensity=blink&&other.indicator===-1?TRAFFIC_LAMPS.turn:0;
+      if(signals[i].right)signals[i].right!.emissiveIntensity=blink&&other.indicator===1?TRAFFIC_LAMPS.turn:0;
       v.position.set(other.x,0,other.z);
     });
   }
@@ -1027,7 +1028,7 @@ async function init() {
       parking:race.parking, cockpit:seatedCockpit, rearLook
     });
     infotainment.frame(camera, car, carfx.selected, seatedCockpit);
-    for(let i=0;i<fleetContact.length;i++)fleetContact[i].rear=stops[i]?.emissiveIntensity>1.1?.77:.22;
+    for(let i=0;i<fleetContact.length;i++)fleetContact[i].rear=stops[i]?.emissiveIntensity>(TRAFFIC_LAMPS.tail+TRAFFIC_LAMPS.stop)*.5?.77:.22;
     contacts.update(contactActors,state==="menu"?studio:liveOutside(),camera,state==="menu");
     // The local rearview takes one bounded pass four times a second only
     // when the user explicitly selects Clear and sits in a native cabin.

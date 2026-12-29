@@ -46,7 +46,7 @@ export class CityRace extends Race {
     super();
     this.start=Object.freeze({...start});
     this.spawn();
-    if(start.traffic===true)this.fleet=new CityTraffic(this.worldPoint,this.trafficEpoch);
+    if(start.traffic===true)this.fleet=new CityTraffic(this.worldPoint,this.trafficEpoch,this.yaw);
   }
   get worldPoint():CityPoint { return { x:this.x,z:-this.distance }; }
   private spawn(){
@@ -76,7 +76,7 @@ export class CityRace extends Race {
   override reset(_parking=false) {
     const fresh=new CityRace(this.start);
     fresh.trafficEpoch=this.trafficEpoch+1024;
-    if(fresh.fleet)fresh.fleet=new CityTraffic(fresh.worldPoint,fresh.trafficEpoch);
+    if(fresh.fleet)fresh.fleet=new CityTraffic(fresh.worldPoint,fresh.trafficEpoch,fresh.yaw);
     fresh.setTuning(this.tuning);
     fresh.setCarModel(this.setup.id,this.setup.bounds);
     Object.assign(this,fresh);

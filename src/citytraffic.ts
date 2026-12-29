@@ -188,7 +188,9 @@ export class CityTraffic {
  readonly vehicles:CityTrafficVehicle[]=[];
  private recycleTimer=0;
  private streamRound=0;
- constructor(center:CityPoint,generationBase=0){
+ private entryYaw?:number;
+ constructor(center:CityPoint,generationBase=0,entryYaw?:number){
+   this.entryYaw=entryYaw;
    for(let i=0;i<COUNT;i++)this.vehicles.push({
      id:i,generation:generationBase,active:false,x:0,z:0,yaw:0,speed:0,brake:false,indicator:0,vx:0,vz:0,rate:0,
      reaction:0,recovering:false,roadId:"",s:0,dir:1,lane:0,desired:0,personality:i%4,turns:0,stalled:0,maneuver:0,laneCooldown:0,laneSignal:0,
@@ -216,6 +218,22 @@ export class CityTraffic {
    const highwayStream=mainFocus?.road.kind==="mkad";
    const filtered=highwayStream?options.filter(c=>initial&&!primary?!c.corridor&&c.alongVelocity>.20:c.corridor):[];
    const sample=filtered.length?filtered:options;
+   // Reserve one visible vehicle in the outer parallel lane, without
+   // relocating the other actors or increasing the 28-vehicle pool.
+   // Measured in the driver's actual heading (including reverse start).
+   // This is a soft preference; normal sorted candidates and collision/
+   // headway checks remain available if no safe near slot exists.
+   const establishing=initial&&highwayStream&&v.id===0&&this.entryYaw!==undefined;
+   const ex=Math.sin(this.entryYaw??0),ez=-Math.cos(this.entryYaw??0);
+   const establishingScore=(c:SpawnCandidate)=>{
+     if(!establishing)return 0;
+     const dx=c.p.x-center.x,dz=c.p.z-center.z;
+     const along=dx*ex+dz*ez,across=dx*-ez+dz*ex;
+     const same=Math.cos(c.p.yaw-(this.entryYaw??0))>.8;
+     const visible=c.corridor&&along>38&&along<86&&c.distance>=46&&c.distance<91;
+     const rightVehicle=same&&across>=4.0;
+     return visible&&rightVehicle?-180+Math.abs(c.distance-49)*2.:0;
+   };
    const pace=[.68,.84,1,1.15][v.personality]*(.94+.12*rng());
    const laneLoads=new Map<string,number>(),flows=[0,0],fronts=[0,0],focusCorridor=corridorAt(center);
    for(const o of this.vehicles){
@@ -238,7 +256,7 @@ export class CityTraffic {
      const score=mismatch+Math.abs(c.distance-targetDistance)*.32
        +lane*11+lanePenalty+(c.corridor?Math.abs(c.heading-direction)*12+
        Math.abs((c.along>0?1:-1)-side)*(initial?16:0)+flows[h]*4.8+fronts[a]*4.5:0)
-       +(initial?0:c.alongVelocity*9)+rng()*31;
+       +(initial?0:c.alongVelocity*9)+rng()*31+establishingScore(c);
      return {c,score};
    }).sort((a,b)=>a.score-b.score);
    for(const {c} of ranked){

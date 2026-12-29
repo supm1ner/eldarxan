@@ -345,3 +345,18 @@ test('headlamp contact pool is NPC-only, suppresses indoors, and reuses the cont
  decals.update(actors,road,cam,true);assert.equal(brightness.getX(1),0);
  assert.equal(footprint('sedan').axle,1.45);
 });
+
+test('NPC lamps use only the fitted existing light guide geometry, with running and brake levels distinct',async()=>{
+ const {TRAFFIC_LAMPS}=await import('../src/vehiclelamps.ts'),{roadVehicle}=await import('../src/roadcar.ts');
+ for(const id of ['sedan','wagon','van']){
+   const {model}=roadVehicle(id,false);model.updateMatrixWorld(true);
+   const head=findM(model,'Head'),tail=findM(model,'Tail'),paint=findM(model,'Paint');
+   assert.equal(head.material.emissiveIntensity,TRAFFIC_LAMPS.head);
+   assert.equal(tail.material.emissiveIntensity,TRAFFIC_LAMPS.tail);
+   assert.ok(TRAFFIC_LAMPS.stop/TRAFFIC_LAMPS.tail>3);
+   const g=head.geometry,b=new T.Box3().setFromBufferAttribute(g.attributes.position),pb=new T.Box3().setFromBufferAttribute(paint.geometry.attributes.position);
+   assert.ok(b.max.z-pb.max.z<=.013,'guide is still attached to the front fascia');
+   const tb=new T.Box3().setFromBufferAttribute(tail.geometry.attributes.position);
+   assert.ok(pb.min.z-tb.min.z<=.013,'stop/tail guide is attached to rear fascia');
+ }
+});

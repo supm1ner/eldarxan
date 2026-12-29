@@ -300,3 +300,18 @@ test("all five garage cars can drive, open the door and reset on the univermag a
    assert.deepEqual(r.worldPoint,p);assert.equal(r.points,0);assert.equal(r.travelled,0);assert.ok(r.isOnRoad);
  }
 });
+
+test('entry scene reserves a close adjacent lane for one of the existing 28 actors',()=>{
+ for(const reverse of [false,true]){
+   const r=new CityRace({traffic:true,reverse}),same=new CityRace({traffic:true,reverse});
+   assert.deepEqual(r.cityTraffic,same.cityTraffic,'initial scene remains deterministic');
+   const p=r.worldPoint,tx=Math.sin(r.yaw),tz=-Math.cos(r.yaw),a=r.cityTraffic[0];
+   const forward=v=>(v.x-p.x)*tx+(v.z-p.z)*tz;
+   const lateral=v=>(v.x-p.x)*-tz+(v.z-p.z)*tx;
+   assert.ok(a.active&&Math.cos(a.yaw-r.yaw)>.8);
+   assert.ok(forward(a)>38&&forward(a)<86);
+   assert.ok(lateral(a)>4);
+   assert.ok(distance(a,p)>=46);
+   assert.equal(r.cityTraffic.length,28);
+ }
+});

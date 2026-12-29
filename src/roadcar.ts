@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { TRAFFIC_LAMPS } from './vehiclelamps.ts';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -17,8 +18,8 @@ const materials=()=>{
    // batches: a distant NPC still spends exactly one draw on all of its panes.
    if(name==='Window'){material.transparent=true;material.opacity=.37;material.depthWrite=false;material.metalness=.025;}
    if(name==='Ink'){material.vertexColors=true;material.color.set(0xffffff);}
-   if(name==='Tail'){material.emissive.set(0xff1621);material.emissiveIntensity=.45;}
-   if(name==='Head'){material.emissive.set(0xc8e9ff);material.emissiveIntensity=.36;}
+   if(name==='Tail'){material.emissive.set(0xff1621);material.emissiveIntensity=TRAFFIC_LAMPS.tail;}
+   if(name==='Head'){material.emissive.set(0xc8e9ff);material.emissiveIntensity=TRAFFIC_LAMPS.head;}
    if(name.startsWith('Signal')){material.emissive.set(0xff8200);material.emissiveIntensity=0;}
    m[name]=material;
  }
@@ -330,8 +331,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      for(const side of [-1,1]){
        fittedLamp(side,m.Ink,.465,1.109,-1,1,.003);
        fittedLamp(side,m.Alloy,.481,1.092,-.85,.85,.005);
-       fittedLamp(side,m.Head,.499,van?.827:.748,-.61,van?.59:.48,.007);
-       fittedLamp(side,m.Head,.500,1.065,van?.68:.51,.83,.0075);
+       fittedLamp(side,m.Head,.494,van?.841:.785,-.72,van?.59:.48,.007);
+       fittedLamp(side,m.Head,.494,1.065,van?.63:.45,.84,.0075);
        fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.854,1.074,-.57,.14,.008);
        box(body,[side*.55,.425,z+.025],[.22,.071,.036],m.Ink,.009);
      }
@@ -339,8 +340,8 @@ export function roadVehicle(id:RoadCarId,detail=true) {
      for(const side of [-1,1]){
        fittedLamp(side,m.Ink,.486,1.128,-1,1,.003);
        fittedLamp(side,m.Lens,.498,1.114,-.84,.85,.005);
-       fittedLamp(side,m.Tail,van?.735:.514,1.09,-.63,van?.09:-.16,.007);
-       fittedLamp(side,m.Tail,van?.735:.554,wagon?.943:.845,.08,van?.69:.51,.0075);
+       fittedLamp(side,m.Tail,van?.727:.505,1.09,-.70,van?.09:-.12,.007);
+       fittedLamp(side,m.Tail,van?.727:.538,wagon?.943:.861,.04,van?.69:.62,.0075);
        fittedLamp(side,side>0?m.SignalLeft:m.SignalRight,.873,1.08,.025,.59,.008);
        box(body,[side*.55,.395,z-.034],[.22,.032,.022],m.Lens,.008);
      }
