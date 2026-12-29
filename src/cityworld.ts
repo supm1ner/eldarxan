@@ -3,6 +3,7 @@
 import * as T from "three";
 import { CITY_MAP, sampleRoad } from "./citymap.ts";
 import { cityChunks,chunksNear,CITY_CHUNK,type Chunk } from "./citygeometry.ts";
+import { addBuildingForecourts } from "./cityforecourt.ts";
 import { roadsInChunk,parkingSurface,citySurfaceMaterial } from "./cityroad.ts";
 import { cityCafe } from "./citycafe.ts";
 import { dressStoreWindows } from "./place-windows.ts";
@@ -71,7 +72,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  function chunk(c:Chunk,x:number,z:number){
   const g=new T.Group();g.name="Chunk "+c.key;root.add(g);
   const owned:T.BufferGeometry[]=[];
-  const b=roadsInChunk(c);
+  const b=roadsInChunk(c);addBuildingForecourts(b,c.buildings);
   if(b.vertices.length){const geo=b.geometry();owned.push(geo);g.add(new T.Mesh(geo,surfaces.mat));}
   const details=new StreetDetails(),fine=fineEnough(c,x,z),arch=architectureGroup(c,fine);g.add(arch);
   for(const p of c.buildings){

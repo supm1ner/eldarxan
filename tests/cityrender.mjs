@@ -229,3 +229,31 @@ test("street windows sit within real facade relief instead of flat surface decal
    g.dispose();
  }
 });
+
+test("street-front stone aprons join the building line without reclaiming road, driveway, or tree beds",async()=>{
+ const {buildingForecourt,courtPoint,addBuildingForecourts}=await import("../src/cityforecourt.ts");
+ const {drivableClearance}=await import("../src/citymap.ts");
+ const b=[...cityChunks().values()].flatMap(c=>c.buildings),builder={axis:undefined,quads:[],quad(...v){this.quads.push(v);}};
+ let paved=0,bands=0,treeHoles=0;
+ for(const p of b){
+  const plan=buildingForecourt(p);if(!plan.length)continue;paved++;bands+=plan.length;
+  assert.equal(buildingForecourt(p),plan,"parcel plans are cached, not recomputed per frame");
+  const xTree=(p.variant%2-.5)*p.w*.73;
+  if(plan.length>=8&&p.variant%3!==0&&p.style!==2&&plan.some(r=>r.v0>=4.5)){
+   treeHoles++;
+   assert.ok(!plan.some(r=>r.u0<xTree&&r.u1>xTree&&r.v0<3.45&&r.v1>3.45),"tree root bed stays visible");
+  }
+  for(const r of plan){
+   assert.ok(r.u1>r.u0&&r.v1>r.v0&&r.u0>=-p.w/2&&r.u1<=p.w/2);
+   for(let i=0;i<=5;i++)for(let j=0;j<=4;j++){
+    const q=courtPoint(p,r.u0+(r.u1-r.u0)*i/5,r.v0+(r.v1-r.v0)*j/4);
+    assert.ok(drivableClearance(q)<-2.60&&!insideDrivable(q),"no new drivable area");
+    assert.ok(walkableCityExterior(q,.04),"paving doesn't bridge another building");
+   }
+  }
+ }
+ assert.ok(paved>b.length*.65&&treeHoles>b.length*.12,`${paved} forecourts ${treeHoles} open tree beds among ${b.length}`);
+ addBuildingForecourts(builder,b.slice(0,20));
+ assert.ok(builder.quads.length>0&&builder.quads.length<=20*10);
+ assert.ok(bands/paved<9);
+});
