@@ -1,12 +1,13 @@
 import { Look } from "./look";
 import { DriverView } from "./camera";
 import { showroom } from "./showroom";
+import { setupDisplay, paintProbes, cameraResponse, makeBudget, mountBudget, headlampOptics } from "./rendering";
 import { skids } from "./skids";
 import { parking } from "./parking";
 import "./style.css";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { prepareWorld, ground, environment } from "./world";
+import { prepareWorld, ground } from "./world";
 import { nearestCafe } from "./route";
 import { CAR_CATALOG, createCarFX, trafficFinish } from "./carfx";
 import { roadVehicle } from "./roadcar";
@@ -95,6 +96,7 @@ const renderer = new T.WebGLRenderer({
   antialias: true,
   alpha: false,
 });
+setupDisplay(renderer);
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(36, 1, 0.04, 380);
 const loader = new GLTFLoader();
 const embedded = (window as Window & {
@@ -144,7 +146,7 @@ async function init() {
   const liveWorld=()=>activeMap==="city"?cityWorld:highwayWorld;
   const liveOutside=()=>activeMap==="city"?cityOutside:outside;
   const clearRide=()=>{rideVisual?.dispose();rideVisual=undefined;ride=undefined;};
-  scene.environment = software ? null : environment();
+  const probes=paintProbes(scene,software);
   const studio = new T.Group();
   scene.add(studio, outside, cityOutside);
   cityOutside.visible=false;
@@ -253,24 +255,19 @@ async function init() {
   const walk = parking(scene, driver, car, bmw, look);
   const hinge = car.getObjectByName("bmw-door-hinge");
   const progression = mountProgression(() => applyTuning());
-  const headlights = new T.Group();
+  const headlights=headlampOptics();
   car.add(headlights);
-  for (const s of [-1, 1]) {
-    const lamp = new T.SpotLight(0xe4f6ff, 330, 43, 0.41, 0.61, 1.4);
-    lamp.position.set(s * 0.65, 0.72, 2.3);
-    lamp.target.position.set(s * 1.35, 0.14, 18);
-    headlights.add(lamp, lamp.target);
-  }
   ground(car, 0, 0, 3.9, 7.8, 0, 0.98);
   ground(car, 0, 0, 3, 6, 0, 1);
   ground(display, 2.09, 0.4, 1.45, 1.2, 0, 1);
-  const beams = new T.Group(), tailSpill = new T.Group();
-  car.add(beams, tailSpill);
+  const tailSpill = new T.Group();
+  car.add(tailSpill);
   for (const s of [-1, 1]) {
     ground(tailSpill, 0.62 * s, -2.62, 1.6, 3.4, 0xff0015, 0.6);
-    ground(beams, 0.72 * s, 5.75, 4.7, 11, 0xc0ddff, 0.53);
+
   }
   // Avoid PBR texture lookups on CPU-only WebGL implementations.
+  const converted=new WeakMap<T.Material,T.MeshPhongMaterial>();
   function lighten(group: T.Object3D) {
     if (!software)
       return;
@@ -283,7 +280,9 @@ async function init() {
         signals.some(signal => signal.left === m.material || signal.right === m.material))
         return;
       const old = m.material;
-      m.material = new T.MeshPhongMaterial({
+      const prior=converted.get(old);
+      if(prior){m.material=prior;return;}
+      const material = new T.MeshPhongMaterial({
         map: old.map,
         color: old.color,
         emissive: old.emissive,
@@ -292,12 +291,17 @@ async function init() {
         transparent: old.transparent,
         opacity: old.opacity,
         side: old.side,
-        specular: 0x313344,
-        shininess: 32,
+        specular: new T.Color(0x42464c).multiplyScalar(1-.8*(old.roughness??.6)),
+        shininess: Math.max(4,Math.min(96,2/Math.pow(Math.max(.14,old.roughness??.5),2)-2)),
+        alphaTest:old.alphaTest, depthWrite:old.depthWrite, depthTest:old.depthTest,
+        emissiveIntensity:old.emissiveIntensity, blending:old.blending,
       });
+      material.name=old.name;converted.set(old,material);m.material=material;
     });
   }
   lighten(scene);
+  probes.collect(car);traffic.forEach(probes.collect);
+  cameraResponse(scene);
   // The road by itself has different lights than the full scene with the car.
   // Prime the player/traffic draw lists too: no GL uploads on the highway gate.
   function warmActors(ready: Awaited<ReturnType<typeof prepareWorld>>) {
@@ -307,11 +311,12 @@ async function init() {
     cam.position.set(2, 2, 8);
     cam.lookAt(1, 1, -12);
     const fog = scene.fog, env = scene.environmentIntensity;
-    const exterior = outside.visible, show = studio.visible, lights = headlights.visible, beam = beams.visible;
+    const exterior = outside.visible, show = studio.visible, lights = headlights.visible;
     try {
       studio.visible = false;
+      probes.select(false); // Prime the outdoor hardware probe before leaving the lobby.
       outside.visible = true;
-      headlights.visible = beams.visible = true;
+      headlights.visible = true;
       for (let i = 0; i < traffic.length; i++) {
         traffic[i].visible = i < 7;
         traffic[i].position.set((i % 3 - 1) * 3, 0, -5 - i * 4);
@@ -335,9 +340,10 @@ async function init() {
       scene.fog = fog;
       scene.environmentIntensity = env;
       studio.visible = show;
+      probes.select(show);
       outside.visible = exterior;
       headlights.visible = lights;
-      beams.visible = beam;
+
     }
   }
   const preparations:Partial<Record<MapMode,Promise<void>>>={};
@@ -364,14 +370,14 @@ async function init() {
   function warmCityActors(ready:Awaited<ReturnType<typeof prepareCityWorld>>){
     // Prime the vehicle and driver with the city's own light count only once.
     const saved={studio:studio.visible,highway:outside.visible,city:cityOutside.visible,
-      fog:scene.fog,light:headlights.visible,beam:beams.visible};
+      fog:scene.fog,light:headlights.visible};
     try{
-      studio.visible=false;outside.visible=false;cityOutside.visible=true;
-      headlights.visible=beams.visible=true;scene.fog=cityOutside.fog;
+      studio.visible=false;probes.select(false);outside.visible=false;cityOutside.visible=true;
+      headlights.visible=true;scene.fog=cityOutside.fog;
       renderer.compile(car,camera,scene);renderer.compile(driver,camera,scene);renderer.compile(traffic[0],camera,scene);
     }finally{
-      studio.visible=saved.studio;outside.visible=saved.highway;cityOutside.visible=saved.city;
-      scene.fog=saved.fog;headlights.visible=saved.light;beams.visible=saved.beam;
+      studio.visible=saved.studio;probes.select(saved.studio);outside.visible=saved.highway;cityOutside.visible=saved.city;
+      scene.fog=saved.fog;headlights.visible=saved.light;
     }
   }
   function prepare(mode:MapMode=requestedMap){
@@ -379,13 +385,13 @@ async function init() {
       const task=queue.then(async()=>{
         if(mode==="highway"){
           const ready=await prepareWorld(outside,kit,software);
-          lighten(outside);await ready.prewarm(renderer,camera);
+          lighten(outside);cameraResponse(outside);await ready.prewarm(renderer,camera);
           await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmActors(ready);
           highwayWorld=ready;
         }else{
           const landmark=await load("univermag-kostroma-night-batched");
           const ready=await prepareCityWorld(cityOutside,kit,landmark,software);
-          lighten(cityOutside);await ready.prewarm(renderer,camera);
+          lighten(cityOutside);cameraResponse(cityOutside);await ready.prewarm(renderer,camera);
           await new Promise<void>(r=>requestAnimationFrame(()=>r()));warmCityActors(ready);
           cityWorld=ready;
         }
@@ -433,7 +439,7 @@ async function init() {
     const idx = CAR_CATALOG.findIndex(c => c.id === id), spec = CAR_CATALOG[Math.max(0, idx)];
     profile.car = spec.id;
     carfx.select(spec.id);
-    headlights.position.z = beams.position.z = spec.id === "civic" ? -.25 : 0;
+    headlights.position.z = spec.id === "civic" ? -.25 : 0;
     tailSpill.position.z = spec.id === "civic" ? .25 : 0;
     if (hinge)
       hinge.visible = spec.id === "bmw";
@@ -482,12 +488,11 @@ async function init() {
     ui();
   };
   ui();
-  let renderScale = software ? 0.74 : 1, slowFrames = 0;
+  const budget=makeBudget(software);
   function resize() {
     dirty = true;
     camera.aspect = innerWidth / innerHeight;
-    renderer.setPixelRatio(Math.min(1.5, devicePixelRatio, (software ? 1024 : 1800) / innerWidth) *
-      renderScale);
+    renderer.setPixelRatio(budget.pixelRatio(innerWidth,innerHeight,devicePixelRatio));
     renderer.setSize(innerWidth, innerHeight, false);
     if (state === "menu") {
       car.position.set(-0.56, 0, 0);
@@ -531,6 +536,7 @@ async function init() {
   function syncMode() {
     document.body.dataset.state = state;
     studio.visible = state === "menu";
+    probes.select(studio.visible);
     outside.visible = !studio.visible && activeMap==="highway";
     cityOutside.visible = !studio.visible && activeMap==="city";
     display.visible = studio.visible;
@@ -681,9 +687,20 @@ async function init() {
       controls.beginPhoto(camera, state === "foot" ? driver.position : car.position);
       change("photo");
     },
-    snapshot: () => { renderer.render(scene, camera); return renderer.domElement; },
+    snapshot: () => {
+      // Render one native-detail exposure, even if Auto dropped resolution.
+      // Copy before restoring the draw buffer; keep camera and physics frozen.
+      const prior=renderer.getPixelRatio(),photo=budget.pixelRatio(innerWidth,innerHeight,devicePixelRatio,true);
+      try {
+        if(prior!==photo)renderer.setPixelRatio(photo);
+        renderer.render(scene,camera);
+        const dst=document.createElement("canvas");dst.width=renderer.domElement.width;dst.height=renderer.domElement.height;
+        dst.getContext("2d")!.drawImage(renderer.domElement,0,0);return dst;
+      } finally {if(prior!==photo)renderer.setPixelRatio(prior);dirty=true;}
+    },
     dirty: () => { dirty = true; }
   });
+  mountBudget(budget,resize);
   let mapPaused=false;
   const maps=mountCityMapUI({
     getMode:()=>cityActive()?"city":"highway",
@@ -863,7 +880,8 @@ async function init() {
   change("menu");
   let last = performance.now(), warmQueued = false;
   function frame(now: number) {
-    const dt = Math.max(0, Math.min(.1, (now - last) / 1000));
+    const frameSeconds=(now-last)/1000;
+    const dt = Math.max(0, Math.min(.1,frameSeconds));
     last = now;
     if ((state === "menu" || state === "paused") && !dirty) {
       requestAnimationFrame(frame);
@@ -882,15 +900,7 @@ async function init() {
       camera.updateProjectionMatrix();
     }
     if (state === "walk" || state === "drive" || state === "foot" || state==="mobility") {
-      if (dt > .034)
-        slowFrames++;
-      else
-        slowFrames = Math.max(0, slowFrames - 1);
-      if (slowFrames > 15 && renderScale > .62) {
-        renderScale = Math.max(.60, renderScale * .82);
-        slowFrames = 0;
-        resize();
-      }
+      if (!document.hidden && budget.sample(frameSeconds)) resize();
     }
     if ((state === "walk" || state === "foot")&&!mobilityUI.isOpen && walk.update(dt, keys, camera))
       change("drive");
@@ -932,7 +942,7 @@ async function init() {
       winter: state !== "menu", headlights: signalsNow.headlights,
       indicator: signalsNow.left ? (signalsNow.right ? "hazard" : "left") : (signalsNow.right ? "right" : "off"),
       cockpit: seatedCockpit || (state === "paused" && frozenCockpit), braking: (state === "drive" || staticFrame) && race.braking });
-    headlights.visible = beams.visible = state !== "menu" && signalsNow.headlights;
+    headlights.visible = state !== "menu" && signalsNow.headlights;
     tailSpill.visible = state !== "menu" && (signalsNow.headlights || race.braking);
     if (state === "drive") {
       const cz = race.parking ? -race.distance : 0;
