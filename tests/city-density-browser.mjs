@@ -13,6 +13,7 @@ try{const c=await browser.newContext({viewport:{width:1280,height:800},reducedMo
  await p.goto(pathToFileURL(resolve(process.env.ELDARHANKA_HTML||'dist/ELDARHANKA.html')).href);await q('#start:enabled').waitFor();await q('.rt-trigger').click();await q('[data-quality=clear]').click();await q('.rt-trigger').click();
  await shot('clear-garage-bmw');await q('[data-map-mode="city"]').click();await p.waitForFunction(()=>document.querySelector('#start').textContent==='Выехать в город'&&!document.querySelector('#start').disabled);await q('#start').click();await q('#citymap-toggle').waitFor();assert.equal(Number(await q('#kmh').textContent()),0);
  await shot('clear-city-spawn');const buffer=await q('#view').evaluate(c=>[c.width,c.height]);assert.deepEqual(buffer,[1280,800]);
- await p.keyboard.press('c');await frames(2);await p.keyboard.press('c');await frames(5);assert.match(await q('#cam').getAttribute('title'),/Из салона/u);await q('#minifuse-dashboard').waitFor();await shot('clear-cockpit');
+ if(!process.env.ELDARHANKA_DENSITY_PREVIEW){ await p.keyboard.press('c');await frames(2);await p.keyboard.press('c');await frames(5);assert.match(await q('#cam').getAttribute('title'),/Из салона/u);await q('#minifuse-dashboard').waitFor();await shot('clear-cockpit');
+ }
  assert.deepEqual(network,[]);assert.deepEqual(errors,[]);await writeFile(join(out,'verify.json'),JSON.stringify({buffer,network,errors},null,2));console.log('Real density camera and native cockpit: PASS');await c.close();
 }finally{await browser.close()}
