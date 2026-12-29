@@ -89,7 +89,7 @@ export class Architecture {
    this.rect([x1,y,z1],[x1,y,z2],[a,peak,z],[a,peak,z],12,c,.75);
    this.rect([x2,y,z2],[x2,y,z1],[b,peak,z],[b,peak,z],12,c,.67);
  }
- private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails){
+ private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails,partySides=0){
    const B=this.current,ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
    for(let face=0;face<4;face++){
     const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-(kind===2?.18:.30);
@@ -104,6 +104,14 @@ export class Architecture {
       this.rect(P(r,b,outer),P(r,b,inner),P(r,t,inner),P(r,t,outer),slot,col,shade*.84);
       this.rect(P(l,t,outer),P(r,t,outer),P(r,t,inner),P(l,t,inner),slot,col,shade*1.12);
     };
+    // Internal side walls of the attached row remain physically closed.
+    // They are party walls, not costly hidden rows of windows behind another
+    // building. The exposed upper edge still reads as real masonry.
+    if((face===1&&(partySides&1))||(face===3&&(partySides&2))){
+      q(-span*.5,y,span*.5,y+h,back,tile,wall);
+      trim(-span*.5,y+h-.14,span*.5,y+h,back,depth+.045,15,edge);
+      continue;
+    }
     const bays=Math.max(2,Math.round(span/(kind===0?3.2:kind===3?3.8:kind===2?2.65:3.35))),bw=span/bays;
     for(let n=0;n<bays;n++){
      const l=-span*.5+n*bw,r=l+bw,u=(l+r)*.5;
@@ -182,9 +190,10 @@ export class Architecture {
    // tenements, rather than repeating standalone block shapes.
    const base=Math.min(h*.53,k===0?4.35:4.48),upper=h-base;
    this.facade(0,0,w,d,0,base,k,pal,s,details);
-   for(const wing of streetWings(p,k,upper)){
+   const wings=streetWings(p,k,upper);
+   for(const [i,wing] of wings.entries()){
      const wp=makePalette(wing.slot),height=base+wing.h;
-     this.facade(wing.x,wing.z,wing.w,wing.d,base,wing.h,k,wp,s+wing.slot*23);
+     this.facade(wing.x,wing.z,wing.w,wing.d,base,wing.h,k,wp,s+wing.slot*23,undefined,(i<wings.length-1?1:0)|(i>0?2:0));
      if(k===0){
        this.roof(wing.x,height+.06,wing.z,wing.w+.07,wing.d+.07,Math.min(2.6,wing.w*.17));
        if(wing.slot%3===1)this.box(wing.x-wing.w*.17,height+1.10,wing.z+wing.d*.08,.62,1.95,.88,0,wp[0]);

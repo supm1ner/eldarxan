@@ -99,3 +99,34 @@ test("street architecture preserves the parcel footprint and uses bounded detail
    a.dispose();z.dispose();
  }
 });
+
+test("commercial street fronts fill the parcel without overlap and low-rise massing remains within it",async()=>{
+ const {streetFrontages,streetWings,archetype}=await import("../src/cityarchitecture.ts");
+ const all=[...cityChunks().values()].flatMap(c=>c.buildings),sets=new Set();
+ for(const p of all){
+  const k=archetype(p);
+  for(const span of [p.w,p.d]){
+   const f=streetFrontages(span,p.variant,k);
+   assert.ok(f.length>=2&&f.length<=5);
+   assert.ok(f.reduce((n,x)=>n+x.width,0)>span*.75);
+   for(let i=0;i<f.length;i++){
+    assert.ok(f[i].left>=-span/2&&f[i].left+f[i].width<=span/2);
+    assert.ok(f[i].slot>=0&&f[i].slot<8);
+    if(i>0)assert.ok(f[i].left>=f[i-1].left+f[i-1].width);
+   }
+  }
+  if(k===0||k===3){
+   const wings=streetWings(p,k,14);
+   assert.ok(wings.length>=2&&wings.length<=3);
+   for(let i=0;i<wings.length;i++){
+    const q=wings[i];assert.ok(Math.abs(q.x)+q.w/2<=p.w/2+.001);
+    assert.ok(Math.abs(q.z)+q.d/2<=p.d/2+.001);
+    assert.ok(q.h>0&&q.h<=14);
+    if(i>0)assert.ok(q.x-q.w/2>=wings[i-1].x+wings[i-1].w/2);
+   }
+   assert.ok(new Set(wings.map(q=>q.h)).size>=2,"varied rooflines");
+   sets.add(wings.map(q=>Math.round(q.h)).join(':'));
+  }
+ }
+ assert.ok(sets.size>=8,"not a fixed silhouette repeated in every block");
+});
