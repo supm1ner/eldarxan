@@ -1,0 +1,21 @@
+ELDARHANKA • Winter Drive — материалы и авторы
+
+2025 BMW 330i xDrive — Ddiaz Design
+https://sketchfab.com/3d-models/2025-bmw-330i-xdrive-a587961a125340738ca1c6ba53c57cd8
+Лицензия модели и её адаптации: CC BY-NC-SA 4.0, только для некоммерческого использования.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+В адаптации игры изменены масштаб и материалы, добавлены номера, подсветка, снег и визуальные повреждения.
+
+Honda Civic EG — оригинальная модель из проекта автора игры, адаптирована для браузера.
+
+Poly Haven — CC0 1.0, https://polyhaven.com/license
+Asphalt 03: Charlotte Baglioni, Dario Barresi — https://polyhaven.com/a/asphalt_03
+Concrete Pavement 02: Charlotte Baglioni — https://polyhaven.com/a/concrete_pavement_02
+Concrete Tile Facade: Charlotte Baglioni — https://polyhaven.com/a/concrete_tile_facade
+Brick Wall 08: Amal Kumar — https://polyhaven.com/a/brick_wall_08
+Utility Box 01: James Ray Cock — https://polyhaven.com/a/utility_box_01
+Painted Wooden Bench: Kirill Sannikov — https://polyhaven.com/a/painted_wooden_bench
+Материалы уменьшены и адаптированы для ночного освещения; модели скамейки и электрощита оптимизированы для игры.
+
+Движки: Three.js и Planck.js (MIT). Шрифты: Manrope и Unbounded (SIL Open Font License).
+Полные объявления библиотек и шрифтов встроены в автономный HTML.

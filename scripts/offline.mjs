@@ -27,7 +27,9 @@ const page = readFileSync("index.html", "utf8")
       ) +
       "</style>",
   );
-writeFileSync(
-  "ELDARHANKA.html",
-  page + "\n<!-- " + readFileSync("PLANCK-LICENSE.txt", "utf8") + " -->",
-);
+// Keep the single-file distribution self-contained legally as well as visually.
+const notices = ["GAME-CREDITS.txt", "PLANCK-LICENSE.txt", "../node_modules/three/LICENSE",
+  "../node_modules/@fontsource-variable/manrope/LICENSE", "../node_modules/@fontsource-variable/unbounded/LICENSE"]
+  .map(path=>readFileSync(path, "utf8")).join("\n\n");
+const escaped = notices.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+writeFileSync("ELDARHANKA.html", page.replace("</body>", `<template id="asset-notices">${escaped}</template>\n</body>`));
