@@ -68,3 +68,18 @@ test("actual vehicle cannot drive through an occupied marked stall",()=>{
  let hit=false;for(let f=0;f<125;f++){car.step(1/120,new Set());assert.ok(car.isOnRoad);for(const e of car.drainEvents())if(e.type==="impact")hit=true;}
  assert.ok(hit);assert.ok(Math.hypot(car.x-start.x,-car.distance-start.z)<11);
 });
+
+import {storeSnowPlan,createStoreSnow} from "../src/place-snow.ts";
+test("winter maintenance geometry keeps the refuge and parking circulation traversable",()=>{
+ const snow=storeSnowPlan(p);
+ assert.ok(snow.length>=15&&snow.some(s=>s.height>.3));
+ for(const b of snow){
+  if(b.height>.1){assert.ok(storeSolidSafe(p,b,.15));}
+  else {assert.ok(b.height<=.07);assert.ok(b.u-b.w/2>=5.2||b.u+b.w/2<=-5.2);}
+ }
+ const mesh=createStoreSnow(p),g=mesh.geometry,positions=g.attributes.position,colors=g.attributes.color;
+ assert.ok(positions.count<12000);assert.equal(colors.itemSize,4);
+ for(let i=0;i<positions.count;i++){assert.ok(Number.isFinite(positions.getY(i))&&positions.getY(i)>=.0229&&positions.getY(i)<.57);
+  assert.ok(colors.getW(i)>=0&&colors.getW(i)<=1);assert.ok(g.attributes.normal.getY(i)>0);}
+ g.dispose();mesh.material.dispose();
+});

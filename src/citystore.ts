@@ -5,6 +5,7 @@ import {StreetDetails} from "./citydetails.ts";
 import {SurfaceBuilder} from "./cityroad.ts";
 import {planStoreDistrict,storePoint,storeSolidSafe} from "./citystore-layout.ts";
 import {occupiedStoreStalls} from "./store-parking.ts";
+import {createStoreSnow,parkingContact} from "./place-snow.ts";
 import {parkedCarGeometry} from "./parkedcar.ts";
 import {urbanProp,type UrbanAssets} from "./urbanassets.ts";
 import {winterTree,snowSpruce} from "./winter-tree.ts";
@@ -12,25 +13,6 @@ type GeometrySet=ReturnType<typeof parkedCarGeometry>;
 function gradient(center:string,mid:string,end="#00000000"){
  const c=document.createElement("canvas");c.width=c.height=64;const q=c.getContext("2d")!,g=q.createRadialGradient(32,32,1,32,32,32);
  g.addColorStop(0,center);g.addColorStop(.36,mid);g.addColorStop(1,end);q.fillStyle=g;q.fillRect(0,0,64,64);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;
-}
-// A single transparent macro layer over the real parking shader. Broken
-// asphalt repairs and tire residues stay below every guide marking.
-function parkingWear(){
- const c=document.createElement("canvas");c.width=1024;c.height=512;const q=c.getContext("2d")!,X=(u:number)=>(u+42)/84*1024,Y=(v:number)=>(25-v)/50*512;
- let seed=4141;const rng=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
- for(let i=0;i<32;i++){
-   const u=(rng()-.5)*72,v=(rng()-.5)*42,w=2+rng()*5,d=1+rng()*3.8;
-   q.beginPath();for(let j=0;j<12;j++){const a=j*Math.PI/6,s=.84+rng()*.26,x=X(u+w*.5*Math.cos(a)*s),y=Y(v+d*.5*Math.sin(a)*s);j?q.lineTo(x,y):q.moveTo(x,y)}q.closePath();
-   q.fillStyle=i%3===0?"#62676c23":"#090c1149";q.fill();
-   q.strokeStyle="#151c252b";q.lineWidth=.85;q.stroke();
- }
- // Diffuse, discontinuous paired ruts, not decorative parallel stripes.
- for(const u of [-2.7,-1.15,1.15,2.7,-12.4,12.4])for(let v=-23;v<19;v+=3.8+rng()*4){
-   const g=q.createLinearGradient(X(u-.36),0,X(u+.36),0);
-   g.addColorStop(0,"#00000000");g.addColorStop(.48,"#070b1240");g.addColorStop(1,"#00000000");
-   q.fillStyle=g;q.fillRect(X(u-.36),Y(v+2.2),X(u+.36)-X(u-.36),Y(v)-Y(v+2.2));
- }
- const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;return new T.MeshBasicMaterial({map,transparent:true,opacity:.75,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
 }
 export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial:T.Material,archMaterial:T.Material,streetMaterial:T.Material,software:boolean){
  const g=new T.Group();g.name="Квартал Универмага · парковка, сквер, застройка";
@@ -84,8 +66,7 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
  for(let j=0;j<4;j++)rect(3.65-j*.26,19.5+j*.35,5.25-j*.47,19.57+j*.35,.047,2);
  for(let n=-4;n<=4;n++)rect(n*.77-.20,L-3.1,n*.77+.20,L-1.8,.047,1);
  g.add(new T.Mesh(b.geometry(),groundMaterial));
- const wear=new T.Mesh(new T.PlaneGeometry(W*2-.25,L*2-.25).rotateX(-Math.PI/2),parkingWear());
- wear.position.set(p.parking.center.x,.0175,p.parking.center.z);wear.rotation.y=p.building.yaw;g.add(wear);
+ g.add(createStoreSnow(p));
  // Eight distinct neighboring buildings in one wall mesh and one shared
  // material/sign atlas. Their new physical-looking mass is off the graph.
  const details=new StreetDetails(),architecture=new Architecture();
@@ -113,8 +94,8 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
   for(const k of Object.keys(geometry) as (keyof GeometrySet)[])batch(geometry[k],carmat[k],poses,k==="body"?cars.map(c=>c.paint):undefined);
  }
  const plane=()=>new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
- const shade=new T.MeshBasicMaterial({map:gradient("#ffffffa4","#ffffff55","#ffffff00"),color:0x000000,transparent:true,opacity:.85,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
- batch(plane(),shade,parked.map(c=>matrix(c.u,c.v,.051,c.w*1.30,1,c.d*1.13,c.turn??0)));
+ const shade=parkingContact();
+ batch(plane(),shade,parked.map(c=>matrix(c.u,c.v,.052,2.58,1,5.40,c.turn??0)));
  for(let v=0;v<3;v++){
    const trees=plan.trees.filter(t=>t.variant===v);
    batch(v===2?snowSpruce(v%2):winterTree(v),new T.MeshBasicMaterial({vertexColors:true,color:0x9da6ac,side:T.DoubleSide}),trees.map(t=>matrix(t.u,t.v,.047,t.size,t.size,t.size,t.v*.05)));
