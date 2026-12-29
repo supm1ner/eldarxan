@@ -7,18 +7,36 @@ import type {StreetDetails} from "./citydetails.ts";
 // Shared atlas; real recesses, piers, eaves, hip roof and balcony geometry.
 // Stone, historic plaster and timber-tinted brick vary between attached
 // wings at a building scale, rather than randomly recoloring single windows.
+// Four separate construction families. Finishes are mineral, not painted
+// on randomly by floor: warm lime render, precast/slab concrete, anodised
+// metal and glazing, and ochre/brown brick. The trim remains lighter at night.
 const palettes=[
- [0xbd9b82,0xdfc5aa,0xd1c2a8,0x6a6770],
- [0x9ca8a7,0xb8c0bd,0xbbb4a7,0x566270],
- [0x657a89,0x869ba5,0xa2adb0,0x3e5867],
- [0xaa8d78,0xc0ad9b,0xb8b9b3,0x646e72],
+ [0xd2b89d,0xe5d6bd,0xb3a38e,0x697f76],
+ [0xb2b1a7,0xd7d7ca,0x969b98,0x586c73],
+ [0x899aa1,0xc1ccca,0x707c81,0x455b67],
+ [0xb08a70,0xd5c4a8,0x897d72,0x5a676c],
 ];
 const districtStone=[
- [0xc4bda8,0xc2a591,0xa98570,0xb2bdba,0xd1beaa,0xb5a796],
- [0x9eb0b6,0xb5b6ad,0xb5a89a,0x97a59b,0x9ca7b4,0xa5aaa0],
- [0x657d8a,0x6a7481,0x869098,0x587787,0x75918e,0x82919a],
- [0xc09c81,0xa7b0a7,0xbb998b,0xab9f8c,0xacaeb3,0x9a998b],
+ [0xe3c7a6,0xc6a090,0xd2b8a0,0xb5bcaa,0xe4d5b9,0xc2b7a0],
+ [0xd0cec0,0xb7bfc0,0xbd9e81,0xc0c1a8,0x9caab2,0xcec1ae],
+ [0x78909b,0xa0a5a9,0x89999d,0x618493,0x95a498,0x8595a3],
+ [0xc29277,0xb6aea1,0x9d7770,0xbfa482,0xb7b7ab,0xa28b78],
 ];
+// Structural planes have coherent profiles at the scale of a street, not
+// rows of unrelated ornament. Depths are metres relative to the parcel.
+export function facadeProfile(kind:number,seed:number){
+ const rhythm=(seed%3+3)%3;
+ return {
+  recession:[.46,.57,.42,.49][kind],
+  // Historic rustication, articulated slab sections, office fins and the
+  // deeper brick mullion of an old workshop all read at different cadence.
+  pier:[.29,.21,.115,.39][kind],
+  band:[.23,.29,.32,.27][kind],
+  lower:[.27,.45,.24,.31][kind],
+  rhythm,
+  casing:kind===2?.06:kind===1?.10:.12
+ };
+}
 const dice=(n:number)=>{const a=Math.imul(n+97,1597334677);return((a^(a>>>16))>>>0)/4294967295};
 type V=[number,number,number];
 type Wing={x:number,z:number,w:number,d:number,h:number,slot:number};
@@ -49,17 +67,38 @@ export function architectureMaterial(assets:UrbanAssets){
  for(let i=0;i<16;i++){
    q.save();q.translate((i%4)*s,Math.floor(i/4)*s);
    if(i<4){
-     // The assembly reads at two scales: mortar on workshops, smooth
-     // rendered cornices on old housing and actual joints on slab sections.
-     q.drawImage(i===0||i===3?assets.brick:assets.facade,0,0,s,s);
-     fill(["#c7c1af85","#8091a54d","#b4c0bf70","#73574825"][i],0,0,s,s);
-     const mark=q.createLinearGradient(0,0,0,s);mark.addColorStop(0,"#25353a3a");mark.addColorStop(.14,"#7e756319");mark.addColorStop(.40,"#0000");mark.addColorStop(.97,"#0000");mark.addColorStop(1,"#48504a25");q.fillStyle=mark;q.fillRect(0,0,s,s);
-     if(i===2){fill("#40485044",0,1,s,3);fill("#dfe3dd66",0,4,s,1);fill("#434f5946",0,0,2,s);fill("#d3dfd84f",2,0,1,s);}
+     // Neutralise the photo's hue before tinting in linear lighting with
+     // coherent building-scale colours. Unlike the old all-concrete
+     // treatment, smooth render and deep brick joints have different scale.
+     q.save();q.filter="grayscale(1)";
+     if(i===3)q.drawImage(assets.brick,0,0,s,s);
+     else q.drawImage(assets.facade,0,0,s,s);
+     q.restore();
+     fill(["#e8e4d7b5","#c0c6c47b","#d8d8cf80","#c9b5a441"][i],0,0,s,s);
+     if(i===0){
+       // Soft render on old masonry; low-contrast surface aggregate rather
+       // than every photo seam appearing as a tiled plaster grid.
+       for(let n=0;n<640;n++)fill(n%2?"#7a746709":"#fff7e713",dice(n*237)*s,dice(n*107)*s,1+dice(n*41)*4,1+dice(n*103)*3);
+     }else if(i===1){
+       // Anodised panel, broad vertical sheen then a thin drained joint.
+       const sheen=q.createLinearGradient(0,0,s,0);sheen.addColorStop(0,"#313d4745");sheen.addColorStop(.24,"#b8c2c32d");sheen.addColorStop(.8,"#d4dfe522");sheen.addColorStop(1,"#303a4447");q.fillStyle=sheen;q.fillRect(0,0,s,s);
+       fill("#4b565f75",2,0,2,s);fill("#c4cbc354",4,0,2,s);
+     }else if(i===2){
+       fill("#40485051",0,1,s,4);fill("#e0e5df7a",0,5,s,1);
+       fill("#434f5946",0,0,3,s);fill("#d3dfd84f",3,0,1,s);
+     }else{
+       // Slight salt efflorescence and diffuse moisture on actual brick
+       // joints. No fake black outline per brick.
+       const dry=q.createLinearGradient(0,s*.64,0,s);dry.addColorStop(0,"#0000");dry.addColorStop(.95,"#baaa8d32");q.fillStyle=dry;q.fillRect(0,s*.64,s,s*.36);
+     }
+     const mark=q.createLinearGradient(0,0,0,s);mark.addColorStop(0,"#28313824");mark.addColorStop(.10,"#6b675314");mark.addColorStop(.28,"#0000");mark.addColorStop(.95,"#0000");mark.addColorStop(1,"#4f555125");q.fillStyle=mark;q.fillRect(0,0,s,s);
    }else if(i<12){roomPlate(q,i);
    }else if(i===12){fill("#92999f",0,0,s,s);for(let n=0;n<10;n++){fill("#525b63",n*28,0,2,s);fill("#cfd4d6",n*28+2,0,1,s)}}
    else if(i===13){fill("#adb4bb",0,0,s,s);for(let n=0;n<1500;n++)fill("#ffffff20",dice(n*13)*s,dice(n*31)*s,1+dice(n*73)*2,1+dice(n*19)*3)}
    else if(i===14){fill("#62696d",0,0,s,s);for(let n=0;n<19;n++){fill("#394349",0,n*14,s,3);fill("#929a9e",0,n*14+3,s,2);}}
-   else {fill("#848b90",0,0,s,s);fill("#646e75",0,0,s,5);fill("#929a9d",0,5,s,2);fill("#46494b",0,0,3,s);}
+   else {fill("#a5aaab",0,0,s,s);
+     const bevel=q.createLinearGradient(0,0,0,s);bevel.addColorStop(0,"#f1e8d734");bevel.addColorStop(.18,"#c0c4bd10");bevel.addColorStop(.86,"#5a66700f");bevel.addColorStop(1,"#28354138");q.fillStyle=bevel;q.fillRect(0,0,s,s);
+     fill("#646c7270",0,0,s,3);fill("#d2d6cf63",0,3,s,1);}
    q.restore();
  }
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
@@ -99,7 +138,7 @@ export class Architecture {
    const p=this.current,cs=Math.cos(p.angle),sn=Math.sin(p.angle),u=tile%4/4,v=1-(Math.floor(tile/4)+1)/4,l=u+.0013,r=u+.2487,f=v+.0013,t=v+.2487;
    // The atlas is prelit for night. Darken construction surfaces, not
    // occupied windows; lower overlay opacity also preserves masonry detail.
-   const night=tile>=8&&tile<12?1:tile>=4&&tile<8?.88:.75;
+   const night=tile>=8&&tile<12?1:tile>=4&&tile<8?.91:tile===15?.82:.81;
    this.clr.setHex(col).multiplyScalar(shade*night);
    const i=this.vertices.length/3;
    const dx=b[0]-a[0],dz=b[2]-a[2],len=tile>=4&&tile<12&&Math.abs(a[1]-b[1])<.001?Math.hypot(dx,dz):0,glassAxis=len>.0001;

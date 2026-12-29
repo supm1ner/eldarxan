@@ -4,13 +4,21 @@ export function roomPlate(ctx:CanvasRenderingContext2D,index:number){
  const s=256,on=index>=8,v=index%4;
  const paint=(color:string,x:number,y:number,w:number,h:number)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};
  const poly=(color:string,points:number[][])=>{ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill()};
- const wall=on?["#ba9b79","#b9bca1","#90a7a9","#c09875"][v]:["#344251","#2e404a","#293b43","#394452"][v];
+ const wall=on?["#c8ad8b","#bfbdab","#728a95","#c0a08a"][v]:["#394651","#3d4851","#233e53","#3a4147"][v];
  paint(wall,0,0,s,s);
  const glow=ctx.createRadialGradient(68+v*37,42+v*18,3,68+v*37,42+v*18,190);
- glow.addColorStop(0,on?["#f2d4a9","#f2deba","#dce2c4","#ffdb9c"][v]:"#475663");glow.addColorStop(1,on?"#44373880":"#0e162377");ctx.fillStyle=glow;ctx.fillRect(0,0,s,s);
+ glow.addColorStop(0,on?["#f4d5ad","#eee6c9","#b6cbd3","#f3dfb9"][v]:v===2?"#698194":"#4f5c64");
+ glow.addColorStop(1,on?"#40393175":"#11192683");ctx.fillStyle=glow;ctx.fillRect(0,0,s,s);
  const shade=on?"#746457":"#202b38",dark=on?"#4d4944":"#1c2633",matte=on?"#827c64":"#2c3640";
  // Tiny skirting and floor perspective grounded in one room, at one scale.
  poly(shade,[[0,202],[256,197],[256,256],[0,256]]);paint(dark,0,200,s,3);
+ if(!on){
+   // Glass shows a little reflected winter street and sky, broken by the
+   // same furnishings; it is not an unnaturally even black plastic square.
+   const reflect=ctx.createLinearGradient(0,0,0,176);
+   reflect.addColorStop(0,v===2?"#7e94a446":"#71808a40");reflect.addColorStop(.54,"#68778919");reflect.addColorStop(1,"#1c263200");
+   ctx.fillStyle=reflect;ctx.fillRect(0,0,s,176);
+ }
  if(v===0){// Sideboard, framed print, floor lamp and sheer hanging at left.
    paint(dark,75,65,58,42);paint(on?"#d3c5a6":"#41535c",78,68,52,36);
    poly(on?"#83948c":"#32454c",[[79,101],[94,86],[105,93],[119,79],[129,101]]);
@@ -38,5 +46,5 @@ export function roomPlate(ctx:CanvasRenderingContext2D,index:number){
  if(v===0||v===3){for(let j=0;j<(v===0?8:13);j++)paint(j%2?"#dbd3bc51":"#a8a5984a",j*6,0,6,190+(j%3)*3);}
  if(v===1){for(let j=0;j<6;j++)paint(on?"#a59f8559":"#53626c46",0,3+j*9,s,3);}
  const vignette=ctx.createRadialGradient(121,118,58,121,118,191);
- vignette.addColorStop(0,"#0000");vignette.addColorStop(1,on?"#2d242b61":"#07121b8f");ctx.fillStyle=vignette;ctx.fillRect(0,0,s,s);
+ vignette.addColorStop(0,"#0000");vignette.addColorStop(1,on?"#2d242b57":"#07121b72");ctx.fillStyle=vignette;ctx.fillRect(0,0,s,s);
 }
