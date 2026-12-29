@@ -31,6 +31,7 @@ export function winterTree(){
   for(let i=1;i<trunk.length;i++)stem(trunk[i-1],trunk[i],girth[i-1],girth[i],7,0);
   // Thin paper-bark scars: broken, offset arcs, not dark stripes painted all
   // round every trunk. They stay within the same instanced geometry.
+  const crownSeed=seed;
   for(let k=0;k<37;k++){
     const seg=Math.floor(rnd()*3),t=.06+.87*rnd(),o=trunk[seg].clone().lerp(trunk[seg+1],t);
     const r=T.MathUtils.lerp(girth[seg],girth[seg+1],t)*1.012,a=rnd()*Math.PI*2,l=.20+.58*rnd(),b=p.length/3;
@@ -39,6 +40,7 @@ export function winterTree(){
     }
     indices.push(b,b+1,b+2,b,b+2,b+4,b+4,b+2,b+3);
   }
+  seed=crownSeed; // Bark microdetail never changes the authored crown silhouette.
   for(let i=0;i<16;i++){
     const t=i/16,a=i*2.399+.3*rnd(),dx=Math.cos(a),dz=Math.sin(a);
     const start=V(.07*Math.sin(t*7),1.85+4.0*t,.05*Math.cos(t*7));
