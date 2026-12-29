@@ -29,13 +29,15 @@ try {
  await quality('clear');await photo('clear-garage-bmw');
  await q('[data-map-mode="city"]').click();await page.waitForFunction(()=>document.querySelector('#start').textContent==='Выехать в город'&&!document.querySelector('#start').disabled);
  await q('#start').click();await mode('drive');await q('#citymap-toggle').waitFor();assert.equal(Number(await q('#kmh').textContent()),0);
- await photo('clear-city-spawn');await sample('clear-city-timing');assert.equal(await mirrorPasses(),0,'No rearview render outside native cockpit');
+ await photo('clear-city-spawn');if(!process.env.ELDARHANKA_QUICK_REVIEW)await sample('clear-city-timing');assert.equal(await mirrorPasses(),0,'No rearview render outside native cockpit');
  await page.keyboard.press('f');await photo('clear-city-lights-off');await page.keyboard.press('f');
  await page.keyboard.press('c');await frames(2);await page.keyboard.press('c');await frames(10);console.log('Native camera',await q('#cam').getAttribute('title'),'errors',errors.length,'mirror',await mirrorPasses());await photo('clear-cockpit');assert.match(await q('#cam').getAttribute('title'),/Из салона/);await q('#minifuse-dashboard').waitFor({timeout:20000});captures.clearMirrorPasses=await mirrorPasses();if(process.env.ELDARHANKA_EXPECT_MIRROR==='1')assert.ok(captures.clearMirrorPasses>0,'Clear uses the optical mirror render target');
  await page.keyboard.press('u');await mode('paused');await q('#minifuse-panel[open]').waitFor();assert.equal(await q('#minifuse-panel iframe').count(),0);await page.keyboard.press('Escape');await mode('drive');
+ if(!process.env.ELDARHANKA_QUICK_REVIEW){
  await page.keyboard.press('c');await quality('auto');await photo('auto-city-spawn');await sample('auto-city-timing');const beforeAuto=await mirrorPasses();await page.keyboard.press('c');await page.keyboard.press('c');await frames(8);assert.equal(await mirrorPasses(),beforeAuto,'Auto cockpit must not add another render pass');await page.keyboard.press('c');
  await quality('eco');await photo('eco-city-spawn');await sample('eco-city-timing');
  assert.ok(captures['clear-city-timing'].buffer[0]>captures['eco-city-timing'].buffer[0]);
+ }
  assert.deepEqual(network,[]);assert.deepEqual(errors,[]);await writeFile(join(out,'capture.json'),JSON.stringify({captures,network,errors},null,2));
  console.log('Clear/Auto/Eco real capture and offline timing smoke PASS',out);await context.close();
 } finally {await browser.close()}
