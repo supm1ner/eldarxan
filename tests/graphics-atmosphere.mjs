@@ -154,3 +154,11 @@ test("highway practical sources cross a fixture station without teleporting ligh
    assert.ok(a[1-stayed].fade<.00001&&b[1-stayed].fade<.00001);
  }
 });
+
+test("sky azimuth wrap uses a filtered periodic cloud field without derivative-dependent mip seams",()=>{
+ const file=readFileSync(new URL("../src/world.ts",import.meta.url),"utf8");
+ assert.match(file,/clouds\.wrapS=T\.RepeatWrapping/);
+ assert.match(file,/clouds\.generateMipmaps=false;clouds\.minFilter=T\.LinearFilter/);
+ assert.match(file,/texture2D\(strata,vec2\(az,/);
+ assert.doesNotMatch(file,/texture2D\(strata,vec2\(fract\(az\)/);
+});
