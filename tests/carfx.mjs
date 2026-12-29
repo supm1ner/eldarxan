@@ -302,3 +302,19 @@ test('BMW native lamp guide separates braking and headlights by surface position
  assert.match(sh.fragmentShader,/float braking=lampChannels.y/);
  assert.match(sh.fragmentShader,/mix\(rearLight\*braking,warmLight\*running,isNose\)/);
 });
+
+test('road-car side windows expose real aperture and seat parallax without extra traffic batches',async()=>{
+ const {roadVehicle}=await import('../src/roadcar.ts');
+ for(const id of ['sedan','wagon','van']){
+   const {model}=roadVehicle(id,false);model.updateMatrixWorld(true);
+   const paint=findM(model,'Paint'),window=findM(model,'Window'),trim=findM(model,'Ink');
+   assert.ok(window.material.transparent&&!window.material.depthWrite);
+   assert.ok(window.material.opacity<.55&&trim.material.vertexColors);
+   assert.ok(trim.geometry.attributes.color.normalized);
+   const y=id==='van'?1.42:1.16,z=id==='van'?.20:.09;
+   const ray=new T.Raycaster(new T.Vector3(2,y,z),new T.Vector3(-1,0,0));
+   assert.ok(ray.intersectObject(window).length,'sightline crosses side glass');
+   assert.equal(ray.intersectObject(paint).length,0,'no painted door wall behind side glass');
+   assert.ok(ray.intersectObject(trim).some(h=>Math.abs(h.point.x)<.61),'seat or driver in actual cabin');
+ }
+});

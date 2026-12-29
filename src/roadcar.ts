@@ -7,12 +7,16 @@ type P=[number,number,number];
 type Profile=[number,number,number,number]; // z, shoulder width, shoulder height, sill height
 type Roof=[number,number,number,number,number]; // z, base width, base y, upper width, upper y
 const materials=()=>{
- const colors={Paint:0x798ba0,Window:0x132b39,Ink:0x11161c,Head:0xdae7ed,Tail:0x9b1018,Plate:0xc4ced2,Tyre:0x121417,Alloy:0xa8b4bc,Lens:0x713228,SignalLeft:0x6a4728,SignalRight:0x6a4728};
+ const colors={Paint:0x798ba0,Window:0x647980,Ink:0x11161c,Head:0xdae7ed,Tail:0x9b1018,Plate:0xc4ced2,Tyre:0x121417,Alloy:0xa8b4bc,Lens:0x713228,SignalLeft:0x6a4728,SignalRight:0x6a4728};
  const m={} as Record<keyof typeof colors,T.MeshStandardMaterial>;
  for(const name of Object.keys(colors) as (keyof typeof colors)[]){
    const material=new T.MeshStandardMaterial({color:colors[name], roughness:name==='Paint'?.26:name==='Window'?.11:name==='Tyre'?.86:name==='Alloy'?.28:.42,
      metalness:name==='Paint'?.55:name==='Alloy'?.68:name==='Window'?.45:.14});
    material.name=name;
+   // Actual openings and a cabin behind them. Front-sided, sorted after the opaque
+   // batches: a distant NPC still spends exactly one draw on all of its panes.
+   if(name==='Window'){material.transparent=true;material.opacity=.37;material.depthWrite=false;material.metalness=.025;}
+   if(name==='Ink'){material.vertexColors=true;material.color.set(0xffffff);}
    if(name==='Tail'){material.emissive.set(0xff1621);material.emissiveIntensity=.45;}
    if(name==='Head'){material.emissive.set(0xc8e9ff);material.emissiveIntensity=.36;}
    if(name.startsWith('Signal')){material.emissive.set(0xff8200);material.emissiveIntensity=0;}
@@ -148,7 +152,7 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    grid(body,detail?24:12,detail?5:3,(u,v)=>mirrorAt(u,v),m.Paint,s>0);
    grid(body,detail?20:12,3,(u,v)=>{
       const a=u*Math.PI*2;return [s*(.942+.076*Math.cos(a)*v),ly+.041*Math.sin(a)*v,mz-.088+v*.003];
-   },m.Window,s<0);
+   },m.Alloy,s<0);
    const rim:P[]=[];for(let j=0;j<=16;j++){const a=j*Math.PI/8;rim.push([s*(.942+.078*Math.cos(a)),ly+.046*Math.sin(a),mz-.087]);}
    curve(body,rim,.006,m.Ink);
  }
@@ -190,20 +194,26 @@ export function roadVehicle(id:RoadCarId,detail=true) {
  }
  const first=van?-2.01:wagon?-1.94:-1.36,last=van?1.03:1.00;
  for(const s of [-1,1]){
-   grid(body,7,detail?62:32,(u,v)=>windowAt(s,lo+(hi-lo)*v,u),m.Paint,s<0);
    const panes=van?[[-.19,.40],[.47,.96]]:wagon?[[first,-1.19],[-1.12,-.38],[-.30,last-.02]]:[[first+.035,-.97],[-.90,-.27],[-.19,last-.11]];
+   // Geometry exists only in the painted pillars/rails. Formerly an unbroken
+   // painted wall plus a black backing occupied every square centimetre of glass.
+   const skinStrip=(a:number,b:number,u0:number,u1:number)=>{
+     if(b-a>.001)grid(body,3,Math.max(3,Math.ceil((b-a)*(detail?12:6))),
+       (u,v)=>windowAt(s,a+(b-a)*v,u0+(u1-u0)*u),m.Paint,s<0);
+   };
+   let prev=lo;
    for(const [a,b] of panes){
-     function aperture(u:number,v:number,seal:boolean){
-        const edge=seal?0:.013,e=.065+.03*Math.abs(u-.5);
-        // Raked A/D pillars and slightly rounded lower corners.
-        const za=a+(u<.22?.03*(.22-u)/.22:0)+edge;
-        const zb=b-(u>.72?.075*(u-.72)/.28:0)-edge;
-        const p=windowAt(s,za+(zb-za)*v,e+edge+u*(.87-2*edge));
-        p[0]+=s*(seal?.0035:.007);return p;
-     }
-     grid(body,detail?5:3,detail?20:8,(u,v)=>aperture(u,v,true),m.Ink,s<0);
-     grid(body,detail?5:3,detail?20:8,(u,v)=>aperture(u,v,false),m.Window,s<0);
+     skinStrip(prev,a,0,1);skinStrip(a,b,0,.085);skinStrip(a,b,.94,1);prev=b;
+     const pane=(u:number,v:number,offset:number):P=>{
+       const p=windowAt(s,a+(b-a)*v,.085+u*.855);p[0]+=s*offset;return p;
+     };
+     // Finite thickness black ceramic border, not a second plate covering the opening.
+     const edge=.016;const dv=Math.min(.09,.012/(b-a));
+     for(const [u0,u1,v0,v1] of [[0,edge,0,1],[1-edge,1,0,1],[edge,1-edge,0,dv],[edge,1-edge,1-dv,1]])
+       grid(body,2,6,(u,v)=>pane(u0+(u1-u0)*u,v0+(v1-v0)*v,.003),m.Ink,s<0);
+     grid(body,detail?5:3,detail?16:6,(u,v)=>pane(edge+(1-2*edge)*u,dv+(1-2*dv)*v,.004),m.Window,s<0);
    }
+   skinStrip(prev,hi,0,1);
    for(const t of [.04,.958]){
       const outline:P[]=[];for(let i=0;i<=20;i++)outline.push(windowAt(s,lo+(hi-lo)*i/20,t));
       curve(body,outline,.006,van?m.Ink:m.Alloy);
@@ -222,6 +232,35 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    const rail:P[]=[];for(let i=0;i<=12;i++){
      const t=i/6-1,w=sample(roofSections,z,3),y=sample(roofSections,z,4);rail.push([w*t,y+.040*(1-t*t),z]);}
    curve(body,rail,.013,m.Ink);
+ }
+ // The backlight no longer reads as blue paint: seats/headrests, parcel shelf,
+ // van divider and (traffic only) a driver occupy real depths and occlude
+ // one another as the camera passes. Fold them into the existing trim draw.
+ const fabric=(p:P,sz:P,tone:number,r=.02)=>{
+   const q=box(body,p,sz,m.Ink,r);q.userData.trimColor=tone;return q;
+ };
+ const rearZ=van?-.25:wagon?-1.40:-1.10, seatZ=van?.24:.045;
+ fabric([0,van?1.06:.967,rearZ-.04],[1.35,.052,van?.29:.48],0x383c3b);
+ fabric([0,van?1.055:.957,.74],[1.39,.097,.40],0x353a3b,.035);
+ if(van){fabric([0,1.43,-.66],[1.54,.89,.053],0x455054);}
+ else{
+   fabric([0,1.01,rearZ+.18],[1.31,.24,.14],0x596062,.045);
+   for(const x of [-.39,.39])fabric([x,1.165,rearZ+.14],[.225,.154,.113],0x4d5656,.033);
+ }
+ for(const x of [-.374,.374]){
+   const y=van?1.19:1.04;
+   const back=fabric([x,y,seatZ],[.428,.344,.122],0x4b5155,.045);back.rotation.x=-.14;
+   fabric([x,y+.175,seatZ-.025],[.124,.077,.053],0x6a7070,.01);
+   fabric([x,y+.262,seatZ-.027],[.218,.133,.119],0x555d5e,.035);
+ }
+ if(!detail){
+   // Silhouette only at this distance; warm/grey cloth and neutral skin tones.
+   const h=van?1.57:1.355;
+   fabric([.374,h-.21,seatZ+.123],[.34,.265,.17],0x485156,.048);
+   const geo=new T.SphereGeometry(1,10,7);geo.scale(.087,.112,.094);
+   const head=matMesh(body,geo,m.Ink,[.374,h,seatZ+.14]);head.userData.trimColor=0x9b8270;
+   const cap=new T.SphereGeometry(1,10,4,0,2*Math.PI,0,Math.PI*.50);cap.scale(.091,.118,.10);
+   matMesh(body,cap,m.Ink,[.374,h+.001,seatZ+.135]).userData.trimColor=0x493f38;
  }
  if(wagon) for(const s of [-1,1])curve(body,[[s*.51,1.70,-1.59],[s*.52,1.73,-1.1],[s*.51,1.73,-.13],[s*.5,1.68,.36]],.023,m.Ink);
  if(!van)box(body,[0,sample(roofSections,-.68,4)+.043,-.68],[.035,.056,.16],m.Ink,.011);
@@ -340,9 +379,15 @@ export function roadVehicle(id:RoadCarId,detail=true) {
    for(const o of group.children){
      if(!(o instanceof T.Mesh))continue;
      const geom=o.geometry.clone().applyMatrix4(inverse.clone().multiply(o.matrixWorld));
-     for(const name of Object.keys(geom.attributes))if(name!=='position'&&name!=='normal')geom.deleteAttribute(name);
+     for(const name of Object.keys(geom.attributes))if(name!=='position'&&name!=='normal'&&!(name==='color'&&o.material===m.Ink))geom.deleteAttribute(name);
      if(!geom.index)geom.setIndex(Array.from({length:geom.attributes.position.count},(_,i)=>i));
      const material=o.material as T.Material;
+     if(material===m.Ink&&!geom.getAttribute('color')){
+       const tone=new T.Color(o.userData.trimColor??0x11161c),n=geom.getAttribute('position').count;
+       const rgb=new Uint8Array(n*3);
+       for(let j=0;j<n;j++){rgb[j*3]=Math.round(tone.r*255);rgb[j*3+1]=Math.round(tone.g*255);rgb[j*3+2]=Math.round(tone.b*255);}
+       geom.setAttribute('color',new T.Uint8BufferAttribute(rgb,3,true));
+     }
      const list=batches.get(material)??[];list.push(geom);batches.set(material,list);
    }
    const children=group.children.filter(o=>o instanceof T.Mesh);
