@@ -72,6 +72,12 @@ export function roadsInChunk(c:Chunk){
           if(!insideDrivable(f2)&&!insideDrivable(g2)){b.slope(a2,b2,g0,f0,.122,.205,6);b.slope(f0,g0,g1,f1,.205,.135,6);b.slope(f1,g1,g2,f2,.135,-.028,6);}
         }else section(s,lo,hi,b,1.45,side*(h+1.5),.019,3);
         section(s,lo,hi,b,.07,side*(h-.21),.027,1);
+        if(r.kind==="mkad"){
+          // Narrow shoulder reflector ticks outside the edge line, fully
+          // within the existing asphalt surface, never raised obstacles.
+          for(let d=Math.ceil((s.s0+lo)/2.8)*2.8;d<s.s0+hi;d+=2.8)
+            section(s,Math.max(lo,d-s.s0),Math.min(hi,d+.11-s.s0),b,.055,side*(h-.082),.029,2);
+        }
       }
     }
     if(r.kind==="access")continue;
@@ -149,19 +155,20 @@ export function parkingSurface(p:Landmark){
 
 export function citySurfaceMaterial(assets:UrbanAssets){
   const lamps=Array.from({length:12},()=>new T.Vector4(0,0,1,0));
+  const lampTints=Array.from({length:12},()=>new T.Vector3(1.15,.74,.40));
   const mat=new T.ShaderMaterial({
    side:T.DoubleSide,
    uniforms:{
     road:{value:repeatTexture(assets.asphalt)},normalMap0:{value:repeatTexture(assets.normal,1,1,true)},
     roughMap0:{value:repeatTexture(assets.rough,1,1,true)},tiles:{value:repeatTexture(assets.pavement)},
-    lamps:{value:lamps},driver:{value:new T.Vector4()},clock:{value:0}
+    lamps:{value:lamps},lampTints:{value:lampTints},driver:{value:new T.Vector4()},clock:{value:0}
    },
    vertexShader:`
     attribute float surfaceKind;attribute vec4 laneCoords;varying vec4 lane;varying float k;varying vec2 absolute;varying vec3 sceneP;
     void main(){lane=laneCoords;k=surfaceKind;absolute=position.xz;sceneP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
    `,
    fragmentShader:`
-    uniform sampler2D road,normalMap0,roughMap0,tiles;uniform vec4 lamps[12],driver;uniform float clock;
+    uniform sampler2D road,normalMap0,roughMap0,tiles;uniform vec4 lamps[12],driver;uniform vec3 lampTints[12];uniform float clock;
     varying float k;varying vec2 absolute;varying vec4 lane;varying vec3 sceneP;
     void main(){
       vec2 uv=absolute*.5;
@@ -197,47 +204,51 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         float linearRun=smoothstep(7.,28.,lane.z);
         float tire=(1.-smoothstep(.038,.175,track))*(.29+.71*coarse)*linearRun;
         wet=clamp(wet+.26*tire,0.,1.);base*=1.-.22*tire;
-        float salt=(1.-smoothstep(.04,.58,lane.w))*smoothstep(.49,.70,broken)*linearRun;
+        float salt=(1.-smoothstep(.04,.66,lane.w))*smoothstep(.44,.67,broken)*linearRun;
+        float shoulder=(1.-smoothstep(.28,1.05,lane.w))*linearRun*step(0.,lane.w);
+        base=mix(base,vec3(.076,.093,.119)*(.81+.36*coarse),shoulder*.48);
+        wet*=1.-shoulder*.39;
         if(lane.w>=0.)base=mix(base,vec3(.18,.22,.29)*(0.77+.22*rough),salt*.75);
         base*=.87+.28*coarse;base*=mix(1.,.72,repair*.49);wet*=1.-repair*.30;
         float tar=1.-smoothstep(.015,.056,abs(fract(lane.y/61.+.043*sin(absolute.x*.48))-.5));
         base*=1.-tar*.19*linearRun;
       }
       if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);
-      float pool=0.,streak=0.;
+      vec3 pool=vec3(0.),streak=vec3(0.);
       for(int i=0;i<12;i++){
         vec2 q=absolute-lamps[i].xy;
         float rad=lamps[i].z;
         float d=dot(q,q)/(rad*rad);
-        float a=max(0.,1.-d*.25);pool+=lamps[i].w*a*a/(1.+d*1.75);
+        float a=max(0.,1.-d*.25);pool+=lampTints[i]*lamps[i].w*a*a/(1.+d*1.75);
         // Lamp glints broaden across the viewing axis and stretch towards
         // the eye. No reflection render target or additional scene pass.
         float longitudinal=dot(q,alongView),crosswise=dot(q,acrossView)+relief.x*.24;
         float footprint=.35+max(longitudinal,0.)*.055;
         float crossTerm=max(0.,1.-abs(crosswise)/footprint);
-        streak+=lamps[i].w*crossTerm*crossTerm*smoothstep(-1.7,2.4,longitudinal)/(1.+longitudinal*longitudinal*.0075);
+        streak+=lampTints[i]*lamps[i].w*crossTerm*crossTerm*smoothstep(-1.7,2.4,longitudinal)/(1.+longitudinal*longitudinal*.0075);
 
       }
-      pool=min(pool,1.35);
+      pool=min(pool,vec3(1.42));
       vec2 p=absolute-driver.xy;
       vec2 forward=vec2(sin(driver.z),-cos(driver.z)),right=vec2(cos(driver.z),sin(driver.z));
       float ahead=dot(p,forward)-1.65,across=dot(p,right);
-      float h=exp(-pow((abs(across)-.56)/(1.+max(ahead,0.)*.16),2.))*smoothstep(.2,1.4,ahead)*(1.-smoothstep(25.,67.,ahead));
+      float beam=(abs(across)-.56)/(1.+max(ahead,0.)*.16);
+      float h=exp(-beam*beam)*smoothstep(.2,1.4,ahead)*(1.-smoothstep(25.,67.,ahead));
       h*=driver.w/(1.+max(ahead,0.)*.04);
-      vec3 color=base*(vec3(.16,.20,.30)+pool*vec3(1.15,.74,.4));
+      vec3 color=base*(vec3(.16,.20,.30)+pool);
       color+=h*(base*1.85+vec3(.022,.032,.044));
       if(k<.5){
         float fresnel=1.-abs(viewDir.y);
-        color+=pool*fresnel*fresnel*wet*vec3(.034,.025,.018);
+        color+=pool*fresnel*fresnel*wet*.032;
         float scintillation=.53+.47*smoothstep(.25,.68,broken+relief.y*.36);
-        color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*vec3(.56,.37,.22);
+        color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*.49;
       }
       if(k>3.5&&k<4.5)color+=vec3(.004,.008,.015)+pool*.022;
-      float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.000061);
-      gl_FragColor=vec4(mix(color,vec3(.0065,.011,.022),fog),1.);
+      float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.0000355);
+      gl_FragColor=vec4(mix(color,vec3(.010,.015,.025),fog),1.);
       #include <colorspace_fragment>
     }
     `
   });
-  return {mat,lamps};
+  return {mat,lamps,lampTints};
 }
