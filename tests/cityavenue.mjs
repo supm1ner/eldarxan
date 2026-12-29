@@ -87,3 +87,20 @@ test("road albedo changes remain bounded; wet and repaired areas don't become op
  assert.ok(shader.includes('base=gradedAsphalt*asphaltPatch('));
  assert.ok(!shader.includes('if(radius>1.) discard'));
 });
+
+test("gantry face is above its own approaching right-hand carriageway, not the opposite one",()=>{
+ const c=nearby.find(o=>avenuePlan(o).gantries.some(g=>g.road.road.id==="mkad:0"));
+ const g=avenuePlan(c).gantries.find(o=>o.road.road.id==="mkad:0"),root=new T.Group();
+ const a=new T.MeshBasicMaterial(),b=new T.MeshBasicMaterial(),geos=addAvenue(root,c,{art:a,sign:b});
+ const mesh=root.getObjectByName("avenue/wayfinding");const p=mesh.geometry.attributes.position;
+ const faces=[];
+ for(let i=0;i<p.count;i+=6){
+   const A=new T.Vector3().fromBufferAttribute(p,i),B=new T.Vector3().fromBufferAttribute(p,i+1),C=new T.Vector3().fromBufferAttribute(p,i+2);
+   if(Math.abs((A.y+C.y)/2-7.1)>.01||Math.hypot((A.x+C.x)/2-g.point.x,(A.z+C.z)/2-g.point.z)>g.width/2)continue;
+   const n=B.clone().sub(A).cross(C.clone().sub(A)).normalize();const dx=(A.x+C.x)/2-g.point.x,dz=(A.z+C.z)/2-g.point.z;
+   // Driver heading = -normal; the right side is (normal.z, -normal.x).
+   assert.ok(dx*n.z-dz*n.x>3);faces.push(n);
+ }
+ assert.equal(faces.length,2);assert.ok(faces[0].dot(faces[1])<-.99);
+ geos.forEach(o=>o.dispose());a.dispose();b.dispose();
+});

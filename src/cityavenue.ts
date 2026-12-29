@@ -229,9 +229,13 @@ export function addAvenue(parent:T.Group,c:Chunk,materials:Materials){
    art.brace(local(q,x,7.99,0),local(q,Math.min(x+3.1,w*.5),6.99,0),.059,steel);
   }
   for(const side of [-1,1]){
-   const x=-side*(w-8)*.245;
+   // +local Z is forward in the graph; right-hand traffic is at -local X.
+   // The blue face must look towards the cars travelling beneath its own board.
+   const x=side*(w-8)*.245;
    art.block(local(q,x,7.1,0),13.3,2.28,.19,q.yaw,0x263344);
    signs.panel(local(q,x,7.1,side*.102),13.22,2.18,q.yaw+(side<0?Math.PI:0),side===1?0:1);
+   // Galvanised stiffeners face away from traffic on the reverse (not a blank slab).
+   for(const y of [6.45,7.15,7.83])art.block(local(q,x,y,-side*.119),12.92,.045,.045,q.yaw,0x65727a);
    art.block(local(q,x,8.31,side*.13),12.8,.11,.28,q.yaw,0x344657);
    art.block(local(q,x,8.245,side*.155),12.1,.025,.12,q.yaw,0x9eaeae);
   }
