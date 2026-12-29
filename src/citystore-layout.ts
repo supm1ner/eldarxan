@@ -33,23 +33,25 @@ export function planStoreDistrict(p:Landmark){
     if(storeSolidSafe(p,c,.30))cars.push(c);
    }
    for(const v of [-20,2,23,48]){
-    const lamp={u:side*(W+4.15),v,toward:-side,h:6.25};
+    const lamp={u:side*(v===48?29.2:W+4.15),v,toward:-side,h:6.25};
     if(storeSolidSafe(p,{...lamp,w:.45,d:.45}))lamps.push(lamp);
    }
+   const facadeLamp={u:side*25.8,v:front+12,toward:side,h:5.7};
+   if(storeSolidSafe(p,{...facadeLamp,w:.45,d:.45}))lamps.push(facadeLamp);
    for(const v of [-83,-57,-35]){
     const lamp={u:side*9.5,v,toward:-side,h:6.7};
     if(storeSolidSafe(p,{...lamp,w:.45,d:.45}))lamps.push(lamp);
    }
-   for(const [u,v,size,variant] of [[W+12,-22,1.14,0],[W+12,-2,.96,1],[W+12,21,1.09,2],[W+3.9,42,.86,0],[W+3.9,56,.99,1],[29,46,.92,2],[38,54,1.13,0],[12,77,1.23,1]]) {
+   for(const [u,v,size,variant] of [[W+12,-22,1.14,0],[W+12,-2,.96,1],[W+12,21,1.09,2],[W+16,40,.86,0],[W+19,65,.99,1],[29,46,.92,2],[29,57,1.13,0],[12,77,1.23,1]]) {
     const t={u:u*side,v,size,variant};
     if(storeSolidSafe(p,{...t,w:1.05,d:1.05},.25))trees.push(t);
    }
-   for(const [u,v] of [[W+5.25,43],[W+5.25,54],[24.8,45]]){
+   for(const [u,v] of [[29.7,43],[28.8,60],[24.8,45]]){
     const t={u:u*side,v,w:2.35,d:1,turn:0};
     if(storeSolidSafe(p,t,.25))benches.push(t);
    }
  }
- const parcels=[[-65,42,29,18,14,2,11128], [66,48,30,18,17,0,7144],
+ const parcels=[[-47,51,25,19,14,2,11128], [47,57,26,21,17,0,7144],
    [-66,74,27,19,21,0,19523], [61,80,27,21,21,1,22321],
    [-36,100,34,21,32,1,23195], [3,117,32,22,35,0,27423],
    [44,113,35,23,38,1,28577],[-74,119,29,18,31,0,41424]];
@@ -59,5 +61,11 @@ export function planStoreDistrict(p:Landmark){
    if(Math.hypot(C.x-c.x,C.z-c.z)<Math.hypot(w*.5,d*.5)+25)continue;
    buildings.push({x:C.x,z:C.z,w,d,h,style,variant,angle:p.building.yaw,front:1,roof:3+.5*(variant%4)});
  }
- return {cars,trees,lamps,benches,buildings};
+ const a=p.parking;
+ const intersects=(u:number,v:number,pad:number)=>buildings.some(b=>{
+   const dx=b.x-a.center.x,dz=b.z-a.center.z,bu=-dx*a.direction.z+dz*a.direction.x,bv=dx*a.direction.x+dz*a.direction.z;
+   return Math.abs(bu-u)<b.w*.5+pad&&Math.abs(bv-v)<b.d*.5+pad;
+ });
+ return {cars:cars.filter(c=>!intersects(c.u,c.v,2.4)),trees:trees.filter(t=>!intersects(t.u,t.v,.58)),
+   lamps:lamps.filter(l=>!intersects(l.u,l.v,.3)),benches:benches.filter(b=>!intersects(b.u,b.v,1.2)),buildings};
 }

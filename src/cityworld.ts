@@ -5,6 +5,7 @@ import { CITY_MAP, sampleRoad } from "./citymap.ts";
 import { cityChunks,chunksNear,CITY_CHUNK,type Chunk } from "./citygeometry.ts";
 import { roadsInChunk,parkingSurface,citySurfaceMaterial } from "./cityroad.ts";
 import { cityCafe } from "./citycafe.ts";
+import { createStoreDistrict } from "./citystore.ts";
 import { cityWeather } from "./cityweather.ts";
 import { civilFlyover } from "./cityflight.ts";
 import { loadUrbanAssets,repeatTexture,urbanProp, type UrbanAssets } from "./urbanassets.ts";
@@ -173,6 +174,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
     const model=store.clone(true);model.name="Универмаг · оригинальная модель";
     model.position.set(p.building.assetAnchor.x,0,p.building.assetAnchor.z);
     model.rotation.y=p.building.yaw;g.add(model);
+    g.add(createStoreDistrict(p,assets,surfaces.mat,archMat,humanScale,software));
   }else g.add(cityCafe(p,assets));
   return {p,g};
  });
