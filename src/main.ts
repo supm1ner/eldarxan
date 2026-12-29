@@ -28,7 +28,9 @@ import { createMobilityVisual } from "./mobility-visual";
 import { mountMobilityUI } from "./mobility-ui";
 import { mobilityAvoidsVehicle, findMobilityMountPoint, type MobilityObstacle } from "./mobility-collisions";
 import type { CityPoint } from "./citymap";
-import { Race } from "./race";
+import { Race, carContact } from "./race";
+import {StreetRace,nearestStart,sample} from "./street-races";
+import {mountRoadEvents} from "./street-race-view";
 import { Engine } from "./audio";
 const $ = (id: string) => document.getElementById(id)!;
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
@@ -251,6 +253,37 @@ async function init() {
   function clearTrafficFX() { lastTrafficZ.fill(NaN);lastNpcGeneration.fill(-1); npcfx.forEach(f => f.reset()); }
   const display = new T.Group();
   scene.add(display, car, driver);
+  const street=new StreetRace();
+  const streetPose=()=>({x:race.x,z:-race.distance,yaw:race.yaw,speed:race.speed});
+  const streetBody=()=>!race.parking&&state==="drive";
+  const tryStart=()=>{if(!streetBody())return;
+    const p=streetPose();if(street.start(nearestStart(p,activeMap==="city"),p)){
+      race.speed=race.lateral=race.rate=0;race.braking=race.handbrake=false;streetContactAt.fill(-1);
+    }
+  };
+  const streetContactAt=[-1,-1];
+  const streetView=mountRoadEvents(scene,street,tryStart,()=>street.reset());
+  const nearbyTraffic=()=>race instanceof CityRace?race.cityTraffic.filter(a=>a.active).map(a=>({x:a.x,z:a.z,speed:a.speed})):race.traffic.map(a=>({x:a.x,z:a.z-race.distance,speed:a.speed}));
+  function stepSprint(step:number){
+    if(street.phase==="idle"||!streetBody())return;
+    const p=streetPose();street.step(step,p,nearbyTraffic);
+    race.points+=street.takeAward();
+    if(street.phase!=="racing")return;
+    for(const [i,r] of street.rivals.entries()){
+      if(r.finish!==Infinity)continue;
+      const q=sample(street.course!,r.distance,r.lane);
+      if(Math.abs(q.x-p.x)>5||Math.abs(q.z-p.z)>5)continue;
+      const contact=carContact(profile.car==="civic"?[.88,2.05,.2,.18]:profile.car,p.x,-p.z,p.yaw,i?"wagon":"sedan",q.x,-q.z,q.yaw);
+      if(!contact)continue;
+      const along=contact.nx*q.tx-contact.nz*q.tz,side=-contact.nx*q.tz-contact.nz*q.tx;
+      r.distance+=along*(contact.depth+.005);r.lane+=side*(contact.depth+.005);
+      if(street.time<streetContactAt[i])continue;
+      const v1=race.vx*contact.nx+race.forward*contact.nz,v2=r.speed*along,closing=Math.max(0,v1-v2);
+      if(closing>1){race.speed-=closing*.42*(Math.sin(p.yaw)*contact.nx+Math.cos(p.yaw)*contact.nz);
+        race.lateral-=closing*.42*(Math.cos(p.yaw)*contact.nx-Math.sin(p.yaw)*contact.nz);r.speed=Math.max(0,r.speed+closing*.45*along);
+        race.hit("Контакт с соперником",closing,Math.sign(side),Math.abs(along)>.62?"front":"side",undefined,undefined,undefined,"rival:"+i);streetContactAt[i]=street.time+.35;}
+    }
+  }
   const tracks = skids(scene);
   const carfx = createCarFX({ car, bmw, plates, wheels, sedan, wagon, van, civic, software });
   const walk = parking(scene, driver, car, bmw, look);
@@ -515,7 +548,8 @@ async function init() {
     simulatedAt = time;
     while (left > 1e-8) {
       const step = Math.min(left, 1 / 120);
-      race.step(step, keys);
+      if(street.locked)race.stepParkedTraffic(step);else race.step(step, keys);
+      stepSprint(step);
       simSeconds += step;
       left -= step;
     }
@@ -601,6 +635,7 @@ async function init() {
       frozenCockpit = prev==="drive" && view===2 && !keys.has("KeyQ");
       if(prev==="drive"){syncCarPose();syncTrafficPose(0,at);}
     }
+    if(next==="menu"||next==="walk"||next==="foot"||next==="mobility")street.reset();
     state = next;
     syncMode();
     if (prev === "photo" || state === "photo")
@@ -785,6 +820,7 @@ async function init() {
     dirty: () => { dirty = true; }
   });
   function newRun(cityRun?:CityRace) {
+    street.reset();
     activeMap=requestedMap;
     race=activeMap==="city"?(cityRun??cityDepartureRun(cityDeparture)):new Race();
     if(activeMap==="highway")race.reset(true);
@@ -860,7 +896,10 @@ async function init() {
       e.preventDefault();
       return;
     }
+    if(e.code==="KeyT"&&state==="drive"){tryStart();e.preventDefault();return;}
+    if(e.code==="Backspace"&&state==="drive"&&street.phase!=="idle"){street.reset();e.preventDefault();return;}
     if (e.code === "KeyR" && state === "drive") {
+      street.reset();
       tracks(race, false);
       race.reset();
       progression.resetRun();
@@ -1033,6 +1072,7 @@ async function init() {
       const outsideProbe=liveOutside().environmentIntensity;
       scene.environmentIntensity=Math.min(.90,.20+outsideProbe*.92);
     }else {scene.environmentIntensity=1;maps.update(null);}
+    streetView.sync(streetPose(),activeMap==="city",activeMap==="city"?citySceneDistance:race.distance,state!=="menu"&&!race.parking,state==="drive");
     mobilityUI.sync();
     speedfx.update({
       mode:state, speed:Math.max(0,race instanceof CityRace?race.speed:race.forward), slip:race.slip, dt,

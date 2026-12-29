@@ -1,4 +1,5 @@
 import "./citymap-ui.css";
+import {CITY_RUNS,sample as raceSample} from "./street-races";
 import {CITY_MAP,landmark,cityNode,type CityPoint,type Landmark,type CityRoute} from "./citymap";
 import {MAP_WIDTH,MAP_HEIGHT,mapProjection,pathFor,miniViewBox,headingDegrees,roadDistance,poiRoute,validCityPoint} from "./citymap-view";
 export type CityMapPlayer={x:number;z:number;yaw:number;mode?:string;speed?:number};
@@ -82,6 +83,13 @@ function svgMap(mini:boolean,onSelect:(id:string)=>void){
       mark.addEventListener("click",()=>onSelect(poi.id));
     }
     markers.set(poi.id,mark);svg.append(mark);
+  }
+  for(const c of CITY_RUNS){
+    const p=mapProjection.project(raceSample(c,0)),g=s("g",{"data-race-marker":c.id,transform:"translate("+p.x+" "+p.y+") scale("+(mini?.64:1)+")"});
+    const title=s("title");title.textContent="Заезд: "+c.name+" · "+c.length+" м";
+    g.append(title,s("circle",{r:8,fill:"#18231b",stroke:"#cffc88","stroke-width":1.5}),s("path",{d:"M-3 5V-4H4L2 -1L4 1H-3",fill:"#cffc88",stroke:"#cffc88","stroke-width":1.3}));
+    if(!mini){const name=s("text",{x:-11,y:-8,"text-anchor":"end",class:"cm-poi-label"});name.textContent=c.name;g.append(name)}
+    svg.append(g);
   }
   const player=s("g",{class:"cm-player","data-city-player":mini?"mini":"full",visibility:"hidden"});
   const playerScale=mini?.63:1;
