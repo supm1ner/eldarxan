@@ -194,7 +194,7 @@ export function createCityWorld(scene:T.Scene,_kit:T.Group,store:T.Group,softwar
  const snowMap=new T.CanvasTexture(snow);snowMap.colorSpace=T.SRGBColorSpace;snowMap.wrapS=snowMap.wrapT=T.RepeatWrapping;snowMap.repeat.set(1300/8,1300/8);
  const terrain=new T.Mesh(new T.PlaneGeometry(1300,1300),new T.MeshBasicMaterial({map:snowMap}));
  terrain.rotation.x=-Math.PI/2;terrain.position.y=-.055;scene.add(terrain);
- const practical=practicalLight();practical.install(terrain.material,true);practical.install(archMat);
+ const practical=practicalLight(software);practical.install(terrain.material,true);practical.install(archMat);
  const ambient=new T.HemisphereLight(0xd6e4fc,0x665747,.31);
  const moonlight=new T.DirectionalLight(0xb6cceb,.26);moonlight.position.set(-22,44,12);
  const street=[new T.PointLight(0xffc491,265,30,2),new T.PointLight(0xd7e9fc,265,30,2)];
