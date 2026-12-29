@@ -49,3 +49,22 @@ test("shoulder distances are reconstructed after lateral coordinate interpolatio
  assert.ok(Math.abs((low[0]+high[0])/2-center[0])<1e-8);
  assert.equal(surfaceLaneCoords(undefined,{x:0,z:0})[3],-1);
 });
+
+test("flat road hardware is deterministic, stays in the driveable surface and off bridge joints", async()=>{
+ const {roadFixings}=await import("../src/roadfixings.ts");
+ const stats=[0,0,0];const keys=new Set();let patchNearSpawn=false;
+ for(const c of cityChunks().values())for(const s of c.roads){
+   const records=roadFixings(s);assert.deepEqual(records,roadFixings(s));
+   for(const q of records){
+     stats[q.kind-8]++;
+     assert.ok(q.station>=s.s0-.000001&&q.station<s.s0+s.length);
+     assert.ok(q.width>0&&q.length>0&&Math.abs(q.offset)+q.width/2<=s.road.width/2);
+     const key=[s.road.id,q.station,q.kind].join(":");assert.ok(!keys.has(key));keys.add(key);
+     const center={x:s.a.x+s.ux*(q.station-s.s0)+s.nx*q.offset,z:s.a.z+s.uz*(q.station-s.s0)+s.nz*q.offset};
+     assert.ok(insideDrivable(center));
+     if(s.road.id==="mkad:0"&&Math.abs(q.station-100)<85&&q.kind===10)patchNearSpawn=true;
+     assert.ok(!s.road.bridges.some(b=>Math.abs(b.offset-q.station)<b.length/2+q.length/2));
+   }
+ }
+ assert.ok(stats.every(n=>n>80));assert.ok(patchNearSpawn);
+});

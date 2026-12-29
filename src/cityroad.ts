@@ -1,10 +1,11 @@
 // Streamed road capsules use the same sampled centerline and widths as CityRace.
 import * as T from "three";
+import { roadFixings } from "./roadfixings.ts";
 import { surfaceLaneCoords, type Chunk, type RoadSlice } from "./citygeometry.ts";
 import { type CityPoint, type Landmark, CITY_MAP, insideDrivable } from "./citymap.ts";
 import { repeatTexture, type UrbanAssets } from "./urbanassets.ts";
 
-export type Surface=0|1|2|3|4|5|6|7; // asphalt, paint, pavers, water, curb, snow, entry plaza
+export type Surface=0|1|2|3|4|5|6|7|8|9|10; // asphalt, paint, pavers, water, curb, snow, entry plaza
 export class SurfaceBuilder{
   readonly vertices:number[]=[];readonly kinds:number[]=[];readonly laneCoords:number[]=[];
   axis:RoadSlice|undefined;
@@ -30,6 +31,13 @@ export class SurfaceBuilder{
   strip(a:CityPoint,b:CityPoint,nx:number,nz:number,half:number,y:number,kind:Surface,offset=0){
     const p=(v:CityPoint,f:number)=>({x:v.x+nx*(offset+f*half),z:v.z+nz*(offset+f*half)});
     this.quad(p(a,-1),p(b,-1),p(b,1),p(a,1),y,kind);
+  }
+  // Metalwork / resurfacing use local UVs rather than lane coordinates.
+  // Kept in the road chunk's single draw call; paint lies above both.
+  detail(a:CityPoint,b:CityPoint,c:CityPoint,d:CityPoint,kind:8|9|10){
+    const y=kind===10?.014:.020;
+    const add=(p:CityPoint,u:number,v:number)=>{this.vertices.push(p.x,y,p.z);this.kinds.push(kind);this.laneCoords.push(u,v,-1,-1);};
+    add(a,-1,-1);add(b,-1,1);add(c,1,1);add(a,-1,-1);add(c,1,1);add(d,1,-1);
   }
   geometry(){
     const g=new T.BufferGeometry();
@@ -80,6 +88,11 @@ export function roadsInChunk(c:Chunk){
       }
     }
     if(r.kind==="access")continue;
+    for(const q of roadFixings(s)){
+      const P=(u:number,v:number)=>{const a=q.station-s.s0+u*q.length/2,w=q.offset+v*q.width/2;
+        return {x:s.a.x+s.ux*a+s.nx*w,z:s.a.z+s.uz*a+s.nz*w};};
+      b.detail(P(-1,-1),P(1,-1),P(1,1),P(-1,1),q.kind);
+    }
     const lane=r.width/r.lanes;
     // Drive direction arrows; no invented turning restrictions.
     if(r.kind==="belt"||r.kind==="arterial"||r.kind==="street")for(const sign of [-1,1]){
@@ -137,6 +150,12 @@ export function parkingSurface(p:Landmark){
     b.strip(c(offset,near),c(offset,far),n.x,n.z,.065,.035,1);
    }
   }
+  // Real parking forecourt, no change to bays or routes.
+  const detailAt=(x:number,z:number,w:number,l:number,kind:8|9|10)=>{
+    b.detail(c(x-w/2,z-l/2),c(x-w/2,z+l/2),c(x+w/2,z+l/2),c(x+w/2,z-l/2),kind);};
+  detailAt(P.halfWidth*.33,-P.halfLength*.29,2.65,4.35,10);
+  detailAt(-P.halfWidth*.43,P.halfLength*.18,.80,.80,8);
+  for(const side of [-1,1])detailAt(side*(P.halfWidth-.46),side*P.halfLength*.41,.40,.83,9);
   // Finite edge to car parks, no furniture in access lanes.
   for(const side of [-1,1]){
    const h=P.halfWidth,L=P.halfLength,edge=side*(h+.13),outer=side*(h+1.86);
@@ -200,7 +219,7 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         if(sceneP.y<.03)base*=.49;
       }
       if(k>5.5&&k<6.5)base=mix(vec3(.12,.135,.15),vec3(.42,.48,.54),smoothstep(.15,.80,condition.b*.64+rough*.46))*(.82+texture2D(roughMap0,absolute*.37).r*.29);
-      if(k>6.5)base=texture2D(tiles,absolute/2.1).rgb*vec3(.57,.61,.65);
+      if(k>6.5&&k<7.5)base=texture2D(tiles,absolute/2.1).rgb*vec3(.57,.61,.65);
       vec3 viewDir=normalize(cameraPosition-sceneP);
       vec2 alongView=viewDir.xz/max(length(viewDir.xz),.001),acrossView=vec2(-alongView.y,alongView.x);
       float coarse=texture2D(roughMap0,absolute*.081).r,mottle=texture2D(road,absolute*.059).g;
@@ -232,6 +251,34 @@ export function citySurfaceMaterial(assets:UrbanAssets){
         float gutter=(1.-smoothstep(.22,.55,edge))*linearRun*step(0.,lane.w);
         base*=1.-gutter*.27;wet+=gutter*.16*(1.-wet);
       }
+      float metal=0.;
+      if(k>7.5) {
+        vec2 st=lane.xy;
+        // Tread fades before it aliases. Hardware is never self-lit.
+        float pixel=max(fwidth(st.x),fwidth(st.y)),detail=1.-smoothstep(.045,.15,pixel);
+        if(k<8.5){
+          float radius=length(st);if(radius>1.) discard;
+          float rim=1.-smoothstep(.025,.065,abs(radius-.84));
+          vec2 crosshatch=mat2(.707,.707,-.707,.707)*st;
+          vec2 lattice=abs(fract(crosshatch*7.0)-.5);
+          float tread=smoothstep(.33,.46,max(lattice.x,lattice.y))*step(radius,.77);
+          vec2 key=vec2(abs(st.x)-.59,st.y);
+          float keyhole=1.-smoothstep(.025,.055,length(key));
+          base=mix(vec3(.045,.052,.059),vec3(.125,.136,.145),(.20+.34*tread*detail+.33*rim)*(.80+.3*rough));
+          base*=1.-.72*keyhole*detail;metal=.65;
+        }else if(k<9.5){
+          vec2 g=abs(st);
+          float gap=(1.-smoothstep(.28,.44,abs(fract(st.y*5.5)-.5)))*(1.-smoothstep(.74,.87,g.x))*smoothstep(.06,.14,g.x)*step(g.y,.90);
+          base=mix(vec3(.09,.10,.103),vec3(.015,.021,.027),mix(.42,gap,detail));
+          base*=mix(1.,.51,smoothstep(.86,.95,max(g.x,g.y)));metal=.5;
+        }else{
+          float fade=1.-smoothstep(42.,85.,length(cameraPosition-sceneP));
+          float edge=max(abs(st.x),abs(st.y))+.018*(condition.b-.5);
+          float rim=smoothstep(.93,.985,edge)*fade;
+          base=pavement*mix(1.05,.72,damp)*mix(.48,.73,condition.r)*(.89+.22*rough)*(1.-rim*.58);
+          wet=clamp(.24+.54*damp+.08*rough,0.,1.);
+        }
+      }
       if(k>.5&&k<2.5)base*=.74+.26*clamp(gray*6.+coarse*.56,0.,1.);
       vec3 pool=vec3(0.),streak=vec3(0.);
       for(int i=0;i<12;i++){
@@ -256,12 +303,13 @@ export function citySurfaceMaterial(assets:UrbanAssets){
       h*=driver.w/(1.+max(ahead,0.)*.04);
       vec3 color=base*(vec3(.16,.20,.30)+pool);
       color+=h*(base*1.85+vec3(.022,.032,.044));
-      if(k<.5){
+      if(k<.5||k>9.5){
         float fresnel=1.-abs(viewDir.y);
         color+=pool*fresnel*fresnel*wet*.032;
         float scintillation=.39+.61*smoothstep(.21,.76,broken+relief.y*.36);
         color+=streak*wet*(.48+.52*rough)*fresnel*fresnel*scintillation*.62;
       }
+      if(metal>0.)color+=(.024*pool+.16*streak)*metal*(.33+.67*(1.-abs(viewDir.y)));
       if(k>.5&&k<2.5)color+=h*vec3(.09,.084,.064)*chips;
       if(k>3.5&&k<4.5)color+=vec3(.004,.008,.015)+pool*.022;
       float d=length(cameraPosition-sceneP),fog=1.-exp(-d*d*.0000355);
