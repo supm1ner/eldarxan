@@ -3,7 +3,7 @@ import type {Landmark} from "./citymap.ts";
 import {Architecture} from "./cityarchitecture.ts";
 import {StreetDetails} from "./citydetails.ts";
 import {SurfaceBuilder} from "./cityroad.ts";
-import {planStoreDistrict,storePoint} from "./citystore-layout.ts";
+import {planStoreDistrict,storePoint,storeSolidSafe} from "./citystore-layout.ts";
 import {occupiedStoreStalls} from "./store-parking.ts";
 import {parkedCarGeometry} from "./parkedcar.ts";
 import {urbanProp,type UrbanAssets} from "./urbanassets.ts";
@@ -145,6 +145,34 @@ export function createStoreDistrict(p:Landmark,assets:UrbanAssets,groundMaterial
  for(const s of [-1,1]){
   const pos=P(s*(W+4.4),L-4),post=new T.Mesh(new T.BoxGeometry(.09,3,.09),metal);post.position.set(pos.x,1.5,pos.z);g.add(post);
   const m=new T.Mesh(new T.PlaneGeometry(2.45,1.22),signs);m.position.set(pos.x,2.55,pos.z);m.rotation.y=p.building.yaw;g.add(m);
+ }
+ // Two street-level lightboxes frame the entrance beyond the original
+ // traffic/walking corridor. One advertises the retail quarter, the other is a
+ // map guests can actually read; the central pedestrian link remains empty.
+ const posters=document.createElement("canvas");posters.width=512;posters.height=384;const pctx=posters.getContext("2d")!;
+ pctx.fillStyle="#765452";pctx.fillRect(0,0,256,384);pctx.fillStyle="#d9c9b2";pctx.fillRect(256,0,256,384);
+ pctx.fillStyle="#f1debe";pctx.font="bold 13px sans-serif";pctx.fillText("УНИВЕРМАГ  /  КОСТРОМА",15,25);
+ pctx.font="bold 42px serif";pctx.fillText("Зимние",15,88);pctx.fillText("витрины",15,129);
+ pctx.save();pctx.beginPath();pctx.rect(13,157,229,169);pctx.clip();
+ pctx.fillStyle="#b49881";pctx.fillRect(13,157,229,169);
+ for(let j=0;j<4;j++){pctx.fillStyle=["#e2ccad","#505853","#914e45","#b6ac8b"][j];pctx.beginPath();pctx.moveTo(-44+j*90,339);pctx.bezierCurveTo(41+j*89,279,-29+j*95,244,72+j*78,119);pctx.lineTo(32+j*87,351);pctx.fill();}pctx.restore();
+ pctx.font="13px sans-serif";pctx.fillStyle="#f1debe";pctx.fillText("ТОРГОВЫЙ КВАРТАЛ    /    01",15,359);
+ pctx.fillStyle="#504c42";pctx.font="13px sans-serif";pctx.fillText("НАВИГАЦИЯ   •   У ВХОДА",274,25);
+ pctx.font="bold 31px sans-serif";pctx.fillText("Универмаг",273,80);pctx.font="17px sans-serif";pctx.fillText("План площади",274,111);
+ pctx.fillStyle="#5c6e67";pctx.fillRect(291,153,180,51);pctx.fillStyle="#e9dcc2";pctx.font="bold 17px sans-serif";pctx.fillText("УНИВЕРМАГ",333,185);
+ pctx.strokeStyle="#8b8778";pctx.lineWidth=2;pctx.strokeRect(279,224,208,75);
+ for(let x=282;x<486;x+=13){if(Math.abs(x-382)<15)continue;pctx.beginPath();pctx.moveTo(x,224);pctx.lineTo(x,239);pctx.moveTo(x,298);pctx.lineTo(x,283);pctx.stroke();}
+ pctx.fillStyle="#a44f42";pctx.beginPath();pctx.arc(468,216,5,0,Math.PI*2);pctx.fill();pctx.font="15px sans-serif";pctx.fillText("●  Вы здесь",276,351);
+ const paper=new T.CanvasTexture(posters);paper.colorSpace=T.SRGBColorSpace;
+ for(const [ix,u,v,turn] of [[0,-24.4,31.0,.13],[1,24.5,31.0,-.18]]){
+  if(!storeSolidSafe(p,{u,v,w:1.55,d:.62,turn},.15))continue;
+  const marker=new T.Group(),pos=P(u,v);marker.position.set(pos.x,.07,pos.z);marker.rotation.y=p.building.yaw+turn;
+  const pedestal=new T.Mesh(new T.BoxGeometry(.61,.23,.43),metal);pedestal.position.y=.115;
+  const frame=new T.Mesh(new T.BoxGeometry(1.22,1.96,.14),metal);frame.position.y=1.18;
+  const page=new T.PlaneGeometry(1.14,1.77);const tex=page.attributes.uv;for(let i=0;i<tex.count;i++)tex.setX(i,(ix+.005+.99*tex.getX(i))/2);
+  const face=new T.Mesh(page,new T.MeshBasicMaterial({map:paper,color:0xd9d3c7}));face.position.set(0,1.18,.076);
+  const hood=new T.Mesh(new T.BoxGeometry(1.29,.072,.25),metal);hood.position.set(0,2.195,.017);
+  marker.add(pedestal,frame,face,hood);g.add(marker);
  }
  return g;
 }

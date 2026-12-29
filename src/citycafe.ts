@@ -97,6 +97,37 @@ export function cityCafe(poi:Landmark,assets:UrbanAssets) {
    cylinder(x,3.75,z,.035,.64,steel);cylinder(x,3.41,z,.36,.21,steel);cylinder(x,3.30,z,.31,.06,gold);
    const p=ground(g,x,z,5.5,5.5,0xffbe82,.19);p.position.y=.102;
  }
+ // Customers have something to sit down to. Small objects use the
+ // existing colour batches; keep the counter and navigable aisle unchanged.
+ for(const [x,z] of [[8.39,-3.22],[-8.37,-7.10],[-8.42,-3.48],[8.09,-11.23]]){
+   cylinder(x,.889,z,.124,.021,cream);cylinder(x,.942,z,.081,.099,0xe2d5be);
+   cylinder(x,.994,z,.063,.008,0x51382b);
+   const handle=new T.TorusGeometry(.025,.009,5,9).translate(x+.080,.956,z);primitive(0xe2d5be,handle);
+   box(x-.30,.88,z+.12,.21,.012,.25,0xbbab93);
+ }
+ // Covered pastry case on the counter's left and a display tray; no floor prop.
+ box(-2.39,1.27,-10.48,1.57,.065,.75,0x604e40);
+ for(const x of [-3.15,-1.63])for(const z of [-10.80,-10.16])box(x,1.45,z,.033,.35,.033,steel);
+ box(-2.39,1.64,-10.48,1.56,.035,.68,gold);
+ for(let i=0;i<7;i++){
+   const x=-2.96+(i%4)*.36,z=-10.64+Math.floor(i/4)*.29;
+   const bun=new T.SphereGeometry(.1,9,5,0,Math.PI*2,0,Math.PI/2).scale(1.34,.73,.81).translate(x,1.306,z);
+   primitive(i%3===0?0xc49861:0xa97147,bun);
+ }
+ const glaze=new T.MeshBasicMaterial({transparent:true,opacity:.135,color:0xced8cf,side:T.DoubleSide,depthWrite:false});
+ panel(1.49,.33,glaze,-2.39,1.46,-10.145);
+ // Each room has a different tactile accent at eye level, off the aisles.
+ if(typ===0){ // stacked walnut bookshelves
+  for(const z of [-5.0,-9.15]){box(-11.64,1.84,z,.48,.07,2.4,walnut);
+    for(let i=0;i<9;i++)box(-11.58,2.00,z-.92+i*.22,.24,.21+.06*(i%3),.15,[0x826455,0x556b65,0xa48a68][i%3]);}
+ }else if(typ===1){ // green-enamel tiled bar return, a soft brass wall clock
+  for(let i=0;i<6;i++)for(let j=0;j<3;j++)box(3.88+i*.13,.34+j*.19,-13.75,.121,.181,.045,0x66776d);
+  const clock=new T.CylinderGeometry(.40,.40,.065,32).rotateX(Math.PI/2).translate(5.5,2.52,-13.70);
+  primitive(cream,clock);box(5.5,2.63,-13.648,.018,.22,.022,steel);box(5.62,2.52,-13.648,.24,.02,.022,steel);
+ }else{ // amber reading lights for the stone colonnade's banquettes
+  for(const z of [-3.2,-7.2,-11.2]){box(11.62,2.34,z,.30,.055,.095,steel);
+    const shade=new T.ConeGeometry(.20,.29,14).translate(11.44,2.23,z);primitive(0xdac6a0,shade);}
+ }
  for(const [c,parts] of pool){
    const geo=mergeGeometries(parts);const m=new T.Mesh(geo,new T.MeshBasicMaterial({color:c}));g.add(m);
    for(const b of parts)b.dispose();
