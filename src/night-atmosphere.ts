@@ -75,20 +75,21 @@ export function lampMood(l:Pick<StreetLamp,"tipX"|"tipZ"|"radius">):LampMood{
 
 // Six-source local irradiance for the existing baked-material city. Facade
 // lighting lives at vertices on real wall panes; terrain responds per pixel.
-export function practicalLight(){
-  const lamps=Array.from({length:6},()=>new T.Vector4(10000,10000,1,0));
-  const colors=Array.from({length:6},()=>new T.Vector3(1,1,1));
+export function practicalLight(software=false){
+  const count=software?4:6;
+  const lamps=Array.from({length:count},()=>new T.Vector4(10000,10000,1,0));
+  const colors=Array.from({length:count},()=>new T.Vector3(1,1,1));
   function update(selected:readonly StreetLamp[],origin:number){
-    for(let i=0;i<6;i++){
+    for(let i=0;i<count;i++){
       const l=selected[i];if(!l){lamps[i].w=0;continue;}
       const m=lampMood(l);lamps[i].set(l.tipX,l.tipZ+origin,l.radius,m.power);
       colors[i].set(m.r,m.g,m.b);
     }
   }
-  const header=`uniform vec4 practicalLamps[6];uniform vec3 practicalColors[6];
+  const header=`uniform vec4 practicalLamps[${count}];uniform vec3 practicalColors[${count}];
     vec3 streetWash(vec3 point){
       vec3 sum=vec3(0.);
-      for(int i=0;i<6;i++){
+      for(int i=0;i<${count};i++){
         vec2 delta=point.xz-practicalLamps[i].xy;
         float r=max(1.,practicalLamps[i].z),distance2=dot(delta,delta)/(r*r);
         float vertical=1./(1.+pow(abs(point.y-7.5)*.123,2.));

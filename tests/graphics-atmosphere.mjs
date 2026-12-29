@@ -105,3 +105,42 @@ test("the detail pass preserves a strict small-vehicle triangle budget",()=>{
   assert.ok(count<21000,id+": "+count);rig.dispose();
  }
 });
+
+import {projectParcels,lampMood,practicalLight,HORIZON_MIN,HORIZON_MAX,HORIZON_ELEVATION} from "../src/night-atmosphere.ts";
+import {cityChunks} from "../src/citygeometry.ts";
+import {sampleRoad} from "../src/citymap.ts";
+
+test("the night horizon contains only existing distant city parcels in stable azimuth bounds",()=>{
+ const index=cityChunks(),all=[...index.values()].flatMap(q=>q.buildings);
+ const spawn=sampleRoad("mkad:0",38).point,sky=projectParcels(all,spawn.x,spawn.z);
+ assert.ok(sky.length>30);
+ assert.deepEqual(sky,projectParcels(all,spawn.x,spawn.z));
+ for(let i=0;i<sky.length;i++){
+   const k=sky[i];
+   assert.ok(k.distance>=HORIZON_MIN&&k.distance<=HORIZON_MAX);
+   assert.ok(k.u>=0&&k.u<1&&k.span>0&&k.span<.1&&k.bottom<0&&k.top<=HORIZON_ELEVATION);
+   if(i)assert.ok(sky[i-1].distance>=k.distance);
+ }
+ assert.notDeepEqual(sky,projectParcels(all,spawn.x+40,spawn.z));
+});
+test("practical lamps keep stable colors and power, rebase scene coordinates and bound low-end shaders",()=>{
+ const lights=[...cityChunks().values()].flatMap(q=>q.lamps);
+ const colors=new Set(lights.map(l=>lampMood(l).hex));
+ assert.ok(colors.size===2);
+ for(const l of lights.slice(0,40)){
+   const a=lampMood(l);assert.deepEqual(a,lampMood(l));
+   assert.ok(a.power>=.9&&a.power<=1.14);
+ }
+ for(const low of [true,false]){
+   const lighting=practicalLight(low),n=low?4:6,a=new T.MeshBasicMaterial(),b=new T.MeshBasicMaterial();
+   assert.equal(lighting.lamps.length,n);
+   lighting.update(lights.slice(0,n),500);
+   assert.equal(lighting.lamps[0].y,lights[0].tipZ+500);
+   lighting.install(a);lighting.install(b,true);
+   const sh=()=>({vertexShader:"#include <project_vertex>",fragmentShader:"#include <color_fragment>",uniforms:{}});
+   const facade=sh(),ground=sh();a.onBeforeCompile(facade,{});b.onBeforeCompile(ground,{});
+   assert.ok(facade.vertexShader.includes("streetWash"));assert.ok(ground.fragmentShader.includes("streetWash"));
+   assert.ok(facade.vertexShader.includes("practicalLamps["+n+"]"));
+   lighting.update([],500);assert.ok(lighting.lamps.every(p=>p.w===0));
+ }
+});
