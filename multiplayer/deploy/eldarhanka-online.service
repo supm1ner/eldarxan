@@ -1,0 +1,28 @@
+[Unit]
+Description=ELDARHANKA driving presence
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/eldarhanka/multiplayer
+ExecStart=/usr/bin/python3 -B /opt/eldarhanka/multiplayer/server.py --port 8095 --origin https://fightclub.xn--80aej5bgaj.xyz
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
