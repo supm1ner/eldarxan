@@ -19,7 +19,7 @@ export function architectureMaterial(assets:UrbanAssets){
  const fill=(col:string,x:number,y:number,w:number,h:number)=>{q.fillStyle=col;q.fillRect(x,y,w,h)};
  for(let i=0;i<16;i++){
    q.save();q.translate((i%4)*s,Math.floor(i/4)*s);
-   if(i<4){q.drawImage(i===0?assets.brick:assets.facade,0,0,s,s);fill("#c1c0bba0",0,0,s,s);if(i===2){fill("#40485043",0,1,s,3);fill("#dfe3dd66",0,4,s,1);}}
+   if(i<4){q.drawImage(i===0?assets.brick:assets.facade,0,0,s,s);fill("#c1c0bb70",0,0,s,s);if(i===2){fill("#40485043",0,1,s,3);fill("#dfe3dd66",0,4,s,1);}}
    else if(i<12){
       const on=i>=8,v=i%4,g=q.createLinearGradient(0,0,0,s),t=["#d9b795","#d8c8a9","#acb9cc","#dfc69e"][v];
       g.addColorStop(0,on?t:"#354652");g.addColorStop(.24,on?"#a8b2ae":"#23343e");g.addColorStop(.55,on?"#cfb28f":"#1d292f");g.addColorStop(1,on?"#675946":"#131d24");q.fillStyle=g;q.fillRect(0,0,s,s);
@@ -40,7 +40,10 @@ export class Architecture {
  private current!:CityBuilding;private high=true;private clr=new T.Color();
  private rect(a:V,b:V,c:V,d:V,tile:number,col:number,shade:number){
    const p=this.current,cs=Math.cos(p.angle),sn=Math.sin(p.angle),u=tile%4/4,v=1-(Math.floor(tile/4)+1)/4,l=u+.0013,r=u+.2487,f=v+.0013,t=v+.2487;
-   this.clr.setHex(col).multiplyScalar(shade);
+   // The atlas is prelit for night. Darken construction surfaces, not
+   // occupied windows; lower overlay opacity also preserves masonry detail.
+   const night=tile>=8&&tile<12?1:tile>=4&&tile<8?.85:.64;
+   this.clr.setHex(col).multiplyScalar(shade*night);
    const i=this.vertices.length/3;this.index.push(i,i+1,i+2,i,i+2,i+3);
    for(const [a0,ux,uy] of [[a,l,f],[b,r,f],[c,r,t],[d,l,t]] as const){
      this.vertices.push(p.x+a0[0]*cs+a0[2]*sn,a0[1],p.z-a0[0]*sn+a0[2]*cs);this.uv.push(ux,uy);this.colors.push(this.clr.r,this.clr.g,this.clr.b);
