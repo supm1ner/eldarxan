@@ -238,15 +238,18 @@ export class Architecture {
   }
  }
  private facade(x:number,z:number,w:number,d:number,y:number,h:number,kind:number,pal:number[],seed:number,details?:StreetDetails,partySides=0){
-   const B=this.current,profile=facadeProfile(kind,seed),ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
+   const B=this.current,profile=facadeProfile(kind,seed),
+     // The high-rise above a stone podium is a curtain wall, not a second
+     // precast housing grid. Keep the low-rise and podium exactly as built.
+     officeTower=kind===2&&B.h>=25&&y>0,ground=y===0?Math.min(h*.89,kind===0?4.1:kind===3?4.2:3.6):0,upper=h-ground,floors=Math.max(1,Math.round(upper/(kind===1?3.13:3.5))),pitch=upper/floors;
    for(let face=0;face<4;face++){
-    const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-profile.recession;
+    const span=face%2?d:w,nx=[0,1,0,-1][face],nz=[1,0,-1,0][face],tx=nz,tz=-nx,depth=(face%2?w:d)*.5,back=depth-(officeTower?.34:profile.recession);
     const front=(face===0&&B.front>0)||(face===2&&B.front<0),fine=this.high&&(front||face%2===1&&kind===2),shade=[.91,.79,.69,.85][face],wall=pal[0],edge=pal[1],tile=kind===3?3:kind===0?0:kind===1?2:1;
     // The street side is a constructed facade, not a row of dark textures
     // intersecting a flat wall. Continuous masonry piers, a true recess and
     // full-width spandrels are much cheaper than four bevels for every pane.
     const layered=(front||fine&&kind===2)&&upper>.7;
-    const windowRatio=kind===2?.88:kind===0?.53:kind===3?.67:.69;
+    const windowRatio=officeTower?.945:kind===2?.88:kind===0?.53:kind===3?.67:.69;
     const commercial=!!ground&&!!details&&(front||((kind===0||kind===3)&&face%2===1&&seed%5===1));
     const P=(u:number,v:number,ext:number):V=>[x+tx*u+nx*ext,v,z+tz*u+nz*ext];
     const q=(l:number,b:number,r:number,t:number,dep:number,slot:number,col:number,light=shade)=>this.rect(P(l,b,dep),P(r,b,dep),P(r,t,dep),P(l,t,dep),slot,col,light);
@@ -271,28 +274,33 @@ export class Architecture {
       // A single darker rear wall sits under the construction. Wide piers
       // and structural spandrels project from it, leaving the glass behind.
       q(-span*.5,bottomY,span*.5,topY,back,tile,wall,shade*.75);
-      const pierWidth=Math.min(bw*.47,Math.max(profile.pier*1.50,bw*(1-windowRatio)*.84));
-      const cladding=new T.Color(wall).lerp(new T.Color(edge),kind===2?.44:.37).getHex();
+      const pierWidth=Math.min(bw*.47,Math.max(officeTower?.105:profile.pier*1.50,bw*(1-windowRatio)*.84));
+      const cladding=officeTower?new T.Color(pal[3]).lerp(new T.Color(wall),.34).getHex():new T.Color(wall).lerp(new T.Color(edge),kind===2?.44:.37).getHex();
       for(let n=0;n<=bays;n++){
         const mid=-span*.5+n*bw,l=Math.max(-span*.5,mid-pierWidth*.5),r=Math.min(span*.5,mid+pierWidth*.5);
         const oversize=n===0||n===bays||kind===0&&n%3===profile.rhythm||kind===1&&n%3===profile.rhythm;
         const section=kind===1&&(n+profile.rhythm)%4===2&&n>0&&n<bays;
-        const tint=section?new T.Color(cladding).lerp(new T.Color(pal[3]),.30).getHex():oversize?edge:cladding,ext=depth+(oversize?.055:.015);
+        const tint=officeTower?(oversize?0xa9b8ba:cladding):section?new T.Color(cladding).lerp(new T.Color(pal[3]),.30).getHex():oversize?edge:cladding,
+              ext=depth+(oversize?.055:.015);
         trim(l,bottomY+.015,r,topY-.07,back,ext,kind===2?15:tile,tint);
         if(oversize&&fine&&kind===0&&n>0&&n<bays){
           q(l-.055,bottomY+.025,r+.055,bottomY+.20,ext+.055,15,edge);
           q(l-.045,topY-.38,r+.045,topY-.17,ext+.07,15,edge);
         }
       }
-      const under=kind===2?.10:kind===1?.11:.23,over=.17;
+      const under=officeTower?.072:kind===2?.10:kind===1?.11:.23,over=officeTower?.094:.17;
       for(let j=0;j<=floors;j++){
         const level=bottomY+j*pitch,min=Math.max(bottomY,level-pitch*over),max=Math.min(topY,level+pitch*under-.018);
         if(max<=min)continue;
         const strong=(kind===0&&j%2===0)||(kind===1&&(j===0||j===floors))||kind===2;
-        const outer=depth-(strong?.022:.068),col=strong?cladding:wall;
+        const outer=depth-(strong?.022:.068),
+          col=officeTower?new T.Color(cladding).lerp(new T.Color(0x788d99),j%3===0?.4:.16).getHex():strong?cladding:wall;
         q(-span*.5,min,span*.5,max,outer,kind===2?1:tile,col);
         this.rect(P(-span*.5,max,outer),P(span*.5,max,outer),P(span*.5,max,back),P(-span*.5,max,back),15,kind===2?edge:col,shade*.93);
-        if(fine&&j>0&&j<floors&&strong)q(-span*.5,min+.04,span*.5,min+.09,depth+.045,15,edge,shade*.93);
+        if(fine&&j>0&&j<floors&&strong){
+          if(!officeTower)q(-span*.5,min+.04,span*.5,min+.09,depth+.045,15,edge,shade*.93);
+          else if(j%3===0)q(-span*.5,min+.038,span*.5,min+.065,depth+.026,15,0xc0caca,shade*.98);
+        }
       }
     }
     for(let n=0;n<bays;n++){
@@ -311,11 +319,13 @@ export class Architecture {
      for(let i=0;i<floors&&upper>.7;i++){
       const b=y+ground+i*pitch;
       if(!layered)q(l,b,r,b+pitch,back,tile,wall);
-      const on=dice(seed+face*101+n*151+i*311)<(kind===2?.26:kind===1?.30:kind===3?.28:.35)*(i===0?1.12:1)*(dice(seed*7+Math.floor(n/2)*67)>.73?.72:1.04),
+      const occupied=dice(seed+face*101+n*151+i*311)<(kind===2?.26:kind===1?.30:kind===3?.28:.35)*(i===0?1.12:1)*(dice(seed*7+Math.floor(n/2)*67)>.73?.72:1.04),
+        on=officeTower?dice(seed*5+face*177+i*311+Math.floor(n/2)*163)<.32||dice(seed*13+face*31+i*571+n*223)>.94:occupied,
         rv=Math.floor(dice(n*533+face*113+i*27+seed)*4),room=kind===2?(rv===3?3:2):kind===3?(rv<2?1:3):rv,
         glass=(on?8:4)+room,balcony=kind===1&&front&&((n+seed%3)%4===1||(n+seed%3)%4===2)&&i<10,
-        glassCol=kind===2?(on?0xf2eee3:0xc2d5dc):kind===3?(on?0xeedbc1:0xcbd6d8):0xffffff;
-      const top=b+pitch*.82,bottom=b+pitch*(kind===2?.10:balcony?.14:.24),ww=bw*(kind===2?.89:kind===0?.53:kind===3?.67:balcony?.74:.69),wl=u-ww*.5,wr=u+ww*.5;
+        glassCol=officeTower?(on?0xffffff:0xe1e8eb):kind===2?(on?0xf2eee3:0xc2d5dc):kind===3?(on?0xeedbc1:0xcbd6d8):0xffffff,
+        glassShade=officeTower&&on?shade*1.23:shade;
+      const top=b+pitch*(officeTower?.90:.82),bottom=b+pitch*(officeTower?.074:kind===2?.10:balcony?.14:.24),ww=bw*(officeTower?.95:kind===2?.89:kind===0?.53:kind===3?.67:balcony?.74:.69),wl=u-ww*.5,wr=u+ww*.5;
       if(kind===0&&fine&&i===0&&n%2===0){
         const rise=Math.min(ww*.43,pitch*.22),rad=ww*.5,base=top-rise;
         q(wl,bottom,wr,base,back+.015,glass,glassCol);
@@ -326,13 +336,16 @@ export class Architecture {
         }
         q(wl-.11,bottom,wl,base,depth,15,edge);q(wr,bottom,wr+.11,base,depth,15,edge);
       }else {
-        q(wl,bottom,wr,top,back+.014,glass,glassCol);
+        q(wl,bottom,wr,top,back+.014,glass,glassCol,glassShade);
         if(fine&&kind!==2&&i<5&&!layered){q(wl-.09,bottom,wl,top+.055,depth,15,edge);q(wr,bottom,wr+.09,top+.055,depth,15,edge);}
         if(layered&&fine&&kind!==2&&i<3){
           q(wl-.09,bottom-.055,wr+.09,bottom,depth-.08,15,edge);
           this.rect(P(wl-.09,bottom,depth-.08),P(wr+.09,bottom,depth-.08),P(wr+.09,bottom,back+.015),P(wl-.09,bottom,back+.015),15,edge,shade*.87);
         }
-        else if(kind===2&&fine)q(wl-.026,bottom,wl+.039,top,depth,15,edge);
+        else if(kind===2&&fine){
+          if(officeTower)q(wl-.014,bottom,wl+.023,top,back+.027,15,0xbecbce,shade*.97);
+          else q(wl-.026,bottom,wl+.039,top,depth,15,edge);
+        }
       }
       if(fine&&kind!==2){
         q(u-.028,bottom,u+.028,top,back+.026,15,0x30363c,shade*.66);

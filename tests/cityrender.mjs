@@ -275,3 +275,24 @@ test("authored avenue corners really turn the glazing around their curved profil
    g.dispose();
  }
 });
+
+test("high-rise curtain wall keeps broad glass and narrow real fins above its solid podium",async()=>{
+ const {Architecture}=await import("../src/cityarchitecture.ts"),{StreetDetails}=await import("../src/citydetails.ts");
+ const p={x:1700,z:1700,w:32,d:20,h:52,angle:.31,style:1,roof:3,front:1,variant:302};
+ const a=new Architecture();a.build(p,new StreetDetails());const g=a.geometry();
+ const xyz=g.getAttribute('position'),axis=g.getAttribute('roomAxis'),cs=Math.cos(p.angle),sn=Math.sin(p.angle);
+ let narrowFins=0,largePanes=0;
+ for(let i=0;i<xyz.count;i+=4){
+   const x=[],z=[],y=[];
+   for(let j=i;j<i+4;j++){const dx=xyz.getX(j)-p.x,dz=xyz.getZ(j)-p.z;x.push(dx*cs-dz*sn);z.push(dx*sn+dz*cs);y.push(xyz.getY(j));}
+   // The shaft begins at the real podium cornice, 8.5 m.
+   if(Math.min(...y)<8.49||Math.min(...z)<p.d*.25)continue;
+   const w=Math.max(...x)-Math.min(...x),h=Math.max(...y)-Math.min(...y),d=Math.max(...z)-Math.min(...z);
+   if(w>2.3&&h>2.7&&Math.abs(axis.getX(i)*cs-axis.getY(i)*sn)>.92)largePanes++;
+   if(w<.23&&w>.08&&d<.01&&h>10&&Math.hypot(axis.getX(i),axis.getY(i))<.005)narrowFins++;
+ }
+ assert.ok(largePanes>60,"full-size glass, not a series of concrete alcoves");
+ assert.ok(narrowFins>=3,"slender continuous fins are physical surfaces");
+ assert.ok(a.index.length/3<6500);
+ g.dispose();
+});
