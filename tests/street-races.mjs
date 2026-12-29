@@ -40,3 +40,20 @@ test('rivals respond to obstructed lanes; timeout pays nothing',()=>{
  const bot=r.rivals[0],initial=bot.lane;const block=()=>[{...sample(c,bot.distance+7,initial),speed:0}];tick(r,pose(c,-9),240,1/60,block);
  assert.ok(Math.abs(bot.lane-initial)>2);tick(r,pose(c,-9),6000);assert.equal(r.phase,'result');assert.equal(r.timeout,true);assert.equal(r.takeAward(),0);
 });
+test('stock car physically drives out of its garage, brakes at a road sign, races amid live traffic and crosses the finish',async()=>{
+ const {Race}=await import('../src/race.ts');let rng=913;const random=Math.random;
+ try{
+  Math.random=()=>((rng=Math.imul(1664525,rng)+1013904223>>>0)/2**32);
+  const car=new Race(),r=new StreetRace(),dt=1/120;car.reset(true);let entered,won=0;
+  const pose=()=>({x:car.x,z:-car.distance,yaw:car.yaw,speed:car.speed});
+  for(let i=0;i<18000&&r.phase!=='result';i++){
+   const gate=nearestStart(pose(),false),left=gate.at-car.distance;
+   if(r.phase==='idle'&&!car.parking&&canStage(pose(),gate)){r.start(gate,pose());car.speed=car.lateral=car.rate=0;entered=car.distance;}
+   const input=new Set([r.phase==='idle'&&!car.parking&&left<58&&car.speed>7?'KeyS':'KeyW']);
+   if(r.locked)car.stepParkedTraffic(dt);else car.step(dt,input);
+   r.step(dt,pose(),()=>car.traffic.map(a=>({x:a.x,z:a.z-car.distance,speed:a.speed})));won+=r.takeAward();
+  }
+  assert.ok(entered>=15&&entered<50);assert.equal(car.parking,false);assert.equal(r.next,4);assert.equal(r.phase,'result');assert.ok(car.distance>=410);
+  assert.ok(r.time>9);assert.equal(won,420);assert.ok(car.traffic.length>5);
+ }finally{Math.random=random}
+});
