@@ -22,6 +22,8 @@
 ![За рулём BMW: родная приборка и кнопка Minifuse](boarding.jpg)
 ![Заезд](drive.jpg)
 
+![Городской рендер: контрольный ракурс из действительного мира, без игрового интерфейса](docs/city-v045.jpg)
+
 ## Запуск
 
 Нужны Node.js 24+ и браузер с WebGL 2.
@@ -85,7 +87,7 @@ npm run dev
 
 ## Проверки
 
-`npm test` проверяет логику заезда и ограничения графических систем. После `npm run offline` сценарии `node tests/update-browser.mjs`, `node tests/city-browser.mjs` и `node tests/mobile-graphics-browser.mjs` проверяют сам HTML в Chromium. `tests/graphics-browser.mjs` сохраняет кадры в `ELDARHANKA_QA_OUT`, а с `ELDARHANKA_CLEAR=1` отдельно снимает гараж в высоком качестве. Путь к Chromium задаётся переменной `CHROMIUM`.
+`npm test` проверяет логику заезда и ограничения графических систем. После `npm run offline` сценарии `node tests/update-browser.mjs`, `node tests/city-browser.mjs` и `node tests/mobile-graphics-browser.mjs` проверяют сам HTML в Chromium. `tests/graphics-deep-review.mjs` проверяет режимы качества и отсутствие лишнего прохода зеркала в «Авто». `tests/graphics-city-fixture.mjs` снимает отдельно подписанный контрольный ракурс реального городского рендера; `tests/offline-graphics-package.mjs` проверяет состав автономного HTML. `tests/graphics-browser.mjs` сохраняет кадры в `ELDARHANKA_QA_OUT`, а с `ELDARHANKA_CLEAR=1` отдельно снимает гараж в высоком качестве. Путь к Chromium задаётся переменной `CHROMIUM`.
 
 ## Модели
 
