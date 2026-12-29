@@ -1,4 +1,5 @@
 import * as T from "three";
+import {roomPlate} from "./cityrooms.ts";
 import type {CityBuilding} from "./citygeometry.ts";
 import type {UrbanAssets} from "./urbanassets.ts";
 import type {StreetDetails} from "./citydetails.ts";
@@ -46,13 +47,14 @@ export function architectureMaterial(assets:UrbanAssets){
  const fill=(col:string,x:number,y:number,w:number,h:number)=>{q.fillStyle=col;q.fillRect(x,y,w,h)};
  for(let i=0;i<16;i++){
    q.save();q.translate((i%4)*s,Math.floor(i/4)*s);
-   if(i<4){q.drawImage(i===0?assets.brick:assets.facade,0,0,s,s);fill("#c1c0bb70",0,0,s,s);if(i===2){fill("#40485043",0,1,s,3);fill("#dfe3dd66",0,4,s,1);}}
-   else if(i<12){
-      const on=i>=8,v=i%4,g=q.createLinearGradient(0,0,0,s),t=["#d9b795","#d8c8a9","#acb9cc","#dfc69e"][v];
-      g.addColorStop(0,on?t:"#354652");g.addColorStop(.24,on?"#a8b2ae":"#23343e");g.addColorStop(.55,on?"#cfb28f":"#1d292f");g.addColorStop(1,on?"#675946":"#131d24");q.fillStyle=g;q.fillRect(0,0,s,s);
-      if(on){if(v===0||v===2){fill("#25344c88",0,0,70,194);fill("#b6ab8da2",184,0,72,s)}else if(v===1){for(let j=0;j<12;j++)fill(j%2?"#5f61537f":"#d6cbbb7f",0,j*9,s,5)}else for(let j=0;j<7;j++)fill("#80756866",j*39,0,14,s);
-       fill("#323330a3",24,180,51,76);fill("#434138a7",135,166,43,90);fill("#fff1d2aa",57,13,142,4);}
-      fill("#101c2380",0,0,s,8);fill("#f2f4ed26",9,12,s-18,3);
+   if(i<4){
+     // The assembly reads at two scales: mortar on workshops, smooth
+     // rendered cornices on old housing and actual joints on slab sections.
+     q.drawImage(i===0||i===3?assets.brick:assets.facade,0,0,s,s);
+     fill(["#c7c1af85","#8091a54d","#b4c0bf70","#73574825"][i],0,0,s,s);
+     const mark=q.createLinearGradient(0,0,0,s);mark.addColorStop(0,"#25353a3a");mark.addColorStop(.14,"#7e756319");mark.addColorStop(.40,"#0000");mark.addColorStop(.97,"#0000");mark.addColorStop(1,"#48504a25");q.fillStyle=mark;q.fillRect(0,0,s,s);
+     if(i===2){fill("#40485044",0,1,s,3);fill("#dfe3dd66",0,4,s,1);fill("#434f5946",0,0,2,s);fill("#d3dfd84f",2,0,1,s);}
+   }else if(i<12){roomPlate(q,i);
    }else if(i===12){fill("#92999f",0,0,s,s);for(let n=0;n<10;n++){fill("#525b63",n*28,0,2,s);fill("#cfd4d6",n*28+2,0,1,s)}}
    else if(i===13){fill("#adb4bb",0,0,s,s);for(let n=0;n<1500;n++)fill("#ffffff20",dice(n*13)*s,dice(n*31)*s,1+dice(n*73)*2,1+dice(n*19)*3)}
    else if(i===14){fill("#62696d",0,0,s,s);for(let n=0;n<19;n++){fill("#394349",0,n*14,s,3);fill("#929a9e",0,n*14+3,s,2);}}
@@ -60,10 +62,37 @@ export function architectureMaterial(assets:UrbanAssets){
    q.restore();
  }
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
- return new T.MeshBasicMaterial({map:t,vertexColors:true,side:T.DoubleSide});
+ const mat=new T.MeshBasicMaterial({map:t,vertexColors:true,side:T.DoubleSide});
+ // Room depth uses a view-dependent offset and box-side occlusion within the
+ // same atlas cell. No alpha sorting, secondary texture or added draw call.
+ mat.onBeforeCompile=shader=>{
+   shader.vertexShader="attribute vec2 roomAxis; varying vec3 roomView;\n"+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>",`#include <project_vertex>
+    vec3 dirToEye=cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz;
+    vec2 wallU=roomAxis;
+    roomView=vec3(dot(dirToEye.xz,wallU),dirToEye.y,abs(dot(dirToEye.xz,vec2(-wallU.y,wallU.x))));`);
+   shader.fragmentShader="varying vec3 roomView;\n"+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`
+     vec2 sampleAt=vMapUv;
+     float jamb=0.; float rim=0.;
+     if(roomView.z>.001 && vMapUv.y>.25 && vMapUv.y<.75){
+       vec2 grid=vMapUv*4.,cell=floor(grid),uv=fract(grid);
+       vec2 shift=clamp(-roomView.xy/max(roomView.z,.25),vec2(-2.2),vec2(2.2))*.135;
+       vec2 hit=uv+shift;
+       vec2 spill=max(max(-hit,hit-1.),0.);
+       jamb=clamp(max(spill.x,spill.y)*4.4,0.,.70);
+       vec2 faceHit=clamp(hit,vec2(.014),vec2(.986));
+       sampleAt=(cell+faceHit)*.25;
+       rim=clamp(length(shift)*.57,0.,.14);
+     }
+     vec4 atlasSample=texture2D(map,sampleAt);
+     atlasSample.rgb=mix(atlasSample.rgb,vec3(.036,.054,.072),rim)*mix(1.,.51,jamb);
+     diffuseColor*=atlasSample;`);
+ };
+ mat.customProgramCacheKey=()=>"eldar-facade-rooms-v1";return mat;
 }
 export class Architecture {
- readonly vertices:number[]=[];readonly uv:number[]=[];readonly colors:number[]=[];readonly index:number[]=[];
+ readonly vertices:number[]=[];readonly uv:number[]=[];readonly colors:number[]=[];readonly roomAxis:number[]=[];readonly index:number[]=[];
  private current!:CityBuilding;private high=true;private clr=new T.Color();
  private rect(a:V,b:V,c:V,d:V,tile:number,col:number,shade:number){
    const p=this.current,cs=Math.cos(p.angle),sn=Math.sin(p.angle),u=tile%4/4,v=1-(Math.floor(tile/4)+1)/4,l=u+.0013,r=u+.2487,f=v+.0013,t=v+.2487;
@@ -71,9 +100,12 @@ export class Architecture {
    // occupied windows; lower overlay opacity also preserves masonry detail.
    const night=tile>=8&&tile<12?1:tile>=4&&tile<8?.88:.75;
    this.clr.setHex(col).multiplyScalar(shade*night);
-   const i=this.vertices.length/3;this.index.push(i,i+1,i+2,i,i+2,i+3);
+   const i=this.vertices.length/3;
+   const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz),glassAxis=tile>=4&&tile<12&&Math.abs(a[1]-b[1])<.001&&len>.0001;
+   const ux8=glassAxis?Math.round(127*(cs*dx+sn*dz)/len):0,uz8=glassAxis?Math.round(127*(-sn*dx+cs*dz)/len):0;
+   this.index.push(i,i+1,i+2,i,i+2,i+3);
    for(const [a0,ux,uy] of [[a,l,f],[b,r,f],[c,r,t],[d,l,t]] as const){
-     this.vertices.push(p.x+a0[0]*cs+a0[2]*sn,a0[1],p.z-a0[0]*sn+a0[2]*cs);this.uv.push(ux,uy);this.colors.push(this.clr.r,this.clr.g,this.clr.b);
+     this.vertices.push(p.x+a0[0]*cs+a0[2]*sn,a0[1],p.z-a0[0]*sn+a0[2]*cs);this.uv.push(ux,uy);this.colors.push(this.clr.r,this.clr.g,this.clr.b);this.roomAxis.push(ux8,uz8);
    }
  }
  private box(x:number,y:number,z:number,w:number,h:number,d:number,slot:number,col:number){
@@ -197,7 +229,13 @@ export class Architecture {
       if(balcony){
         const o=depth+Math.min(.48,bw*.19),lo=l+.13,hi=r-.13;
         if(this.high)trim(lo,b+pitch*.12,hi,b+pitch*.19,depth,o,15,pal[2]);else q(lo,b+pitch*.12,hi,b+pitch*.19,o,15,pal[2]);
-        q(lo,b+pitch*.19,hi,b+pitch*.42,o,2,pal[1]);q(lo,b+pitch*.42,hi,b+pitch*.45,o+.025,15,edge);
+        // Enclosed Soviet loggias alternate with open ones in vertical
+        // stacks, rather than a random pattern of flats on every floor.
+        const enclosed=(n+seed)%3===0&&i!==1;
+        q(lo,b+pitch*.19,hi,b+pitch*.42,o,2,enclosed?pal[2]:pal[1]);
+        q(lo,b+pitch*.42,hi,b+pitch*.45,o+.025,15,edge);
+        if(enclosed){q(lo,b+pitch*.45,hi,b+pitch*.85,o,5+(i%2),0xadbcb8,.85);q(u-.046,b+pitch*.45,u+.046,b+pitch*.86,o+.008,15,edge);}
+        else if(this.high&&i<6){q(lo,b+pitch*.47,hi,b+pitch*.49,o+.032,15,0x687a80);q(lo+.05,b+pitch*.4,lo+.09,b+pitch*.49,o+.02,15,0x74818a); }
       }
      }
      const start=y+(commercial?ground+.12:.12),stop=y+h-.12;
@@ -207,7 +245,12 @@ export class Architecture {
     if(ground)trim(-span*.5,y+ground-.10,span*.5,y+ground+.12,back,depth+.055,15,pal[2]);
     for(let j=kind===0?2:1;j<floors;j+=kind===0?2:1){const level=y+ground+j*pitch;
       if(kind===0)trim(-span*.5,level-.08,span*.5,level+.065,back,depth+.03,15,pal[2]);
-      else if(kind===2)q(-span*.5,level-.105,span*.5,level+.105,depth+.032,15,pal[2]);}
+      else if(kind===2){
+        // A continuous opaque spandrel and bright drip edge read as office
+        // floors; mullions and recessed panes are not a second residential grid.
+        q(-span*.5,level-.23,span*.5,level+.09,depth+.032,15,0x71858c);
+        if(fine&&j%3===0)trim(-span*.5,level-.05,span*.5,level+.04,back,depth+.32,15,pal[2]);
+      }}
     trim(-span*.5,y+h-.29,span*.5,y+h-.14,back,depth+.08,15,pal[2]);trim(-span*.5,y+h-.14,span*.5,y+h,back,depth+.19,15,edge);
     if(commercial&&details){
      const top=ground-.28,lower=.28,shopH=Math.max(.85,top-lower);
@@ -285,6 +328,6 @@ export class Architecture {
   }
  }
  geometry(){
-  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(this.vertices,3));g.setAttribute("uv",new T.Float32BufferAttribute(this.uv,2));g.setAttribute("color",new T.Float32BufferAttribute(this.colors,3));g.setIndex(this.index);g.computeBoundingSphere();return g;
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(this.vertices,3));g.setAttribute("uv",new T.Float32BufferAttribute(this.uv,2));g.setAttribute("color",new T.Float32BufferAttribute(this.colors,3));g.setAttribute("roomAxis",new T.Int8BufferAttribute(this.roomAxis,2,true));g.setIndex(this.index);g.computeBoundingSphere();return g;
  }
 }
