@@ -174,3 +174,9 @@ body[data-state=paused] #paused {position:absolute;inset:0;z-index:7;display:gri
 @media(max-height:335px){footer.menu .profile small,footer.menu .garage-kicker,#map-mode-hint{display:none}footer.menu{gap:4px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}button{transition:none!important}}
 @media(prefers-reduced-motion:reduce){.eg-dialog button,.cm-dialog button,.mb-dialog button{transition:none!important}}
+/* Portrait leaves the hero car unobstructed; use the idle space above it. */
+@media(max-width:760px) and (min-height:685px) and (orientation:portrait){
+  footer.menu .title{display:block;position:fixed;top:calc(var(--top) + 63px);left:max(var(--pad),env(safe-area-inset-left));pointer-events:none}
+  .title h1{display:flex;align-items:baseline;gap:.2em;margin:7px 0 0;font-size:clamp(25px,6.6vw,43px);text-shadow:0 1px 5px #07101899}
+  .title h1 br{display:none}
+}
